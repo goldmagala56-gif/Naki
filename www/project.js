@@ -647,6 +647,53 @@ function setClipMask(p, id, patch){
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
 
+// ---------- Naki:mask-keyframes ----------
+// The mask of a picture clip or an overlay can be animated: clip.kf.mk_x / mk_y / mk_w / mk_h / mk_rot / mk_feather (same keyframes as everything else).
+var MASK_KF = ['x', 'y', 'w', 'h', 'rot', 'feather'];
+function maskKfKeys(c){ return c.kf ? Object.keys(c.kf).filter(function (k){ return k.indexOf('mk_') === 0; }) : []; }
+function dropMaskKf(c){ maskKfKeys(c).forEach(function (k){ delete c.kf[k]; }); if (c.kf && !Object.keys(c.kf).length) delete c.kf; }
+// Changes the mask at relMs: a property with keyframes gets (or moves) its keyframe there; the others change their one fixed value. null takes the mask off.
+function setMaskAt(p, id, patch, relMs){
+  var f = findClip(p, id); if (!f || !_FX || !_AN) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip;
+  if (patch === null){ delete c.mask; dropMaskKf(c); }
+  else {
+    var stat = {};
+    Object.keys(patch).forEach(function (k){
+      if (MASK_KF.indexOf(k) >= 0 && c.kf && c.kf['mk_' + k] && c.kf['mk_' + k].length) putKeyframe(c, 'mk_' + k, relMs, r3(+patch[k])); else stat[k] = patch[k];
+    });
+    if (Object.keys(stat).length){ var m = _FX.cleanMask(Object.assign({}, c.mask || {}, stat)); if (m) c.mask = m; else { delete c.mask; dropMaskKf(c); } }
+  }
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+function hasMaskKf(p, id, relMs){
+  var f = findClip(p, id); if (!f) return false;
+  var c = f.clip; relMs = Math.round(relMs);
+  return maskKfKeys(c).some(function (k){ return kfAt(c.kf[k], relMs) >= 0; });
+}
+// The diamond for the mask: a keyframe holding the mask as it is now, or (when one is there) take it away.
+function toggleMaskKf(p, id, relMs){
+  var f = findClip(p, id); if (!f || !_FX || !_AN || !f.clip.mask) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip; relMs = Math.max(0, Math.min(Math.round(c.dur), Math.round(relMs)));
+  var here = maskKfKeys(c).filter(function (k){ return kfAt(c.kf[k], relMs) >= 0; });
+  if (here.length){
+    here.forEach(function (k){ var pts = c.kf[k], i = kfAt(pts, relMs), v = pts[i][1]; pts.splice(i, 1); if (!pts.length){ delete c.kf[k]; c.mask[k.slice(3)] = v; } });
+    if (c.kf && !Object.keys(c.kf).length) delete c.kf;
+    c.mask = _FX.cleanMask(c.mask) || c.mask;
+  } else {
+    var cur = _AN.maskAt(c.mask, c.kf, relMs);
+    MASK_KF.forEach(function (k){ putKeyframe(c, 'mk_' + k, relMs, r3(+cur[k])); });
+  }
+  return finish(q);
+}
+// Takes all the mask's keyframes away; the mask keeps the way it looks at relMs.
+function clearMaskKf(p, id, relMs){
+  var f = findClip(p, id); if (!f || !_FX || !_AN || !f.clip.mask || !maskKfKeys(f.clip).length) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip, cur = _AN.maskAt(c.mask, c.kf, Math.max(0, Math.round(relMs)));
+  dropMaskKf(c); c.mask = _FX.cleanMask(cur) || c.mask;
+  return finish(q);
+}
+
 // ---------- text to speech ----------
 // A speech clip is an ordinary sound-effect clip (it moves, cuts, fades and exports like any sound). Its sound file belongs to an asset, and the asset
 // remembers how it was made: assets[id].tts = { text, voice, speed, pitch }, so the speech can be changed later.
@@ -1383,7 +1430,7 @@ function hasKeyframe(p, id, prop, relMs){
 function clearKeyframes(p, id, prop, relMs){
   var f = findClip(p, id), kind = f && kfKind(f.track); if (!kind || !f.clip.kf) return p;
   var q = cloneProject(p), c = findClip(q, id).clip;
-  Object.keys(c.kf).forEach(function (k){ if (prop && k !== prop) return; setStaticProp(c, kind, k, r3(_AN.valueOf(c, kind, k, relMs || 0))); delete c.kf[k]; });
+  Object.keys(c.kf).forEach(function (k){ if (k.indexOf('mk_') === 0) return; if (prop && k !== prop) return; setStaticProp(c, kind, k, r3(_AN.valueOf(c, kind, k, relMs || 0))); delete c.kf[k]; });
   if (!Object.keys(c.kf).length) delete c.kf;
   return finish(q);
 }
@@ -2160,7 +2207,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
-  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setClipMask: setClipMask,
+  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setClipMask: setClipMask, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
   keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,

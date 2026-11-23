@@ -126,6 +126,7 @@ function buildCodes(p){
         { name: 'rembg', label: 'Remove BG', icon: svg('<circle cx="12" cy="8" r="3.2"/><path d="M5.5 20a6.5 6.5 0 0113 0"/><path d="M3 3l2 2M21 3l-2 2M3 21l2-2M21 21l-2-2"/>'), go: function (){ if (!selOverlay()) toast('Tap a photo overlay on the timeline first.'); openPanel('removebg', 'overlay'); } },
     { name: 'fx', label: 'Effects', icon: svg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/>'), go: function (){ openTool('fx'); } },
     { name: 'layout', label: 'Layout', icon: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/>'), go: function (){ openTool('layout'); } },
+    { name: 'layers', label: 'Layers', icon: svg('<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/>'), go: function (){ openPanel('layers'); } },
     { name: 'marker', label: 'Marker', icon: svg('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'), go: function (){ openTool('marker'); } },
     { name: 'select', label: 'Select', icon: svg('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 12l2 2 4-4"/>'), go: function (){ openTool('select'); } }
   ];
@@ -563,6 +564,52 @@ function zoomToSel(){
     if (E.t > a) E.t = E.t >= b ? E.t - len : a;
     E.sel = null; commit(q);
   }
+  // ---------- Naki:layers: splice polish ----------
+  function isPicRole(tr){ return tr.role === 'movie' || tr.role === 'movieSound'; }
+  // Cuts the chosen clip at the playhead and drops the part BEFORE it (picture rows then close the gap).
+  function trimBeforeHead(){
+    var f = E.sel && P.findClip(E.proj, E.sel), t = Math.round(E.t);
+    if (!f){ toast('Tap a clip first.'); return; }
+    var c = f.clip; if (f.track.locked){ toast('This row is locked.'); return; }
+    if (t <= c.start + 100 || t >= c.start + c.dur){ toast('Move the playhead inside the clip first.'); return; }
+    var q = P.trimClipStart(E.hist.cur, c.id, t);
+    if (q === E.hist.cur) return;
+    if (isPicRole(f.track)) q = P.closeGaps(q, Math.round(c.start) + 1);
+    commit(q);
+  }
+  // Cuts the chosen clip at the playhead and drops the part AFTER it.
+  function trimAfterHead(){
+    var f = E.sel && P.findClip(E.proj, E.sel), t = Math.round(E.t);
+    if (!f){ toast('Tap a clip first.'); return; }
+    var c = f.clip; if (f.track.locked){ toast('This row is locked.'); return; }
+    if (t <= c.start + 100 || t >= c.start + c.dur){ toast('Move the playhead inside the clip first.'); return; }
+    var end = c.start + c.dur, q = P.trimClipEnd(E.hist.cur, c.id, t);
+    if (q === E.hist.cur) return;
+    if (isPicRole(f.track)) q = P.closeGaps(q, Math.min(end - 1, t + 1));
+    commit(q);
+  }
+  // Deletes the chosen clip and closes the gap it leaves (picture rows).
+  function deleteAndClose(){
+    var f = E.sel && P.findClip(E.proj, E.sel); if (!f){ toast('Tap a clip first.'); return; }
+    if (f.track.locked){ toast('This row is locked.'); return; }
+    var a = f.clip.start, pic = isPicRole(f.track), q = P.deleteClip(E.hist.cur, f.clip.id);
+    if (q === E.hist.cur) return;
+    if (pic) q = P.closeGaps(q, Math.round(a) + 1);
+    E.sel = null; commit(q);
+  }
+  // ---------- Naki:layers: moving a row up or down among rows of its own kind ----------
+  function moveLayer(id, dir){
+    var p = E.hist.cur, i = -1;
+    p.tracks.forEach(function (t, k){ if (t.id === id) i = k; });
+    if (i < 0) return;
+    var fam = P.rowFamily(p.tracks[i]); if (!fam){ toast('This row cannot be moved.'); return; }
+    var j = i + dir;
+    while (j >= 0 && j < p.tracks.length && P.rowFamily(p.tracks[j]) !== fam) j += dir;
+    if (j < 0 || j >= p.tracks.length){ toast(dir < 0 ? 'It is already the first of its kind.' : 'It is already the last of its kind.'); return; }
+    var q = JSON.parse(JSON.stringify(p)), t0 = q.tracks[i]; q.tracks[i] = q.tracks[j]; q.tracks[j] = t0;
+    if (P.validate(q).length){ toast('That move did not work.'); return; }
+    commit(q);
+  }
   function deleteSel(){
     if (!E.sel){ toast('Tap a clip first.'); return; }
     var lk = P.findClip(E.proj, E.sel); if (lk && lk.track.locked){ toast('This row is locked. Tap its icon on the left to unlock it.'); return; }
@@ -855,6 +902,10 @@ function zoomToSel(){
       return [
         { id: 'edSplit', ref: 'bSplit', label: 'Split', icon: G.split, run: split, disabled: !hasCrossing(Math.round(E.t)) },
         { id: 'edCut', ref: 'bCut', label: 'Cut out', icon: G.cut, run: cutOut, disabled: !E.sel },
+        { id: 'edTrimBefore', label: 'Trim start', icon: G.back, run: trimBeforeHead, disabled: !E.sel },
+        { id: 'edTrimAfter', label: 'Trim end', icon: G.fwd, run: trimAfterHead, disabled: !E.sel },
+        { id: 'edDelClose', label: 'Delete + close', icon: G.gap, run: deleteAndClose, disabled: !E.sel },
+        { id: 'edLayers', label: 'Layers', icon: G.layout, run: function (){ openPanel('layers'); } },
         { id: 'edDelete', ref: 'bDel', label: 'Delete', icon: G.trash, run: deleteSel, disabled: !E.sel },
         { id: 'edDuplicate', label: 'Duplicate', icon: G.dup, run: duplicateSel },
         { id: 'edJoin', label: 'Join', icon: G.join, run: joinSel },
@@ -874,6 +925,7 @@ function zoomToSel(){
         { id: 'edFlip', label: 'Flip', icon: G.flip, run: flipSel },
         { id: 'edOpacity', label: 'Opacity', icon: G.opacity, run: P2('opacity') },
         { id: 'edMask', label: 'Mask', icon: G.shape, run: P2('clipmask') },
+        { id: 'edPicRemoveBg', label: 'Remove BG', icon: G.rembg, run: P2('removebgpic') },
         { id: 'edReverse', label: 'Reverse', icon: G.reverse, run: reverseSel, on: !!(c && c.reverse) },
         { id: 'edFreeze', label: 'Freeze', icon: G.freeze, run: P2('freeze') },
         { id: 'edStill', label: 'Save still', icon: G.still, run: exportStill },
@@ -1224,7 +1276,7 @@ crop: { title: 'Crop', build: function (body){
     } },
     clipmask: { title: 'Mask', build: function (body){   // Naki:clip-mask
       var c = needPicture(body); if (!c || !NFX) return;
-      var m0 = NFX.cleanMask(c.mask), shape = m0 ? m0.shape : 'none', set = function (o){ return P.setClipMask(E.hist.cur, c.id, o); };
+      var m0 = NFX.cleanMask(NANIM.maskAt(c.mask, c.kf, relNow(c))), shape = m0 ? m0.shape : 'none', set = function (o){ return o === null ? P.setMaskAt(E.hist.cur, c.id, null, 0) : (o.shape ? P.setClipMask(E.hist.cur, c.id, o) : P.setMaskAt(E.hist.cur, c.id, o, relNow(c))); };
       body.appendChild(chips(NFX.MASKS, shape, function (k){ commit(set(k === 'none' ? null : (k === 'rect' && !(m0 && m0.corner)) ? { shape: k, corner: 0.2 } : { shape: k })); }));
       if (m0){
         var props = [];
@@ -1238,9 +1290,17 @@ crop: { title: 'Crop', build: function (body){
         if (pk === 'rot') body.appendChild(sliderRow('Turn', -180, 180, 5, Math.round(val), function (v){ return v + '\u00b0'; }, function (v){ live(put(v)); }, function (v){ commit(put(v)); }));
         else if (pk === 'w' || pk === 'h' || pk === 'size') body.appendChild(sliderRow('Size', 5, 200, 5, Math.round(val * 100), pct, function (v){ live(put(v / 100)); }, function (v){ commit(put(v / 100)); }));
         else body.appendChild(sliderRow('Amount', 0, 100, 1, Math.round(val * 100), pct, function (v){ live(put(v / 100)); }, function (v){ commit(put(v / 100)); }));
-        body.appendChild(actions([{ id: 'edClipMaskInvert', label: m0.invert ? 'Invert: on' : 'Invert: off', on: !!m0.invert, run: function (){ commit(set({ invert: !m0.invert })); } }]));
+        body.appendChild(actions([{ id: 'edClipMaskInvert', label: m0.invert ? 'Invert: on' : 'Invert: off', on: !!m0.invert, run: function (){ commit(P.setClipMask(E.hist.cur, c.id, { invert: !m0.invert })); } }]));
+        body.appendChild(maskKfRow(c));
       }
       body.appendChild(mk('div', 'ed-hint', 'Shows the picture only inside a shape (the rest is black). Drag the dashed outline on the picture to move it, the orange square to resize, the knob to turn.'));
+    } },
+    removebgpic: { title: 'Remove background', build: function (body){   // Naki:rembg-main
+      var c = needPicture(body); if (!c) return;
+      if (!NRB){ body.appendChild(mk('div', 'ed-hint', 'removebg.js is not loaded.')); return; }
+      if (!isPhotoClip(c) || !E.hooks.setVideoFile){ body.appendChild(mk('div', 'ed-hint', 'This works on photos on the picture line (Add photo). For a video, use a mask or put it on an overlay.')); return; }
+      body.appendChild(mk('div', 'ed-hint', 'The removed part shows your background (Format > Background). The touch-up brush works when the photo is not zoomed or turned.'));
+      NRB.buildPanel(body, { clip: c, hooks: E.hooks, setFile: E.hooks.setVideoFile, store: E.rbg || (E.rbg = {}), mk: mk, sliderRow: sliderRow, actions: actions, toast: toast, refresh: renderDock, redraw: function (){ renderTimeline(); syncMedia(); } });
     } },
     adjust: { title: 'Adjust', build: function (body){
       var c = needPicture(body); if (!c) return;
@@ -1722,7 +1782,7 @@ crop: { title: 'Crop', build: function (body){
         body.appendChild(chips(NFX.BLEND, c.blend || 'normal', function (k){ commit(fx({ blend: k })); }));
         body.appendChild(mk('div', 'ed-hint', 'Mixes the overlay with the picture under it. Multiply darkens (shadows, textures); Screen and Add lighten (glows, light leaks); Overlay and Soft light add contrast; Colour and Brightness take only the colours or only the light from the overlay. Use Opacity under Edit to make it weaker.'));
       } else if (cur === 'mask'){
-        var m0 = NFX.cleanMask(c.mask), shape = m0 ? m0.shape : 'none';
+        var m0 = NFX.cleanMask(NANIM.maskAt(c.mask, c.kf, relNow(c))), shape = m0 ? m0.shape : 'none';
         body.appendChild(chips(NFX.MASKS, shape, function (k){ commit(fx({ mask: (k === 'rect' && !(m0 && m0.corner)) ? { shape: k, corner: 0.2 } : { shape: k } })); }));
         if (m0){
           var props = [];
@@ -1732,12 +1792,13 @@ crop: { title: 'Crop', build: function (body){
           if (m0.shape !== 'line' && m0.shape !== 'mirror') props.unshift({ key: 'size', label: 'Size' });
           if (m0.shape === 'rect') props.push({ key: 'corner', label: 'Corners' });
           var pk = chipKey('maskprop', props, props[0].key), big = Math.max(m0.w, m0.h), val = pk === 'size' ? big : m0[pk],
-            put = function (v){ var o = {}; if (pk === 'size'){ var k = v / big; o.w = m0.w * k; o.h = m0.h * k; } else o[pk] = v; return fx({ mask: o }); };
+            put = function (v){ var o = {}; if (pk === 'size'){ var k = v / big; o.w = m0.w * k; o.h = m0.h * k; } else o[pk] = v; return P.setMaskAt(E.hist.cur, c.id, o, relNow(c)); };
           body.appendChild(chips(props, pk, pickChip('maskprop')));
           if (pk === 'rot') body.appendChild(sliderRow('Turn', -180, 180, 5, Math.round(val), function (v){ return v + '\u00b0'; }, function (v){ live(put(v)); }, function (v){ commit(put(v)); }));
           else if (pk === 'w' || pk === 'h' || pk === 'size') body.appendChild(sliderRow('Size', 5, 200, 5, Math.round(val * 100), pct, function (v){ live(put(v / 100)); }, function (v){ commit(put(v / 100)); }));
           else body.appendChild(sliderRow('Amount', 0, 100, 1, Math.round(val * 100), pct, function (v){ live(put(v / 100)); }, function (v){ commit(put(v / 100)); }));
           body.appendChild(actions([{ id: 'edMaskInvert', label: m0.invert ? 'Invert: on' : 'Invert: off', on: !!m0.invert, run: function (){ commit(fx({ mask: { invert: !m0.invert } })); } }]));
+          body.appendChild(maskKfRow(c));
         }
         body.appendChild(mk('div', 'ed-hint', 'Cuts the overlay to a shape: Line shows one side of a line, Mirror a band across the middle. Feather softens the edge, Invert shows the outside instead.'));
       } else {
@@ -1983,6 +2044,36 @@ crop: { title: 'Crop', build: function (body){
     var grid = mk('div', 'ed-tplgrid'); list.filter(function (t){ return (t.cat || 'Basics') === ck; }).forEach(function (t){ grid.appendChild(tplTile(t)); }); body.appendChild(grid);
     body.appendChild(actions([{ id: 'edTplMine', label: selText() ? 'Save this text as a template' : 'Select a title to save its look', run: saveMyTpl }]));
     body.appendChild(mk('div', 'ed-hint', 'Tap a template to add it at the playhead, or to restyle the title you have selected. Your own look: style a title, then Save it here.'));
+  } };
+  // Naki:layers: one place to hide, lock, mute and reorder rows, and to set blend and opacity of the chosen layer
+  PANELS.layers = { title: 'Layers', build: function (body){
+    var p = E.hist.cur, counts = {}, seen = {};
+    p.tracks.forEach(function (t){ counts[t.role] = (counts[t.role] || 0) + 1; });
+    p.tracks.forEach(function (tr){
+      seen[tr.role] = (seen[tr.role] || 0) + 1;
+      var nm = (ROLE_NAME[tr.role] || tr.role) + (counts[tr.role] > 1 ? ' ' + seen[tr.role] : ''), snd = tr.kind === 'audio', mv = !!P.rowFamily(tr), id = tr.id, list = [];
+      if (snd) list.push({ id: 'edLyMute' + id, label: tr.muted ? 'Unmute' : 'Mute', on: !!tr.muted, run: function (){ commit(P.setTrackProps(E.hist.cur, id, { muted: !tr.muted })); } });
+      else list.push({ id: 'edLyHide' + id, label: tr.hidden ? 'Show' : 'Hide', on: !!tr.hidden, run: function (){ commit(P.setTrackProps(E.hist.cur, id, { hidden: !tr.hidden })); } });
+      list.push({ id: 'edLyLock' + id, label: tr.locked ? 'Unlock' : 'Lock', on: !!tr.locked, run: function (){ commit(P.setTrackProps(E.hist.cur, id, { locked: !tr.locked })); } });
+      if (mv){
+        list.push({ id: 'edLyUp' + id, label: 'Up', run: function (){ moveLayer(id, -1); } });
+        list.push({ id: 'edLyDown' + id, label: 'Down', run: function (){ moveLayer(id, 1); } });
+      }
+      body.appendChild(mk('div', 'ed-hint', nm + ' (' + tr.clips.length + ' clip' + (tr.clips.length === 1 ? '' : 's') + ')'));
+      body.appendChild(actions(list));
+    });
+    var f = E.sel && P.findClip(E.proj, E.sel), c = f && f.clip;
+    if (c && f.track.kind === 'overlay' && NFX && NANIM){
+      body.appendChild(mk('div', 'ed-hint', 'Chosen layer: blend and opacity'));
+      body.appendChild(chips(NFX.BLEND, c.blend || 'normal', function (k){ commit(P.setOverlayFx(E.hist.cur, c.id, { blend: k })); }));
+      var ov = NANIM.valueOf(c, 'overlay', 'opacity', relNow(c));
+      body.appendChild(sliderRow('Opacity', 0, 100, 5, Math.round(ov * 100), pct, function (v){ live(P.setAnimated(E.hist.cur, c.id, 'opacity', v / 100, relNow(c))); }, function (v){ commit(P.setAnimated(E.hist.cur, c.id, 'opacity', v / 100, relNow(c))); }));
+    } else if (c && f.track.kind === 'text' && NANIM){
+      body.appendChild(mk('div', 'ed-hint', 'Chosen layer: opacity'));
+      var tv = NANIM.valueOf(c, 'text', 'opacity', relNow(c));
+      body.appendChild(sliderRow('Opacity', 0, 100, 5, Math.round(tv * 100), pct, function (v){ live(P.setAnimated(E.hist.cur, c.id, 'opacity', v / 100, relNow(c))); }, function (v){ commit(P.setAnimated(E.hist.cur, c.id, 'opacity', v / 100, relNow(c))); }));
+    } else body.appendChild(mk('div', 'ed-hint', 'Tap an overlay or a text on the timeline to set its blend and opacity here.'));
+    body.appendChild(mk('div', 'ed-hint', 'Hide and Lock work on the whole row. Up and Down change the order of rows of the same kind, which decides which layer sits over which; check it in the preview.'));
   } };
   PANELS.markeredit = { title: 'Markers', build: function (body){
     if (!markerNeed()) return;
@@ -2679,7 +2770,7 @@ crop: { title: 'Crop', build: function (body){
     try { NFX.fxInto(cv, d, { chroma: d._ch, mask: d._mk, fast: true }); } catch (e) {}
   }
   function applyOverlayFx(d, c){
-    var show = d, ch = NFX && c.chroma ? NFX.cleanChroma(c.chroma) : null, mkk = NFX && c.mask ? NFX.cleanMask(c.mask) : null;
+    var show = d, ch = NFX && c.chroma ? NFX.cleanChroma(c.chroma) : null, mkk = NFX && c.mask ? NFX.cleanMask(NANIM.maskAt(c.mask, c.kf, E.t - c.start)) : null;
     if (ch || mkk){
       var cv = d._cv;
       if (!cv){
@@ -2725,7 +2816,7 @@ crop: { title: 'Crop', build: function (body){
     var pic = E.panel === 'clipmask', c, f;
     if (pic){ var pt = pictureTarget(); if (!pt) return; c = pt.clip; }
     else { f = E.sel && P.findClip(E.proj, E.sel); if (!f || f.track.kind !== 'overlay') return; c = f.clip; }
-    var g = pic ? maskGeomPic() : maskGeom(c), m0 = NFX && NFX.cleanMask(c.mask); if (!g || !m0) return;
+    var g = pic ? maskGeomPic() : maskGeom(c), m0 = NFX && NFX.cleanMask(NANIM.maskAt(c.mask, c.kf, relNow(c))); if (!g || !m0) return;
     ev.preventDefault(); ev.stopPropagation();
     var a = g.s.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), id = c.id, moved = false;
     function local(e){ var dx = e.clientX - g.cx, dy = e.clientY - g.cy; return { x: dx * ca + dy * sa, y: -dx * sa + dy * ca }; }
@@ -2739,7 +2830,7 @@ crop: { title: 'Crop', build: function (body){
         if (m0.shape !== 'mirror') o.w = Math.max(0.05, 2 * Math.abs(lx) / g.OW);
         if (m0.shape !== 'line') o.h = Math.max(0.05, 2 * Math.abs(ly) / g.OH);
       }
-      return pic ? P.setClipMask(E.hist.cur, id, o) : P.setOverlayFx(E.hist.cur, id, { mask: o });
+      return P.setMaskAt(E.hist.cur, id, o, relNow(c));
     }
     function mv(e){ moved = true; live(at(e)); }
     function up(e){
@@ -2752,7 +2843,7 @@ crop: { title: 'Crop', build: function (body){
     var u = E.ui, layer = u && u.overlaylayer; if (!layer || !NFX || !NANIM) return;
     var pic = E.panel === 'clipmask' && E.proj && E.proj.tracks, pt = pic ? pictureTarget() : null;
     var f = !pic && E.sel && E.proj && P.findClip(E.proj, E.sel), c = pic ? (pt && pt.clip) : ((f && f.track.kind === 'overlay' && maskPanelOpen()) ? f.clip : null);
-    var m = c && c.mask ? NFX.cleanMask(c.mask) : null, g = m ? (pic ? maskGeomPic() : maskGeom(c)) : null;
+    var m = c && c.mask ? NFX.cleanMask(NANIM.maskAt(c.mask, c.kf, E.t - c.start)) : null, g = m ? (pic ? maskGeomPic() : maskGeom(c)) : null;
     if (!g){ if (u.maskh) u.maskh.style.display = 'none'; return; }
     ensureMaskCss();
     if (!u.maskh){
@@ -2770,19 +2861,76 @@ crop: { title: 'Crop', build: function (body){
     fr2.style.width = mw + 'px'; fr2.style.height = mh + 'px'; fr2.style.left = (m.x * g.OW - mw / 2) + 'px'; fr2.style.top = (m.y * g.OH - mh / 2) + 'px';
     fr2.style.transform = 'rotate(' + m.rot + 'deg)'; u.masks.style.display = line ? 'none' : '';
   }
+  function maskKfRow(c){   // Naki:mask-keyframes
+    var rel = relNow(c), on = P.hasMaskKf(E.hist.cur, c.id, rel), any = !!(c.kf && Object.keys(c.kf).some(function (k){ return k.indexOf('mk_') === 0; }));
+    var row = [{ id: 'edMaskKf', label: on ? 'Keyframe here: on' : 'Add keyframe', on: on, run: function (){ commit(P.toggleMaskKf(E.hist.cur, c.id, relNow(c))); } }];
+    if (any) row.push({ id: 'edMaskKfClear', label: 'Stop animating', run: function (){ commit(P.clearMaskKf(E.hist.cur, c.id, relNow(c))); } });
+    var box = mk('div'); box.appendChild(actions(row));
+    box.appendChild(mk('div', 'ed-hint', 'Add a keyframe, go to another moment, then move or change the mask: it animates in between.'));
+    return box;
+  }
+  // ---- Naki:rembg-brush: paint Keep / Erase strokes on the photo while the Remove background panel has the brush on ----
+  function ensurePaintCss(){
+    if (document.getElementById('ed-paint-css')) return;
+    var st = document.createElement('style'); st.id = 'ed-paint-css';
+    st.textContent = '.ed-paint{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:auto;touch-action:none;z-index:9;cursor:crosshair}';
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function photoGeom(){   // where a photo on the picture line sits: centred in the frame, as big as fits
+    var layer = E.ui.overlaylayer, im = E.ui.photo; if (!layer || !im) return null;
+    var r = layer.getBoundingClientRect(), nw = im.naturalWidth, nh = im.naturalHeight; if (!r.width || !nw || !nh) return null;
+    var s = Math.min(r.width / nw, r.height / nh);
+    return { r: r, s: { x: 0.5, y: 0.5, rot: 0, size: 1 }, OW: nw * s, OH: nh * s, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+  }
+  function syncPaintLayer(){
+    var u = E.ui, layer = u && u.overlaylayer; if (!layer) return;
+    var pp = E.panel === 'removebgpic' && E.proj && E.proj.tracks, c = pp ? ((pictureTarget() || {}).clip || null) : ((E.panel === 'removebg' && E.proj && E.proj.tracks) ? selOverlay() : null), st = c && E.rbg && E.rbg[c.asset];
+    if (!(st && st.an && st.brush && st.brush.on)){ if (u.paint) u.paint.style.display = 'none'; return; }
+    ensurePaintCss();
+    if (!u.paint){ u.paint = mk('canvas', 'ed-paint'); layer.appendChild(u.paint); u.paint.addEventListener('pointerdown', paintDown); }
+    var r = layer.getBoundingClientRect(), w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+    if (u.paint.width !== w) u.paint.width = w; if (u.paint.height !== h) u.paint.height = h;
+    u.paint.style.display = 'block';
+  }
+  function paintDown(ev){
+    var pp = E.panel === 'removebgpic', c = pp ? ((pictureTarget() || {}).clip || null) : selOverlay(), st = c && E.rbg && E.rbg[c.asset], g = c && (pp ? ((c.transform && (c.transform.zoom > 1 || c.transform.rot || c.transform.flipH)) ? null : photoGeom()) : maskGeom(c)), cv = E.ui.paint; if (!st || !st.brush || !g || !cv) return;
+    ev.preventDefault(); ev.stopPropagation();
+    var a = g.s.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), rect = cv.getBoundingClientRect(), k = cv.width / (rect.width || 1), ctx = cv.getContext('2d');
+    var erase = !!st.brush.erase, r = st.brush.r, pts = [], scr = [], rpx = r * Math.min(g.OW, g.OH) * k;
+    function add(e){
+      var dx = e.clientX - g.cx, dy = e.clientY - g.cy, lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+      pts.push([Math.round((lx / g.OW + 0.5) * 10000) / 10000, Math.round((ly / g.OH + 0.5) * 10000) / 10000]); scr.push([(e.clientX - rect.left) * k, (e.clientY - rect.top) * k]);
+    }
+    function draw(){
+      ctx.clearRect(0, 0, cv.width, cv.height); ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2, rpx * 2);
+      ctx.strokeStyle = ctx.fillStyle = erase ? 'rgba(255,70,70,.55)' : 'rgba(60,220,120,.55)'; ctx.beginPath();
+      if (scr.length === 1){ ctx.arc(scr[0][0], scr[0][1], rpx, 0, Math.PI * 2); ctx.fill(); return; }
+      ctx.moveTo(scr[0][0], scr[0][1]); for (var i = 1; i < scr.length; i++) ctx.lineTo(scr[i][0], scr[i][1]); ctx.stroke();
+    }
+    function mv(e){ add(e); draw(); }
+    function up(){
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      if (pts.length){ st.strokes.push({ erase: erase, r: r, pts: pts }); if (st.again) st.again(); }
+    }
+    add(ev); draw();
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  }
   function syncPicMask(){   // the picture clip's mask on the preview: the picture frame is cut with a mask image made by fx.js
     var u = E.ui, pf = u && u.picframe; if (!pf || !NFX || !E.proj || !E.proj.tracks) return;
-    var t = pictureTarget(), m = t && t.clip.mask ? NFX.cleanMask(t.clip.mask) : null;
+    var t = pictureTarget(), m = t && t.clip.mask ? NFX.cleanMask(NANIM.maskAt(t.clip.mask, t.clip.kf, E.t - t.clip.start)) : null;
     if (!m){ if (pf._mk){ pf._mk = ''; ['maskImage', 'webkitMaskImage', 'maskSize', 'webkitMaskSize', 'maskRepeat', 'webkitMaskRepeat'].forEach(function (k){ pf.style[k] = ''; }); } return; }
     var r = pf.getBoundingClientRect(); if (!r.width || !r.height) return;
     var ch = Math.max(8, Math.round(256 * r.height / r.width)), key = JSON.stringify(m) + '|' + ch;
-    if (pf._mk === key) return; pf._mk = key;
+    if (pf._mk === key) return;
+    if (E.playing && Date.now() - (pf._mt || 0) < 70) return;   // while it plays the mask picture is renewed about 14 times a second
+    pf._mk = key; pf._mt = Date.now();
     var url = 'url(' + NFX.maskCanvas(m, 256, ch).toDataURL() + ')';
     pf.style.maskImage = pf.style.webkitMaskImage = url; pf.style.maskSize = pf.style.webkitMaskSize = '100% 100%'; pf.style.maskRepeat = pf.style.webkitMaskRepeat = 'no-repeat';
   }
   var _syncFx0 = syncFx; syncFx = function (){ var r = _syncFx0.apply(this, arguments); try { syncPicMask(); } catch (e) {} return r; };
-  var _syncOv0 = syncOverlays; syncOverlays = function (){ var r = _syncOv0.apply(this, arguments); try { syncMaskHandles(); } catch (e) {} return r; };
-  var _renderDock0 = renderDock; renderDock = function (){ var r = _renderDock0.apply(this, arguments); try { syncMaskHandles(); } catch (e) {} return r; };
+  var _syncOv0 = syncOverlays; syncOverlays = function (){ var r = _syncOv0.apply(this, arguments); try { syncMaskHandles(); syncPaintLayer(); } catch (e) {} return r; };
+  var _renderDock0 = renderDock; renderDock = function (){ var r = _renderDock0.apply(this, arguments); try { syncMaskHandles(); syncPaintLayer(); } catch (e) {} return r; };
   function pauseOverlays(){ Object.keys(E.overlayEls || {}).forEach(function (id){ try { if (E.overlayEls[id].pause) E.overlayEls[id].pause(); } catch (e) {} }); }
   function removeOverlays(){ Object.keys(E.overlayEls || {}).forEach(function (id){ try { if (E.overlayEls[id].pause) E.overlayEls[id].pause(); } catch (e) {} if (E.overlayEls[id]._cv) E.overlayEls[id]._cv.remove(); E.overlayEls[id].remove(); }); E.overlayEls = {}; }
   function overlayDown(ev){

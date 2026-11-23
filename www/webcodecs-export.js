@@ -504,7 +504,7 @@ var WebCodecsExport = (function () {
         var src = ov.bmp || (ov.cur && ov.cur.toCanvasImageSource()); if (!src) continue;
         var iw = ov.bmp ? ov.w : (ov.cur.displayWidth || src.displayWidth || src.width), ih = ov.bmp ? ov.h : (ov.cur.displayHeight || src.displayHeight || src.height);
         var R = NA.overlayRect(Object.assign({}, o, { w: iw, h: ih }), NA.overlayState(o, tMs - o.startMs), W, H);
-        if (NFX && (o.blend || o.mask || o.chroma)) { NFX.drawFx(ctx, src, R, o); continue; }
+        if (NFX && (o.blend || o.mask || o.chroma)) { NFX.drawFx(ctx, src, R, (o.mask && o.kf && NA && NA.maskAt) ? Object.assign({}, o, { mask: NA.maskAt(o.mask, o.kf, tMs - o.startMs) }) : o); continue; }
         ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, R.opacity)); ctx.translate(R.cx, R.cy); ctx.rotate(R.rot * Math.PI / 180);
         ctx.drawImage(src, -R.w / 2, -R.h / 2, R.w, R.h); ctx.restore();
       }
@@ -582,11 +582,13 @@ var WebCodecsExport = (function () {
     function compose(sp, tMs) {
       ctx.globalAlpha = 1;
       drawLayerFx(tMs);
-      var mk0 = sp.mask && NFX && NFX.cleanMask ? NFX.cleanMask(sp.mask) : null;   // Naki:clip-mask
+      var mk0 = sp.mask && NFX && NFX.cleanMask ? NFX.cleanMask(sp.mkf && NA && NA.maskAt ? NA.maskAt(sp.mask, sp.mkf, tMs - sp.sessionStart) : sp.mask) : null;   // Naki:clip-mask
       if (mk0) {   // the picture is cut to the shape; the rest is black
         if (!maskLayer) maskLayer = makeCanvas(W, H);
         var mg = maskLayer.getContext('2d'); mg.globalCompositeOperation = 'source-over'; mg.globalAlpha = 1; mg.clearRect(0, 0, W, H); mg.drawImage(canvas, 0, 0);
-        mg.globalCompositeOperation = 'destination-in'; mg.drawImage(NFX.maskCanvas(mk0, W, H), 0, 0); mg.globalCompositeOperation = 'source-over';
+        mg.globalCompositeOperation = 'destination-in';
+        if (sp.mkf) { var mw0 = Math.max(16, Math.round(W / 3)), mh0 = Math.max(16, Math.round(H / 3)); mg.imageSmoothingEnabled = true; mg.drawImage(NFX.maskCanvas(mk0, mw0, mh0), 0, 0, W, H); }   // an animated mask is made small, so every frame stays quick
+        else mg.drawImage(NFX.maskCanvas(mk0, W, H), 0, 0); mg.globalCompositeOperation = 'source-over';
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.drawImage(maskLayer, 0, 0);
       }
       var lv = fadeLevel(sp, tMs - sp.sessionStart);

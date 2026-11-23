@@ -1,0 +1,14 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').replace(/\r\n/g, '\n');
+['anim.js', 'project.js', 'plan.js', 'webcodecs-export.js', 'editor.js'].forEach(f => new vm.Script(rd(f), { filename: f }));
+const A = require('../www/anim.js'), P = require('../www/project.js');
+const m = { shape: 'circle', x: 0.5, y: 0.5, w: 0.4, h: 0.4, rot: 0, feather: 0 };
+assert.strictEqual(A.maskAt(m, null, 100), m, 'no keyframes: the mask is as it is');
+const kf = { mk_x: [[0, 0.2], [1000, 0.8]], mk_w: [[0, 0.2], [1000, 0.6]] };
+const a = A.maskAt(m, kf, 500);
+assert(Math.abs(a.x - 0.5) < 1e-9 && Math.abs(a.w - 0.4) < 1e-9 && a.y === 0.5, 'halfway between two keyframes');
+assert.strictEqual(A.maskAt(m, kf, 5000).x, 0.8, 'after the last keyframe it stays');
+['setMaskAt', 'hasMaskKf', 'toggleMaskKf', 'clearMaskKf'].forEach(f => assert.strictEqual(typeof P[f], 'function', f));
+assert(rd('plan.js').includes('sp.mkf'), 'plan carries mask keyframes');
+console.log('mask-keyframes ok');

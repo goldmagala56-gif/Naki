@@ -61,33 +61,52 @@ var NakiRemoveBg = (function () {
       d[i * 4 + 3] = Math.round(t * t * (3 - 2 * t) * 255);
     }
     mg.putImageData(id, 0, 0);
+    var shape = mc, strokes = o.strokes || [];   // Naki:rembg-brush  the brush strokes are painted on the see-through shape, at the picture's own size
+    if (strokes.length) {
+      var bc = canvas(an.w, an.h), bg = bc.getContext('2d'), u = Math.min(an.w, an.h);
+      bg.imageSmoothingQuality = 'high'; bg.drawImage(mc, 0, 0, an.w, an.h);
+      bg.lineCap = 'round'; bg.lineJoin = 'round'; bg.strokeStyle = bg.fillStyle = '#000';
+      strokes.forEach(function (s) {
+        if (!s.pts || !s.pts.length) return;
+        bg.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over';
+        var lw = Math.max(2, s.r * 2 * u); bg.lineWidth = lw; bg.beginPath();
+        if (s.pts.length === 1) { bg.arc(s.pts[0][0] * an.w, s.pts[0][1] * an.h, lw / 2, 0, Math.PI * 2); bg.fill(); return; }
+        bg.moveTo(s.pts[0][0] * an.w, s.pts[0][1] * an.h);
+        for (var k = 1; k < s.pts.length; k++) bg.lineTo(s.pts[k][0] * an.w, s.pts[k][1] * an.h);
+        bg.stroke();
+      });
+      bg.globalCompositeOperation = 'source-over'; shape = bc;
+    }
     var out = canvas(an.w, an.h), g = out.getContext('2d');
     g.imageSmoothingQuality = 'high';
     g.drawImage(an.bmp, 0, 0, an.w, an.h);
     g.globalCompositeOperation = 'destination-in';
-    g.drawImage(mc, 0, 0, an.w, an.h);
+    g.drawImage(shape, 0, 0, an.w, an.h);
     return toBlob(out);
   }
 
   // The editor panel. X = { clip, hooks, store, mk, sliderRow, actions, toast, refresh, redraw } (given by editor.js)
   function buildPanel(body, X) {
-    var c = X.clip, h = X.hooks;
+    var c = X.clip, h = X.hooks, setF = X.setFile || h.setOverlayFile;   // Naki:rembg-main
     function hint(t) { body.appendChild(X.mk('div', 'ed-hint', t)); }
     if (!c || c.gen) { hint('Tap a photo overlay on the timeline first (Overlay, then Add).'); return; }
     if (c.type !== 'freeze') { hint('This works on photos for now. For a video overlay on a plain colour, use Chroma key.'); return; }
     var st = X.store[c.asset] || (X.store[c.asset] = { orig: null, an: null, cut: 50, soft: 12, inv: false, busy: false, done: false, msg: '' });
+    st.strokes = st.strokes || []; st.brush = st.brush || { on: false, erase: false, r: 0.04 };
     var status = X.mk('div', 'ed-hint', st.msg || 'Finds the person in the photo and makes everything else see-through. The first time it loads the cut-out model.');
     st.statusEl = status; body.appendChild(status);
     function say(m) { st.msg = m; if (st.statusEl) st.statusEl.textContent = m; }
     function fail(err) { st.busy = false; st.msg = 'Could not remove the background: ' + (err && err.message ? err.message : err); X.toast(st.msg); X.refresh(); }
     function apply() {
-      return render(st.an, { cut: st.cut / 100, soft: st.soft / 100, invert: st.inv }).then(function (blob) {
+      return render(st.an, { cut: st.cut / 100, soft: st.soft / 100, invert: st.inv, strokes: st.strokes }).then(function (blob) {
         var nm = String((st.orig && st.orig.name) || 'photo').replace(/\.[^.]+$/, '').replace(/_cutout$/, '') + '_cutout.png';
-        h.setOverlayFile(c.asset, new File([blob], nm, { type: 'image/png' }));
+        setF(c.asset, new File([blob], nm, { type: 'image/png' }));
         st.done = true; st.busy = false; st.msg = 'Background removed. Fine-tune the edge below.'; X.redraw(); X.refresh();
+        if (st.dirty) { st.dirty = false; again(); }
       });
     }
-    function again() { if (st.busy || !st.an) return; st.busy = true; apply().catch(fail); }
+    function again() { if (!st.an) return; if (st.busy) { st.dirty = true; return; } st.busy = true; apply().catch(fail); }
+    st.again = again;
     function run() {
       if (st.busy) return;
       if (st.an) { again(); return; }
@@ -99,11 +118,24 @@ var NakiRemoveBg = (function () {
     }
     var acts = [{ id: 'edRemoveBgRun', label: st.busy ? 'Working...' : (st.done ? 'Run again' : 'Remove background'), run: run }];
     if (st.an) acts.push({ id: 'edRemoveBgInvert', label: st.inv ? 'Invert: on' : 'Invert: off', on: st.inv, run: function () { st.inv = !st.inv; again(); } });
-    if (st.done && st.orig) acts.push({ id: 'edRemoveBgRestore', label: 'Restore original', run: function () { h.setOverlayFile(c.asset, st.orig); st.done = false; st.msg = 'Original photo restored.'; X.redraw(); X.refresh(); } });
+    if (st.done && st.orig) acts.push({ id: 'edRemoveBgRestore', label: 'Restore original', run: function () { setF(c.asset, st.orig); st.done = false; st.msg = 'Original photo restored.'; X.redraw(); X.refresh(); } });
     body.appendChild(X.actions(acts));
     if (st.an) {
       body.appendChild(X.sliderRow('Cut-off', 10, 90, 1, st.cut, function (v) { return v + '%'; }, null, function (v) { st.cut = v; again(); }));
       body.appendChild(X.sliderRow('Edge softness', 2, 40, 1, st.soft, function (v) { return v + '%'; }, null, function (v) { st.soft = v; again(); }));
+    }
+    if (st.an) {
+      var B = st.brush, bacts = [{ id: 'edRbgBrush', label: B.on ? 'Touch-up brush: on' : 'Touch-up brush', on: B.on, run: function () { B.on = !B.on; X.refresh(); } }];
+      if (B.on) {
+        bacts.push({ id: 'edRbgMode', label: B.erase ? 'Mode: Erase' : 'Mode: Keep', run: function () { B.erase = !B.erase; X.refresh(); } });
+        bacts.push({ id: 'edRbgUndo', label: 'Undo stroke', run: function () { if (st.strokes.length) { st.strokes.pop(); again(); } } });
+        bacts.push({ id: 'edRbgClear', label: 'Clear brush', run: function () { if (st.strokes.length) { st.strokes.length = 0; again(); } } });
+      }
+      body.appendChild(X.actions(bacts));
+      if (B.on) {
+        body.appendChild(X.sliderRow('Brush size', 1, 15, 1, Math.round(B.r * 100), function (v) { return v + '%'; }, null, function (v) { B.r = v / 100; }));
+        hint('Paint on the picture. Keep (green) brings back parts that were cut away; Erase (red) removes parts that were left behind.');
+      }
     }
     hint('The cut-out is a new picture file kept with this session. Undo does not bring the old photo back; use Restore original. If the person is removed instead of the background, tap Invert.');
   }

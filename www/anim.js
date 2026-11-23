@@ -343,7 +343,14 @@ function simplifyKf(pts, tol) {
     function lim(v) { return Math.max(-1, Math.min(1, v)); }
     return { x: lim(-sx / (k * W)), y: lim(-sy / (k * H)) };
   }
-  var api = { OVERLAY: OVERLAY, PICTURE: PICTURE, RANGE: RANGE, kfValue: kfValue, valueOf: valueOf, overlayState: overlayState, pictureTransform: pictureTransform,
+  // Naki:mask-keyframes  A mask { shape, x, y, w, h, rot, feather, ... } with the keyframes kf.mk_x, mk_y, mk_w, mk_h, mk_rot, mk_feather applied at relMs.
+  function maskAt(m, kf, relMs) {
+    if (!m || !kf) return m;
+    var o = null;
+    ['x', 'y', 'w', 'h', 'rot', 'feather'].forEach(function (k) { var pts = kf['mk_' + k]; if (pts && pts.length) { o = o || Object.assign({}, m); o[k] = kfValue(pts, relMs); } });
+    return o || m;
+  }
+  var api = { maskAt: maskAt, OVERLAY: OVERLAY, PICTURE: PICTURE, RANGE: RANGE, kfValue: kfValue, valueOf: valueOf, overlayState: overlayState, pictureTransform: pictureTransform,
     spanAt: spanAt, overlayRect: overlayRect, shiftKf: shiftKf, kfExpr: kfExpr,
     EASES: EASES, EASE_GROUPS: EASE_GROUPS, YMIN: YMIN, YMAX: YMAX, cleanEase: cleanEase, bezierOf: bezierOf, easeName: easeName, easeProgress: easeProgress, subEase: subEase, sliceKf: sliceKf, insertKf: insertKf, bakeKf: bakeKf, makeTracker: makeTracker, findBlock: findBlock, smoothSeries: smoothSeries, simplifyKf: simplifyKf, LOST_ERR: LOST_ERR, shiftOf: shiftOf,
     textHasLook: textHasLook, textLook: textLook, stickerState: stickerState, wrapDeg: wrapDeg, snapTo: snapTo, snapRot: snapRot, pointInBox: pointInBox, handlePos: handlePos, scaleRotate: scaleRotate, pinch: pinch, panFor: panFor };

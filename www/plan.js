@@ -33,6 +33,7 @@ var NakiPlan = (function () {
       if (c.crop) sp.crop = { x: c.crop.x, y: c.crop.y, w: c.crop.w, h: c.crop.h };
       if (c.grade) sp.grade = JSON.parse(JSON.stringify(c.grade));
       if (c.mask) sp.mask = JSON.parse(JSON.stringify(c.mask));
+      if (c.mask && c.kf) { var mkk = {}; Object.keys(c.kf).forEach(function (k) { if (k.indexOf('mk_') === 0 && c.kf[k].length) mkk[k] = c.kf[k]; }); if (Object.keys(mkk).length) sp.mkf = NAN && NAN.bakeKf ? NAN.bakeKf(mkk) : JSON.parse(JSON.stringify(mkk)); }   // Naki:mask-keyframes
       if (sp.type === 'play' && c.stabilize && !c.reverse) sp.stabilize = c.stabilize;
       if (c.mblur) sp.mblur = c.mblur;
       if (c.vFadeIn) sp.vFadeIn = c.vFadeIn;
