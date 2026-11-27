@@ -908,6 +908,7 @@ function zoomToSel(){
         { id: 'edLayers', label: 'Layers', icon: G.layout, run: function (){ openPanel('layers'); } },
         { id: 'edDelete', ref: 'bDel', label: 'Delete', icon: G.trash, run: deleteSel, disabled: !E.sel },
         { id: 'edDuplicate', label: 'Duplicate', icon: G.dup, run: duplicateSel },
+        { id: 'edToOverlay', label: 'To overlay', icon: G.pip, run: makeOverlayFromSel, disabled: !canMakeOverlay(c) },
         { id: 'edJoin', label: 'Join', icon: G.join, run: joinSel },
         { id: 'edCloseGap', label: 'Close gap', icon: G.gap, run: closeGapHere },
         { id: 'edMagnet', label: 'Magnet', icon: G.magnet, run: toggleMagnet, on: E.magnet },
@@ -959,7 +960,13 @@ function zoomToSel(){
         { id: 'edFxDel', label: 'Delete', icon: G.trash, run: deleteSel, disabled: !isF }
       ];
     },
-    overlay: function (){
+    overlay: function (){   // Naki:clip-to-overlay: nothing selected = ways to add; an overlay selected = the tools that edit it
+      var all = ROWS.overlayAll(), f = E.sel && P.findClip(E.proj, E.sel), isO = !!(f && f.track.kind === 'overlay');
+      var ADD = ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame'], isAdd = function (it){ return ADD.indexOf(it.id) >= 0; };
+      if (!isO) return all.filter(isAdd).concat([{ id: 'edOverlayFromMain', label: 'From picture line', icon: G.pip, run: makeOverlayFromSel, disabled: !canMakeOverlay(targetVideo()) }]);
+      return [{ id: 'edOverlayAddMore', label: 'Add', icon: G.sticker, run: function (){ E.autoDock = false; E.tool = 'overlay'; E.panel = null; E.multi = {}; select(null); } }].concat(all.filter(function (it){ return !isAdd(it); }));
+    },
+    overlayAll: function (){
       var f = E.sel && P.findClip(E.proj, E.sel), isO = !!(f && f.track.kind === 'overlay');
       return [
         { id: 'edAddOverlay', label: 'Add', icon: G.sticker, run: addOverlayFromFile },
@@ -2725,6 +2732,24 @@ crop: { title: 'Crop', build: function (body){
     m.addEventListener('loadedmetadata', done); m.addEventListener('error', done);
     m.src = url; m.load();
     return true;
+  }
+  // Naki:clip-to-overlay
+  function canMakeOverlay(c){ return !!(c && c.asset && c.asset !== 'movie' && (c.type === 'video' || isPhotoClip(c))); }
+  function makeOverlayFromSel(){
+    var c = targetVideo();
+    if (!canMakeOverlay(c)){ toast('Tap a video or photo you added to the picture line (Add video / Add photo) first. The main movie cannot become an overlay.', 6000); return; }
+    if (!E.hooks.videoUrl || !E.hooks.setOverlayFile){ toast('Overlays are not available here.'); return; }
+    var url = E.hooks.videoUrl(c.asset); if (!url){ toast('That file is missing, so it cannot be made an overlay.'); return; }
+    pause();
+    var out = {}, q = P.clipToOverlay(E.hist.cur, c.id, out);
+    if (q === E.hist.cur){ toast('That clip could not be made an overlay.'); return; }
+    var a = E.proj.assets[c.asset] || {};
+    fetch(url).then(function (r){ return r.blob(); }).then(function (b){
+      var file; try { file = new File([b], a.name || 'overlay', { type: b.type }); } catch (e){ file = b; }
+      E.hooks.setOverlayFile(out.asset, file);
+      E.sel = out.id; commit(q); openPanel('overlayedit', 'overlay');
+      toast('Now an overlay. Drag it on the picture to move it, or use the Overlay tools. The picture line is empty where it was.', 6000);
+    }, function (){ toast('Could not read that file.'); });
   }
   function addOverlayFromFile(){
     if (!E.hooks.pickOverlay || !E.hooks.setOverlayFile){ toast('Overlays are not available here.'); return; }
