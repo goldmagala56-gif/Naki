@@ -1,0 +1,10 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').replace(/\r\n/g, '\n');
+['project.js', 'plan.js', 'webcodecs-export.js', 'editor.js'].forEach(f => new vm.Script(rd(f), { filename: f }));
+const P = require('../www/project.js');
+assert.strictEqual(typeof P.setClipChroma, 'function', 'setClipChroma is exported');
+const ed = rd('editor.js');
+['chromapic: { title', "run: P2('chromapic')", 'function syncPicChroma()'].forEach(x => assert(ed.includes(x), 'editor.js is missing ' + x));
+assert(rd('plan.js').includes('sp.chroma'), 'plan carries the chroma key'); assert(rd('webcodecs-export.js').includes('keyTmp'), 'fast export keys the picture');
+console.log('clip-chroma ok');

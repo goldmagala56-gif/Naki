@@ -3,7 +3,7 @@
 var NakiColour = (function () {
   var BANDS = [{ key: 'red', label: 'Red', h: 0 }, { key: 'orange', label: 'Orange', h: 30 }, { key: 'yellow', label: 'Yellow', h: 60 }, { key: 'green', label: 'Green', h: 120 },
     { key: 'cyan', label: 'Cyan', h: 180 }, { key: 'blue', label: 'Blue', h: 240 }, { key: 'purple', label: 'Purple', h: 275 }, { key: 'magenta', label: 'Magenta', h: 315 }];
-  var CHANNELS = ['m', 'r', 'g', 'b'];
+  var CHANNELS = ['m', 'r', 'g', 'b'], WHEELS = ['shadows', 'mids', 'highs'];
   function clamp01(v) { return Math.max(0, Math.min(1, v)); }
   function r3(v) { return Math.round(v * 1000) / 1000; }
   function sym(v) { v = +v; if (isNaN(v)) v = 0; return r3(Math.max(-1, Math.min(1, v))); }
@@ -58,6 +58,11 @@ var NakiColour = (function () {
       o.lut = { name: String(g.lut.name || 'LUT').slice(0, 60), size: g.lut.size | 0, b64: String(g.lut.b64) };
       var a = +g.lutAmt; if (isNaN(a)) a = 1; a = r3(clamp01(a)); if (a < 0.999) o.lutAmt = a;
     }
+    if (g.wheels) {   // Naki:colour-panel
+      var wl = {};
+      WHEELS.forEach(function (k) { var v = g.wheels[k]; if (!v) return; var a = r3(clamp01(+v[1])); if (a >= 0.005) wl[k] = [Math.round(((((+v[0]) % 360) + 360) % 360)), a]; });
+      if (Object.keys(wl).length) o.wheels = wl;
+    }
     return Object.keys(o).length ? o : null;
   }
   // patch: { curves: { m: points | null }, hsl: { red: [h, s, l] | null }, lut: {...} | null, lutAmt, replace: grade | null }
@@ -68,7 +73,36 @@ var NakiColour = (function () {
     if (patch.curves) { o.curves = o.curves || {}; Object.keys(patch.curves).forEach(function (k) { if (patch.curves[k]) o.curves[k] = patch.curves[k]; else delete o.curves[k]; }); }
     if (patch.hsl) { o.hsl = o.hsl || {}; Object.keys(patch.hsl).forEach(function (k) { if (patch.hsl[k]) o.hsl[k] = patch.hsl[k]; else delete o.hsl[k]; }); }
     if (patch.lut !== undefined) { if (patch.lut) o.lut = patch.lut; else { delete o.lut; delete o.lutAmt; } }
+    if (patch.wheels) { o.wheels = o.wheels || {}; Object.keys(patch.wheels).forEach(function (k) { if (patch.wheels[k]) o.wheels[k] = patch.wheels[k]; else delete o.wheels[k]; }); }
     if (patch.lutAmt !== undefined) o.lutAmt = patch.lutAmt;
+    return cleanGrade(o);
+  }
+
+  // ----- Naki:colour-kf: a grade that changes over time. gk = [[msSinceClipStart, grade], ...] -----
+  function cleanGk(gk) {
+    if (!Array.isArray(gk)) return null;
+    var a = gk.map(function (k) { return [Math.max(0, Math.round(+k[0])), cleanGrade(k[1]) || {}]; }).filter(function (k) { return !isNaN(k[0]); }).sort(function (x, y) { return x[0] - y[0]; });
+    return a.length ? a : null;
+  }
+  // Which two keyframe grades are around time rel, and how far between them (t 0..1). b is null when only one applies.
+  function kfBlend(gk, rel) {
+    if (!gk || !gk.length) return null;
+    var n = gk.length;
+    if (n === 1 || rel <= gk[0][0]) return { a: gk[0][1], b: null, t: 0 };
+    if (rel >= gk[n - 1][0]) return { a: gk[n - 1][1], b: null, t: 0 };
+    var i = 0; while (i < n - 2 && rel > gk[i + 1][0]) i++;
+    var span = gk[i + 1][0] - gk[i][0];
+    return { a: gk[i][1], b: gk[i + 1][1], t: span > 0 ? (rel - gk[i][0]) / span : 0 };
+  }
+  function lerpLut(A, B, t) { var o = new Float32Array(A.length); for (var i = 0; i < A.length; i++) o[i] = A[i] + (B[i] - A[i]) * t; return o; }
+  // The same grade made weaker (s 0..1): 1 is unchanged, 0 is no grade.
+  function scaleGrade(g, s) {
+    if (!g) return null; s = clamp01(s);
+    var o = JSON.parse(JSON.stringify(g));
+    if (o.curves) Object.keys(o.curves).forEach(function (k) { o.curves[k] = o.curves[k].map(function (p) { return [p[0], p[0] + (p[1] - p[0]) * s]; }); });
+    if (o.hsl) Object.keys(o.hsl).forEach(function (k) { o.hsl[k] = o.hsl[k].map(function (v) { return v * s; }); });
+    if (o.wheels) Object.keys(o.wheels).forEach(function (k) { o.wheels[k] = [o.wheels[k][0], o.wheels[k][1] * s]; });
+    if (o.lut) o.lutAmt = (o.lutAmt == null ? 1 : o.lutAmt) * s;
     return cleanGrade(o);
   }
 
@@ -157,6 +191,11 @@ var NakiColour = (function () {
     CHANNELS.forEach(function (c) { if (g.curves && g.curves[c]) fn[c] = curveFn(g.curves[c]); });
     var bands = []; BANDS.forEach(function (b) { if (g.hsl && g.hsl[b.key]) bands.push({ h: b.h, v: g.hsl[b.key] }); });
     var lut = g.lut ? decodeLut(g.lut) : null, lsize = g.lut ? g.lut.size : 0, amt = g.lutAmt == null ? 1 : g.lutAmt;
+    var wh = []; WHEELS.forEach(function (k, wi) {   // Naki:colour-panel: a tint vector per tone range
+      var v = g.wheels && g.wheels[k]; if (!v) return;
+      var c = hsl2rgb(v[0], 1, 0.5), m = (c[0] + c[1] + c[2]) / 3;
+      wh.push({ w: wi, vec: [(c[0] - m) * v[1] * 0.25, (c[1] - m) * v[1] * 0.25, (c[2] - m) * v[1] * 0.25] });
+    });
     var out = new Float32Array(size * size * size * 3), idx = 0, t = [0, 0, 0], bi, gi, ri, r, gg, b;
     for (bi = 0; bi < size; bi++) for (gi = 0; gi < size; gi++) for (ri = 0; ri < size; ri++) {
       r = ri / (size - 1); gg = gi / (size - 1); b = bi / (size - 1);
@@ -168,6 +207,11 @@ var NakiColour = (function () {
           for (k = 0; k < bands.length; k++) { var w = bandW(hs[0], bands[k].h) * sw; if (w > 0) { dh += bands[k].v[0] * 30 * w; ds += bands[k].v[1] * w; dl += bands[k].v[2] * 0.25 * w; } }
           if (dh || ds || dl) { var rgb = hsl2rgb(hs[0] + dh, clamp01(hs[1] * (1 + ds)), clamp01(hs[2] + dl)); r = rgb[0]; gg = rgb[1]; b = rgb[2]; }
         }
+      }
+      if (wh.length) {
+        var ll = 0.2126 * r + 0.7152 * gg + 0.0722 * b, ws = clamp01(1 - 2 * ll), wm = 1 - Math.abs(2 * ll - 1), wg = clamp01(2 * ll - 1);
+        for (k = 0; k < wh.length; k++) { var ww = wh[k].w === 0 ? ws : wh[k].w === 1 ? wm : wg; r += wh[k].vec[0] * ww; gg += wh[k].vec[1] * ww; b += wh[k].vec[2] * ww; }
+        r = clamp01(r); gg = clamp01(gg); b = clamp01(b);
       }
       if (lut) { sampleLut(lut, lsize, r, gg, b, t); r = r + (t[0] - r) * amt; gg = gg + (t[1] - gg) * amt; b = b + (t[2] - b) * amt; }
       out[idx++] = clamp01(r); out[idx++] = clamp01(gg); out[idx++] = clamp01(b);
@@ -227,7 +271,7 @@ var NakiColour = (function () {
     { key: 'cold', label: 'Cold', grade: { curves: { r: [[0, 0], [0.5, 0.45], [1, 0.96]], b: [[0, 0.02], [0.5, 0.56], [1, 1]] }, hsl: { blue: [0, 0.2, 0] } } }
   ];
 
-  var api = { BANDS: BANDS, CHANNELS: CHANNELS, PRESETS: PRESETS, cleanCurve: cleanCurve, curveFn: curveFn, cleanGrade: cleanGrade, merge: merge, parseCube: parseCube,
+  var api = { cleanGk: cleanGk, kfBlend: kfBlend, lerpLut: lerpLut, scaleGrade: scaleGrade, WHEELS: WHEELS, BANDS: BANDS, CHANNELS: CHANNELS, PRESETS: PRESETS, cleanCurve: cleanCurve, curveFn: curveFn, cleanGrade: cleanGrade, merge: merge, parseCube: parseCube,
     encodeLut: encodeLut, decodeLut: decodeLut, bakeLut: bakeLut, toCube: toCube, applyToImageData: applyToImageData, sampleLut: sampleLut, frameStats: frameStats, matchGrade: matchGrade };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiColour = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['colour.js'] = 'colour'; }

@@ -32,7 +32,9 @@ var NakiPlan = (function () {
       if (c.transform) sp.transform = { zoom: c.transform.zoom, x: c.transform.x, y: c.transform.y, rot: c.transform.rot, flipH: !!c.transform.flipH };
       if (c.crop) sp.crop = { x: c.crop.x, y: c.crop.y, w: c.crop.w, h: c.crop.h };
       if (c.grade) sp.grade = JSON.parse(JSON.stringify(c.grade));
+      if (c.gk && c.gk.length) sp.gk = c.gk.map(function (k) { return [Math.round(c.start) + k[0], JSON.parse(JSON.stringify(k[1]))]; });   // Naki:colour-kf (times are session ms)
       if (c.mask) sp.mask = JSON.parse(JSON.stringify(c.mask));
+      if (c.chroma) sp.chroma = JSON.parse(JSON.stringify(c.chroma));   // Naki:clip-chroma
       if (c.mask && c.kf) { var mkk = {}; Object.keys(c.kf).forEach(function (k) { if (k.indexOf('mk_') === 0 && c.kf[k].length) mkk[k] = c.kf[k]; }); if (Object.keys(mkk).length) sp.mkf = NAN && NAN.bakeKf ? NAN.bakeKf(mkk) : JSON.parse(JSON.stringify(mkk)); }   // Naki:mask-keyframes
       if (sp.type === 'play' && c.stabilize && !c.reverse) sp.stabilize = c.stabilize;
       if (c.mblur) sp.mblur = c.mblur;

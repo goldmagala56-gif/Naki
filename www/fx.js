@@ -165,7 +165,7 @@ var NakiFx = (function () {
   function makeCanvas(w, h) { return typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : (function () { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; })(); }
   // The mask as a picture (white with the shape's alpha), made once per shape and size.
   function maskCanvas(m, w, h) {
-    m = cleanMask(m); w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+    m = cleanMask(m); w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h)); var key = JSON.stringify([m, w, h]);
     for (var i = 0; i < maskCache.length; i++) if (maskCache[i].key === key) return maskCache[i].cv;
     var cv = makeCanvas(w, h), g = cv.getContext('2d'), im = g.createImageData(w, h), d = im.data;
     for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) { var o = (y * w + x) * 4; d[o] = d[o + 1] = d[o + 2] = 255; d[o + 3] = Math.round(maskAlpha(m, x, y, w, h) * 255); }

@@ -434,7 +434,7 @@ function insertFreeze(p, t, dur){
   var s = sourceAt(p, t); if (!s.video) return p;
   var inFreeze = s.video.type === 'freeze', movieMs = Math.round(s.video.movieMs);
   var look = {};
-  ['filter', 'opacity', 'transform', 'crop', 'grade', 'mask'].forEach(function (k){ if (s.video.clip[k] !== undefined) look[k] = JSON.parse(JSON.stringify(s.video.clip[k])); });
+  ['filter', 'opacity', 'transform', 'crop', 'grade', 'gk', 'mask', 'chroma'].forEach(function (k){ if (s.video.clip[k] !== undefined) look[k] = JSON.parse(JSON.stringify(s.video.clip[k])); });
   var q = cloneProject(p), rightLink = {};
   q.tracks.forEach(function (tr){
     if (tr.role === 'music') return;
@@ -634,6 +634,30 @@ function setGrade(p, id, patch){
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
 
+// ---------- Naki:colour-kf: colour keyframes on a picture clip, clip.gk = [[msSinceClipStart, grade], ...] ----------
+function gkEdit(p, id, fn){
+  if (!_CL) return p;
+  var q = cloneProject(p), list = pictureClips(q, id); if (!list.length) return p;
+  list.forEach(function (c){ if (c.type === 'video' || c.type === 'freeze') fn(c); });
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+// Puts a keyframe holding "grade" at relMs (replaces one within 33 ms of it).
+function setGradeKf(p, id, relMs, grade){
+  relMs = Math.max(0, Math.round(relMs));
+  return gkEdit(p, id, function (c){
+    var gk = (c.gk || []).filter(function (k){ return Math.abs(k[0] - relMs) > 33; });
+    gk.push([relMs, _CL.cleanGrade(grade) || {}]); c.gk = _CL.cleanGk(gk);
+  });
+}
+function delGradeKf(p, id, relMs){
+  return gkEdit(p, id, function (c){
+    if (!c.gk) return;
+    var gk = c.gk.filter(function (k){ return Math.abs(k[0] - relMs) > 33; });
+    if (gk.length) c.gk = gk; else delete c.gk;
+  });
+}
+function clearGradeKf(p, id){ return gkEdit(p, id, function (c){ delete c.gk; }); }
+
 // ---------- Naki:clip-mask: a shape mask on a picture clip (see fx.js) ----------
 // patch = a mask { shape, x, y, w, h, rot, feather, invert, corner } (merged into the one already there), or null to take the mask off.
 function setClipMask(p, id, patch){
@@ -643,6 +667,19 @@ function setClipMask(p, id, patch){
     if (c.type !== 'video' && c.type !== 'freeze') return;
     var m = _FX.cleanMask(patch === null ? null : Object.assign({}, c.mask || {}, patch));
     if (m) c.mask = m; else delete c.mask;
+  });
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+
+// ---------- Naki:clip-chroma: a colour taken out of a picture clip (a green screen) ----------
+// patch = { color, similarity, blend } (merged into the one already there; {} switches it on), or null to switch it off.
+function setClipChroma(p, id, patch){
+  if (!_FX) return p;
+  var q = cloneProject(p), list = pictureClips(q, id); if (!list.length) return p;
+  list.forEach(function (c){
+    if (c.type !== 'video' && c.type !== 'freeze') return;
+    var m = patch === null ? null : _FX.cleanChroma(Object.assign({}, c.chroma || {}, patch));
+    if (m) c.chroma = m; else delete c.chroma;
   });
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
@@ -1231,7 +1268,9 @@ function canMerge(a, b){
   if (JSON.stringify([a.filter || null, a.opacity, a.transform || null, a.crop || null, a.stabilize || null, !!a.smooth]) !== JSON.stringify([b.filter || null, b.opacity, b.transform || null, b.crop || null, b.stabilize || null, !!b.smooth])) return false;
   if (JSON.stringify(a.afx || null) !== JSON.stringify(b.afx || null)) return false;
   if (JSON.stringify(a.grade || null) !== JSON.stringify(b.grade || null)) return false;
+  if (JSON.stringify(a.gk || null) !== JSON.stringify(b.gk || null)) return false;   // Naki:colour-kf
   if (JSON.stringify(a.mask || null) !== JSON.stringify(b.mask || null)) return false;
+  if (JSON.stringify(a.chroma || null) !== JSON.stringify(b.chroma || null)) return false;
   if (a.vFadeOut || b.vFadeIn) return false;
   if (a.fadeOut > 0 && !(a.fadeOutOff > 0)) return false;
   if (b.fadeIn > 0 && !(b.fadeInOff > 0)) return false;
@@ -2201,13 +2240,13 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   gainAt: gainAt, gainSlice: gainSlice, clipGainAt: clipGainAt, findClip: findClip, EditHistory: EditHistory,
   addTextClip: addTextClip, setTextProps: setTextProps, textsAt: textsAt, setClipSpeed: setClipSpeed, setVFade: setVFade, setFilter: setFilter,
   insertFreeze: insertFreeze, ensureMusic: ensureMusic, removeMusic: removeMusic,
-  setOpacity: setOpacity, setTransform: setTransform, duplicateClip: duplicateClip, shiftVoice: shiftVoice, movieNeeded: movieNeeded, setMovieAsset: setMovieAsset, setReverse: setReverse, linkedClips: linkedClips, setKeyframeSeries: setKeyframeSeries, setDenoise: setDenoise, setMotionBlur: setMotionBlur, addPiece: addPiece, addCountdown: addCountdown, PIECES: PIECE_LIST.map(function (d){ return { key: d.key, label: d.label, numbered: !!d.numbered }; }), groupIds: groupIds, groupClips: groupClips, ungroupClips: ungroupClips, copyGroup: copyGroup, pasteGroup: pasteGroup, setSmooth: setSmooth, setCrop: setCrop, cropRect: cropRect, cleanCrop: cleanCrop, setAssetSync: setAssetSync, angleList: angleList, switchAngle: switchAngle, setAssetTts: setAssetTts, ttsOf: ttsOf, replaceSpeech: replaceSpeech, setStabilize: setStabilize, setGrade: setGrade, setAudioFx: setAudioFx, cleanAfx: cleanAfx, setOverlayPlace: setOverlayPlace, pipPlacement: pipPlacement, PIP_PRESETS: PIP_PRESETS, PIP_SIZES: PIP_SIZES, autoCutClip: autoCutClip, reframeClip: reframeClip,
+  setOpacity: setOpacity, setTransform: setTransform, duplicateClip: duplicateClip, shiftVoice: shiftVoice, movieNeeded: movieNeeded, setMovieAsset: setMovieAsset, setReverse: setReverse, linkedClips: linkedClips, setKeyframeSeries: setKeyframeSeries, setDenoise: setDenoise, setMotionBlur: setMotionBlur, addPiece: addPiece, addCountdown: addCountdown, PIECES: PIECE_LIST.map(function (d){ return { key: d.key, label: d.label, numbered: !!d.numbered }; }), groupIds: groupIds, groupClips: groupClips, ungroupClips: ungroupClips, copyGroup: copyGroup, pasteGroup: pasteGroup, setSmooth: setSmooth, setCrop: setCrop, cropRect: cropRect, cleanCrop: cleanCrop, setAssetSync: setAssetSync, angleList: angleList, switchAngle: switchAngle, setAssetTts: setAssetTts, ttsOf: ttsOf, replaceSpeech: replaceSpeech, setStabilize: setStabilize, setGrade: setGrade, setGradeKf: setGradeKf, delGradeKf: delGradeKf, clearGradeKf: clearGradeKf, setAudioFx: setAudioFx, cleanAfx: cleanAfx, setOverlayPlace: setOverlayPlace, pipPlacement: pipPlacement, PIP_PRESETS: PIP_PRESETS, PIP_SIZES: PIP_SIZES, autoCutClip: autoCutClip, reframeClip: reframeClip,
   addCaptions: addCaptions, addCaptionLine: addCaptionLine, captionList: captionList, setCaptionStyle: setCaptionStyle, removeCaptions: removeCaptions,
   parseSrt: parseSrt, toSrt: toSrt, detachAudio: detachAudio, captionTrackOf: captionTrackOf,
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
-  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setClipMask: setClipMask, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
+  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
   keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,

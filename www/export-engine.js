@@ -206,6 +206,22 @@ function planToJobs(plan, movieInfo, opts) {
     if (!gradeNames[key]) { var nm = 'grade' + Object.keys(gradeNames).length + '.cube'; gradeNames[key] = nm; gradeFiles[nm] = _CL.toCube(_CL.bakeLut(g, 33), 33, 'Naki'); }
     return gradeNames[key];
   }
+  // Naki:colour-kf-export: a grade that changes over time. The picture is split, each copy gets one keyframe's grade, and the copies are faded
+  // into each other one after the other (blend with the time T). Keyframe times are session ms; sp.sessionStart is this part's start.
+  function gradeKfGraph(sp) {
+    var gk = sp.gk, n = gk.length, s = [], i, labs = [];
+    function lut(g) { return Object.keys(g || {}).length ? 'format=rgb24,lut3d=file=' + gradeFile(g) + ':interp=trilinear,' : ''; }
+    if (n === 1) return '[vg]' + lut(gk[0][1]) + 'format=yuv420p[v0]';
+    for (i = 0; i < n; i++) labs.push('[gk' + i + ']');
+    s.push('[vg]split=' + n + labs.join(''));
+    for (i = 0; i < n; i++) s.push(labs[i] + lut(gk[i][1]) + 'format=gbrp[gl' + i + ']');
+    var acc = '[gl0]';
+    for (i = 1; i < n; i++) {
+      var t0 = (gk[i - 1][0] - sp.sessionStart) / 1000, d = Math.max(0.001, (gk[i][0] - gk[i - 1][0]) / 1000), w = 'clip((T-' + t0.toFixed(3) + ')/' + d.toFixed(3) + ',0,1)';
+      s.push(acc + '[gl' + i + "]blend=all_expr='A*(1-" + w + ')+B*' + w + "'" + (i === n - 1 ? ',format=yuv420p[v0]' : '[bl' + i + ']')); acc = '[bl' + i + ']';
+    }
+    return s.join(';');
+  }
   // The colour / speed / fade part of a picture chain. Empty for a plain clip.
   function lookChain(sp, spanSec) {
     var parts = [];
@@ -219,7 +235,7 @@ function planToJobs(plan, movieInfo, opts) {
     }
     (_LK.ffmpegExtras(f) || []).forEach(function (x) { parts.push(x); });
     if (_L2 && f) _L2.ffmpegAdjust(f).forEach(function (x) { parts.push(x); });
-    if (sp.grade && _CL) parts.push('format=rgb24,lut3d=file=' + gradeFile(sp.grade) + ':interp=trilinear,format=yuv420p');
+    if (sp.grade && _CL && !(sp.gk && sp.gk.length)) parts.push('format=rgb24,lut3d=file=' + gradeFile(sp.grade) + ':interp=trilinear,format=yuv420p');
     if (sp.mblur && sp.kf) parts.push('tmix=frames=' + Math.round(2 + 3 * sp.mblur));   // motion blur on a zoom / pan: blend the last few frames
     if (sp.vFadeIn) parts.push('fade=t=in:st=0:d=' + (sp.vFadeIn / 1000).toFixed(3));
     if (sp.vFadeOut) parts.push('fade=t=out:st=' + Math.max(0, spanSec - sp.vFadeOut / 1000).toFixed(3) + ':d=' + (sp.vFadeOut / 1000).toFixed(3));
@@ -237,7 +253,7 @@ function planToJobs(plan, movieInfo, opts) {
     var ovs = _NA ? overlayList.filter(function (o) { return o.startMs < sp.sessionEnd && o.startMs + o.durMs > sp.sessionStart; }) : [];
     var fxs = _L2 ? fxList.filter(function (x) { return x.startMs < sp.sessionEnd && x.startMs + x.durMs > sp.sessionStart; }) : [];   // a blurred background is a whole filter graph, not a chain
     var lys = _LY ? layoutList.filter(function (x) { return x.startMs < sp.sessionEnd && x.startMs + x.durMs > sp.sessionStart; }) : [];
-    if (!isGraph && !ovs.length && !fxs.length && !lys.length && !wm && !over.length && !look && !(speed && speed !== 1)) {
+    if (!isGraph && !ovs.length && !fxs.length && !lys.length && !wm && !over.length && !look && !(sp.gk && sp.gk.length && _CL) && !(speed && speed !== 1)) {
       // a plain clip: exactly the chain the earlier versions used
       if (copyOk) return sourceArgs.concat(['-an', '-c:v', 'copy', '-frames:v', String(nFrames), '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', vfile]);   // reversed pieces are already encoded: just join them
       return sourceArgs.concat(['-an', '-vf', fitChain + (tpad ? ',' + tpad : '') + ',setsar=1,fps=' + FPS + ',format=yuv420p', '-frames:v', String(nFrames)], tailEnc);
@@ -245,7 +261,9 @@ function planToJobs(plan, movieInfo, opts) {
     var inputs = sourceArgs.slice(), next = 1, fc = [], n = 0;
     var head = (isGraph || fitChain === 'null' ? '' : fitChain + ',') + 'setsar=1' + (speed && speed !== 1 ? ',setpts=PTS/' + speed : '') + (sp.smooth && speed && speed < 1 ? ',framerate=fps=' + FPS : ',fps=' + FPS) +
       (tpad ? ',' + tpad : '') + ',format=yuv420p' + (look ? ',' + look : '');
-    fc.push(isGraph ? fitChain.graph('[0:v]', '[f0]') + ';[f0]' + head + '[v0]' : '[0:v]' + head + '[v0]');
+    var gkOn = !!(sp.gk && sp.gk.length && _CL);   // Naki:colour-kf-export
+    fc.push(isGraph ? fitChain.graph('[0:v]', '[f0]') + ';[f0]' + head + (gkOn ? '[vg]' : '[v0]') : '[0:v]' + head + (gkOn ? '[vg]' : '[v0]'));
+    if (gkOn) fc.push(gradeKfGraph(sp));
     var cur = 'v0';
     fxs.forEach(function (x) {
       var a0 = Math.max(0, (x.startMs - sp.sessionStart) / 1000), b0 = (Math.min(sp.sessionEnd, x.startMs + x.durMs) - sp.sessionStart) / 1000, out = 'v' + (++n);

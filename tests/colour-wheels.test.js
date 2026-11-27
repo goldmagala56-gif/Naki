@@ -1,0 +1,16 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').replace(/\r\n/g, '\n');
+['colour.js', 'editor.js'].forEach(f => new vm.Script(rd(f), { filename: f }));
+const C = require('../www/colour.js');
+let g = C.merge(null, { wheels: { shadows: [200, 0.6] } });
+assert.deepStrictEqual(g.wheels.shadows, [200, 0.6], 'wheel kept');
+assert.strictEqual(C.merge(g, { wheels: { shadows: null } }), null, 'wheel removed leaves no grade');
+assert.strictEqual(C.cleanGrade({ wheels: { mids: [10, 0] } }), null, 'zero amount is dropped');
+const id = C.bakeLut(null, 9), w = C.bakeLut(g, 9); let diff = 0; for (let i = 0; i < id.length; i++) diff += Math.abs(id[i] - w[i]);
+assert(diff > 0.5, 'a wheel changes the table');
+const n = 9, mid = ((n - 1) / 2 * n * n + (n - 1) / 2 * n + (n - 1) / 2) * 3, hi = (n * n * n - 1) * 3;
+assert(Math.abs(id[hi] - w[hi]) < 1e-6, 'shadow tint leaves white alone');
+assert(!/NaN/.test(Array.from(w).join()), 'no NaN');
+const ed = rd('editor.js'); ['edGradeScopes', "tab === 'wheels'", "tab === 'basic'"].forEach(x => assert(ed.includes(x), 'editor.js missing ' + x));
+console.log('colour-wheels ok');

@@ -142,7 +142,7 @@ var WebCodecsExport = (function () {
     if ((plan.video || []).some(function (s) { return s.reverse; }) || (plan.audio || []).some(function (a) { return a.reverse; })) return false;   // reversed clips are made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.filter && s.filter.sharpen > 0; })) return false;   // sharpen only exists in the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.crop; })) return false;
-    if ((plan.video || []).some(function (s) { return s.grade; })) return false;   // colour grades (curves, mixer, LUT) are made by the ffmpeg engine
+    if ((plan.video || []).some(function (s) { return s.grade || s.gk; })) return false;   // colour grades (curves, mixer, LUT) are made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.stabilize; })) return false;   // stabilize is made by the ffmpeg engine   // crops are made by the ffmpeg engine
     if ((plan.audio || []).some(function (a) { return a.afx; })) return false;   // sound effects (pitch, equalizer, echo, loudness) are made by the ffmpeg engine
     if ((plan.audio || []).some(function (a) { return a.speed && a.speed !== 1; })) return false;
@@ -455,9 +455,19 @@ var WebCodecsExport = (function () {
     // the background of each frame: navy for the original shape; for other shapes the chosen colour or a blurred copy of the picture
     var paintBg = FM ? FM.makeBackgroundPainter(makeCanvas, W, H, vertical ? opts.bg || { type: 'navy' } : null) : function (g) { g.fillStyle = NAVY; g.fillRect(0, 0, W, H); };
     // paints the picture part: the background, then the picture with its flip / turn / zoom / opacity / look
+    var keyTmp = null;
     function paintLayer(img, iw, ih, sp) {
       paintBg(lctx, img, iw, ih);
-      if (img) { drawPicture(lctx, img, iw, ih, W, H, vertical || !!(sp.asset && Math.abs((iw / ih) / (W / H) - 1) > 0.02), sp); applyExtras(lctx, sp.filter, W, H); }   // an added video of another shape gets bars
+      if (img) {   // an added video of another shape gets bars
+        var bars = vertical || !!(sp.asset && Math.abs((iw / ih) / (W / H) - 1) > 0.02), ck = sp.chroma && NFX && NFX.cleanChroma && NFX.chromaCanvas ? NFX.cleanChroma(sp.chroma) : null;   // Naki:clip-chroma
+        if (ck) {   // the picture is drawn alone, the key colour made see-through, and then laid over the background
+          if (!keyTmp) keyTmp = makeCanvas(W, H);
+          var kg = keyTmp.getContext('2d'); kg.globalCompositeOperation = 'source-over'; kg.globalAlpha = 1; kg.clearRect(0, 0, W, H);
+          drawPicture(kg, img, iw, ih, W, H, bars, sp);
+          lctx.drawImage(NFX.chromaCanvas(keyTmp, W, H, ck), 0, 0);
+        } else drawPicture(lctx, img, iw, ih, W, H, bars, sp);
+        applyExtras(lctx, sp.filter, W, H);
+      }
     }
     function paintSample(sample, sp) {
       var img = sample.toCanvasImageSource();   // must be used right now, before the sample is closed

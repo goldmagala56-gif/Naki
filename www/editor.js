@@ -926,6 +926,7 @@ function zoomToSel(){
         { id: 'edOpacity', label: 'Opacity', icon: G.opacity, run: P2('opacity') },
         { id: 'edMask', label: 'Mask', icon: G.shape, run: P2('clipmask') },
         { id: 'edPicRemoveBg', label: 'Remove BG', icon: G.rembg, run: P2('removebgpic') },
+        { id: 'edPicChroma', label: 'Chroma key', icon: G.pick, run: P2('chromapic') },
         { id: 'edReverse', label: 'Reverse', icon: G.reverse, run: reverseSel, on: !!(c && c.reverse) },
         { id: 'edFreeze', label: 'Freeze', icon: G.freeze, run: P2('freeze') },
         { id: 'edStill', label: 'Save still', icon: G.still, run: exportStill },
@@ -1301,6 +1302,22 @@ crop: { title: 'Crop', build: function (body){
       if (!isPhotoClip(c) || !E.hooks.setVideoFile){ body.appendChild(mk('div', 'ed-hint', 'This works on photos on the picture line (Add photo). For a video, use a mask or put it on an overlay.')); return; }
       body.appendChild(mk('div', 'ed-hint', 'The removed part shows your background (Format > Background). The touch-up brush works when the photo is not zoomed or turned.'));
       NRB.buildPanel(body, { clip: c, hooks: E.hooks, setFile: E.hooks.setVideoFile, store: E.rbg || (E.rbg = {}), mk: mk, sliderRow: sliderRow, actions: actions, toast: toast, refresh: renderDock, redraw: function (){ renderTimeline(); syncMedia(); } });
+    } },
+    chromapic: { title: 'Chroma key', build: function (body){   // Naki:clip-chroma
+      var c = needPicture(body); if (!c || !NFX) return;
+      var ch = c.chroma, fx = function (o){ return P.setClipChroma(E.hist.cur, c.id, o); };
+      body.appendChild(actions([{ id: 'edPicChromaOn', label: ch ? 'Chroma key: on' : 'Chroma key: off', on: !!ch, run: function (){ commit(fx(ch ? null : {})); } }]));
+      if (!ch){ body.appendChild(mk('div', 'ed-hint', 'Switch it on to take a colour (a green screen, say) out of the picture. What is removed shows your background.')); return; }
+      var top = mk('div', 'ed-mixrow wide'), sw = mk('span', 'ed-swatch'); sw.style.background = ch.color;
+      add(top, mk('span', 'ed-mixname', 'Colour'), sw, mk('span', 'ed-mixval num', ch.color)); body.appendChild(top);
+      var ci = document.createElement('input'); ci.type = 'color'; ci.id = 'edPicChromaColour'; ci.value = ch.color; ci.className = 'ed-wide';
+      ci.oninput = function (){ live(fx({ color: ci.value })); }; ci.onchange = function (){ commit(fx({ color: ci.value })); };
+      body.appendChild(ci);
+      body.appendChild(actions([{ id: 'edPicKeyGreen', label: 'Green screen', run: function (){ commit(fx({ color: '#00ff00' })); } }, { id: 'edPicKeyBlue', label: 'Blue screen', run: function (){ commit(fx({ color: '#0000ff' })); } }]));
+      var inten = Math.round(clamp(ch.similarity / 0.9, 0.01, 1) * 100), shad = Math.round(clamp(ch.blend / 0.5, 0, 1) * 100);
+      body.appendChild(sliderRow('Intensity', 1, 100, 1, inten, pct, function (v){ live(fx({ similarity: Math.max(0.01, v / 100 * 0.9) })); }, function (v){ commit(fx({ similarity: Math.max(0.01, v / 100 * 0.9) })); }));
+      body.appendChild(sliderRow('Shadow', 0, 100, 1, shad, pct, function (v){ live(fx({ blend: v / 100 * 0.5 })); }, function (v){ commit(fx({ blend: v / 100 * 0.5 })); }));
+      body.appendChild(mk('div', 'ed-hint', 'Pick the colour to remove. Intensity: how far from that colour is still removed (raise it until the screen is gone). Shadow: how soft the edge is. The exported video can differ slightly from this preview.'));
     } },
     adjust: { title: 'Adjust', build: function (body){
       var c = needPicture(body); if (!c) return;
@@ -2916,6 +2933,26 @@ crop: { title: 'Crop', build: function (body){
     add(ev); draw();
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   }
+  // ---- Naki:clip-chroma: the picture clip with its key colour taken out, drawn on a canvas over the picture while a keyed clip is under the playhead ----
+  function syncPicChroma(){
+    var u = E.ui, pb = u && u.picbox, mv = E.hooks && E.hooks.movie; if (!pb || !NFX || !E.proj || !E.proj.tracks) return;
+    var t = pictureTarget(), ch = t && t.clip.chroma ? NFX.cleanChroma(t.clip.chroma) : null, el = E.photoOn ? u.photo : mv;
+    function hide(){
+      if (!u.chromacv) return;
+      u.chromacv.style.display = 'none';
+      if (u.chromaHid){ u.chromaHid.style.visibility = (u.chromaHid === mv && E.photoOn) ? 'hidden' : ''; u.chromaHid = null; }
+    }
+    if (!ch || !el){ hide(); return; }
+    var w = el.videoWidth || el.naturalWidth, h = el.videoHeight || el.naturalHeight; if (!w || !h){ hide(); return; }
+    var k = Math.min(1, 480 / Math.max(w, h)), cw = Math.max(2, Math.round(w * k)), chh = Math.max(2, Math.round(h * k));
+    if (!u.chromacv){ u.chromacv = mk('canvas', 'ed-chromacv'); u.chromacv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none'; pb.appendChild(u.chromacv); }
+    var cv = u.chromacv; if (cv.width !== cw) cv.width = cw; if (cv.height !== chh) cv.height = chh;
+    if (u.chromaHid && u.chromaHid !== el){ u.chromaHid.style.visibility = (u.chromaHid === mv && E.photoOn) ? 'hidden' : ''; }
+    NFX.fxInto(cv, el, { chroma: ch });
+    cv.style.display = 'block'; cv.style.transform = el.style.transform || ''; cv.style.transformOrigin = el.style.transformOrigin || ''; cv.style.opacity = el.style.opacity || ''; cv.style.filter = el.style.filter || '';
+    el.style.visibility = 'hidden'; u.chromaHid = el;
+    if (mv && !mv._chk){ mv._chk = true; mv.addEventListener('seeked', function (){ try { syncPicChroma(); } catch (e) {} }); }
+  }
   function syncPicMask(){   // the picture clip's mask on the preview: the picture frame is cut with a mask image made by fx.js
     var u = E.ui, pf = u && u.picframe; if (!pf || !NFX || !E.proj || !E.proj.tracks) return;
     var t = pictureTarget(), m = t && t.clip.mask ? NFX.cleanMask(NANIM.maskAt(t.clip.mask, t.clip.kf, E.t - t.clip.start)) : null;
@@ -2928,7 +2965,7 @@ crop: { title: 'Crop', build: function (body){
     var url = 'url(' + NFX.maskCanvas(m, 256, ch).toDataURL() + ')';
     pf.style.maskImage = pf.style.webkitMaskImage = url; pf.style.maskSize = pf.style.webkitMaskSize = '100% 100%'; pf.style.maskRepeat = pf.style.webkitMaskRepeat = 'no-repeat';
   }
-  var _syncFx0 = syncFx; syncFx = function (){ var r = _syncFx0.apply(this, arguments); try { syncPicMask(); } catch (e) {} return r; };
+  var _syncFx0 = syncFx; syncFx = function (){ var r = _syncFx0.apply(this, arguments); try { syncPicMask(); syncPicChroma(); } catch (e) {} return r; };
   var _syncOv0 = syncOverlays; syncOverlays = function (){ var r = _syncOv0.apply(this, arguments); try { syncMaskHandles(); syncPaintLayer(); } catch (e) {} return r; };
   var _renderDock0 = renderDock; renderDock = function (){ var r = _renderDock0.apply(this, arguments); try { syncMaskHandles(); syncPaintLayer(); } catch (e) {} return r; };
   function pauseOverlays(){ Object.keys(E.overlayEls || {}).forEach(function (id){ try { if (E.overlayEls[id].pause) E.overlayEls[id].pause(); } catch (e) {} }); }
@@ -3291,7 +3328,7 @@ crop: { title: 'Crop', build: function (body){
   G.grade = svg('<path d="M3 20C8 20 8 4 21 4"/><circle cx="12" cy="12" r="2"/>');
   // While a clip has a grade, a canvas over the picture shows the frame with the grade applied (about 480 px wide). A cropped clip previews without it.
   function syncGrade(m, vc, css){
-    var u = E.ui, g = vc && vc.grade;
+    var u = E.ui, g = vc && (vc.gk && vc.gk.length ? vc.gk[0][1] : vc.grade);
     if (!NCL || !g || vc.crop || !movieReady() || E.swapping || !m.videoWidth || m.readyState < 2){ if (u.gradecv && E.gradeOn){ u.gradecv.style.display = 'none'; E.gradeOn = false; } return; }
     var pf = u.picframe, PW = pf.clientWidth, PH = pf.clientHeight; if (!PW || !PH) return;
     var now = performance.now(); if (E.playing && E.gradeAt && now - E.gradeAt < 55) return;
@@ -3299,11 +3336,19 @@ crop: { title: 'Crop', build: function (body){
     if (!u.gradecv){ u.gradecv = mk('canvas'); u.gradecv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none'; pf.insertBefore(u.gradecv, u.layoutcv); }
     var sc = Math.min(1, 480 / PW), W = Math.max(2, Math.round(PW * sc)), H = Math.max(2, Math.round(PH * sc)), cv = u.gradecv;
     if (cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
-    var key = JSON.stringify(g); if (E.gradeKey !== key){ E.gradeKey = key; E.gradeLut = NCL.bakeLut(g, 33); }
+    var bl = vc.gk && vc.gk.length ? NCL.kfBlend(vc.gk, relNow(vc)) : null, lutNow;
+    if (bl){ lutNow = bakedFor(bl.a); if (bl.b && bl.t > 0.002) lutNow = NCL.lerpLut(lutNow, bakedFor(bl.b), bl.t); } else lutNow = bakedFor(g);
     var gx = cv.getContext('2d', { willReadFrequently: true });
     previewFrame(gx, m, vc, W, H);
-    var img = gx.getImageData(0, 0, W, H); NCL.applyToImageData(img.data, E.gradeLut, 33); gx.putImageData(img, 0, 0);
+    var img = gx.getImageData(0, 0, W, H); NCL.applyToImageData(img.data, lutNow, 33); gx.putImageData(img, 0, 0);
     cv.style.filter = css || ''; cv.style.opacity = String(vc.opacity != null ? vc.opacity : 1); cv.style.display = 'block'; E.gradeOn = true;
+  }
+  // Naki:colour-kf
+  function gkHit(gk, rel){ var h = -1; (gk || []).forEach(function (k, i){ if (Math.abs(k[0] - rel) <= 33) h = i; }); return h; }
+  function bakedFor(gr){
+    var k = JSON.stringify(gr), m = E.lutMemo || (E.lutMemo = {}), ks = E.lutKeys || (E.lutKeys = []);
+    if (!m[k]){ m[k] = NCL.bakeLut(gr, 33); ks.push(k); if (ks.length > 12) delete m[ks.shift()]; }
+    return m[k];
   }
   function importCubeFile(id){
     var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.cube,text/plain';
@@ -3359,11 +3404,29 @@ crop: { title: 'Crop', build: function (body){
     if (!NCL){ body.appendChild(mk('div', 'ed-hint', 'colour.js is not loaded. Add <script src="colour.js"></script> to index.html, before project.js.')); return; }
     var c = needPicture(body); if (!c) return;
     if (c.type !== 'video' && c.type !== 'freeze'){ body.appendChild(mk('div', 'ed-hint', 'Pick a picture clip.')); return; }
-    var g = c.grade || {}, tabs = [{ key: 'curves', label: 'Curves' }, { key: 'mixer', label: 'Colour mixer' }, { key: 'lut', label: 'LUT' }, { key: 'looks', label: 'Looks' }], tab = chipKey('grade', tabs, 'curves');
-    var set = function (patch){ var q = P.setGrade(E.hist.cur, c.id, patch); if (q === E.hist.cur) renderDock(); else commit(q); };
-    var setLive = function (patch){ live(P.setGrade(E.hist.cur, c.id, patch)); };
+    var rel0 = relNow(c), hitI = c.gk ? gkHit(c.gk, rel0) : -1, bl0 = c.gk && c.gk.length ? NCL.kfBlend(c.gk, rel0) : null, g = hitI >= 0 ? c.gk[hitI][1] : (bl0 ? bl0.a : (c.grade || {})), tabs = [{ key: 'basic', label: 'Basic' }, { key: 'curves', label: 'Curves' }, { key: 'wheels', label: 'Wheels' }, { key: 'mixer', label: 'Colour mixer' }, { key: 'lut', label: 'LUT' }, { key: 'looks', label: 'Looks' }], tab = chipKey('grade', tabs, 'basic');   // Naki:colour-panel
+    var gq = function (patch){ return c.gk && c.gk.length ? P.setGradeKf(E.hist.cur, c.id, rel0, NCL.merge(g, patch)) : P.setGrade(E.hist.cur, c.id, patch); };   // Naki:colour-kf: with keyframes, an edit makes one here
+    var set = function (patch){ var q = gq(patch); if (q === E.hist.cur) renderDock(); else commit(q); };
+    var setLive = function (patch){ live(gq(patch)); };
     body.appendChild(chips(tabs, tab, pickChip('grade')));
-    if (tab === 'curves'){
+    if (tab === 'basic'){   // Naki:colour-panel
+      var fl2 = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.filter || {});
+      [{ key: 'brightness', label: 'Brightness', min: 40, max: 160, n: 100 }, { key: 'contrast', label: 'Contrast', min: 40, max: 160, n: 100 }, { key: 'saturate', label: 'Colour', min: 0, max: 200, n: 100 },
+        { key: 'warmth', label: 'Warmth', min: -100, max: 100, n: 0 }, { key: 'tint', label: 'Tint', min: -100, max: 100, n: 0 }, { key: 'highlights', label: 'Highlights', min: -100, max: 100, n: 0 }, { key: 'shadows', label: 'Shadows', min: -100, max: 100, n: 0 }].forEach(function (d){
+        var one = function (v){ var o = {}; o[d.key] = v / 100; return P.setFilter(E.hist.cur, c.id, o); };
+        body.appendChild(sliderRow(d.label, d.min, d.max, 1, Math.round((fl2[d.key] != null ? fl2[d.key] : d.n / 100) * 100), function (v){ return String(v); }, function (v){ live(one(v)); }, function (v){ commit(one(v)); }));
+      });
+      body.appendChild(mk('div', 'ed-hint', 'The everyday controls in one place. More (sharpen, vignette, grain, faded) are under Edit > Adjust.'));
+    } else if (tab === 'wheels'){
+      var wts = [{ key: 'shadows', label: 'Shadows' }, { key: 'mids', label: 'Midtones' }, { key: 'highs', label: 'Highlights' }], wk = chipKey('gradewheel', wts, 'shadows'), wv = (g.wheels && g.wheels[wk]) || [0, 0];
+      body.appendChild(chips(wts, wk, pickChip('gradewheel')));
+      var swatch = mk('div', 'ed-hint'); swatch.style.cssText = 'height:14px;border-radius:7px;margin:6px 0;background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)'; body.appendChild(swatch);
+      var pw = function (h, a){ var o = {}; o[wk] = [h, a]; return { wheels: o }; };
+      body.appendChild(sliderRow('Colour (hue)', 0, 359, 1, wv[0], function (n){ return n + '\u00b0'; }, function (n){ setLive(pw(n, wv[1] || 0.5)); }, function (n){ set(pw(n, wv[1] || 0.5)); }));
+      body.appendChild(sliderRow('Amount', 0, 100, 1, Math.round(wv[1] * 100), pct, function (n){ setLive(pw(wv[0], n / 100)); }, function (n){ set(pw(wv[0], n / 100)); }));
+      body.appendChild(actions([{ id: 'edWheelReset', label: 'Reset this wheel', run: function (){ var o = {}; o[wk] = null; set({ wheels: o }); } }]));
+      body.appendChild(mk('div', 'ed-hint', 'Tint only the dark, middle or bright parts of the picture: for example teal in the shadows and orange in the highlights. Pick a colour with the hue slider, then raise Amount.'));
+    } else if (tab === 'curves'){
       var chs = [{ key: 'm', label: 'Master' }, { key: 'r', label: 'Red' }, { key: 'g', label: 'Green' }, { key: 'b', label: 'Blue' }], ch = chipKey('gradech', chs, 'm');
       var COL = { m: '#ffffff', r: '#ff5a5a', g: '#5adf7a', b: '#5aa0ff' };
       body.appendChild(chips(chs, ch, function (k){ E.chip.gradech = k; E.chip.grsel = -1; renderDock(); }));
@@ -3436,10 +3499,19 @@ crop: { title: 'Crop', build: function (body){
       if (g.lut) body.appendChild(sliderRow('Intensity', 0, 100, 5, Math.round((g.lutAmt == null ? 1 : g.lutAmt) * 100), pct, function (n){ setLive({ lutAmt: n / 100 }); }, function (n){ set({ lutAmt: n / 100 }); }));
       body.appendChild(mk('div', 'ed-hint', 'Only 3D .cube files work (the usual kind from colour packs). The LUT is shrunk to a 25 point grid to keep your project small, which is fine for looks. It is applied after the curves and the colour mixer.'));
     } else {
-      body.appendChild(chips(NCL.PRESETS, null, function (k){ var p = NCL.PRESETS.filter(function (x){ return x.key === k; })[0]; if (p) set({ replace: p.grade }); }));
+      var lkp = NCL.PRESETS.filter(function (x){ return x.key === E.chip.lookkey; })[0];
+      body.appendChild(chips(NCL.PRESETS, lkp ? lkp.key : null, function (k){ var p = NCL.PRESETS.filter(function (x){ return x.key === k; })[0]; if (p){ E.chip.lookkey = k; E.chip.lookamt = 100; set({ replace: p.grade }); } }));
+      if (lkp) body.appendChild(sliderRow('Strength', 0, 100, 5, E.chip.lookamt == null ? 100 : E.chip.lookamt, pct, function (n){ setLive({ replace: NCL.scaleGrade(lkp.grade, n / 100) }); }, function (n){ E.chip.lookamt = n; set({ replace: NCL.scaleGrade(lkp.grade, n / 100) }); }));
       body.appendChild(mk('div', 'ed-hint', 'A look sets the curves and the colour mixer together, replacing what was there (and any LUT). Open Curves or Colour mixer afterwards to fine-tune it.'));
     }
+    body.appendChild(mk('div', 'ed-hint', c.gk && c.gk.length ? 'Colour animation: ' + c.gk.length + ' keyframe' + (c.gk.length === 1 ? '' : 's') + (hitI >= 0 ? ' (one is here)' : '') + '.' : 'Colour animation: off.'));
     body.appendChild(actions([
+      { id: 'edGradeKfAdd', label: hitI >= 0 ? 'Keyframe here: on' : 'Add keyframe here', on: hitI >= 0, run: function (){ commit(P.setGradeKf(E.hist.cur, c.id, rel0, c.gk && c.gk.length ? g : (c.grade || {}))); } },
+      { id: 'edGradeKfDel', label: 'Remove keyframe', run: function (){ var q = P.delGradeKf(E.hist.cur, c.id, rel0); if (q === E.hist.cur) toast('There is no colour keyframe here.'); else commit(q); } },
+      { id: 'edGradeKfClear', label: 'Stop animating', run: function (){ var q = P.clearGradeKf(E.hist.cur, c.id); if (q === E.hist.cur) toast('Colour is not animated.'); else commit(q); } }]));
+    body.appendChild(mk('div', 'ed-hint', 'To change the colour over time: set the look, tap Add keyframe here, move the playhead, then change the colour (a keyframe is made there) and Naki fades between them. Basic sliders are not animated. Trimming or splitting a clip does not move its colour keyframes yet.'));
+    body.appendChild(actions([
+      { id: 'edGradeScopes', label: 'Open scopes', run: function (){ openPanel('scopes'); } },
       { id: 'edGradeMatch', label: 'Match previous clip', run: function (){ matchPrevious(c); } },
       { id: 'edGradeAll', label: 'Apply to all', run: function (){ commit(P.setGrade(E.hist.cur, null, { replace: c.grade || null })); toast('This colour is on every clip now.'); } },
       { id: 'edGradeReset', label: 'Reset colour', run: function (){ E.chip.grsel = -1; set({ replace: null }); } }]));

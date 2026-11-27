@@ -1,0 +1,17 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').replace(/\r\n/g, '\n');
+['colour.js', 'project.js', 'plan.js', 'editor.js'].forEach(f => new vm.Script(rd(f), { filename: f }));
+const C = require('../www/colour.js'), P = require('../www/project.js');
+const warm = C.PRESETS[0].grade, half = C.scaleGrade(warm, 0.5);
+assert.strictEqual(C.scaleGrade(warm, 0), null, 'strength 0 is no grade');
+assert(Math.abs(half.curves.r[1][1] - (0.5 + (warm.curves.r[1][1] - 0.5) * 0.5)) < 0.002, 'strength halves the curve bend');
+const gk = C.cleanGk([[2000, warm], [0, {}]]); assert.strictEqual(gk[0][0], 0, 'sorted');
+let b = C.kfBlend(gk, 1000); assert(Math.abs(b.t - 0.5) < 1e-9 && b.b, 'halfway');
+assert.strictEqual(C.kfBlend(gk, 5000).b, null, 'after the last keyframe it holds');
+const A = C.bakeLut(null, 5), B = C.bakeLut(warm, 5), M = C.lerpLut(A, B, 0.5);
+assert(Math.abs(M[10] - (A[10] + B[10]) / 2) < 1e-6, 'lut blend');
+['setGradeKf', 'delGradeKf', 'clearGradeKf'].forEach(f => assert.strictEqual(typeof P[f], 'function', f));
+assert(rd('plan.js').includes('sp.gk'), 'plan carries colour keyframes');
+const ed = rd('editor.js'); ['edGradeKfAdd', 'lkp.key', 'bakedFor('].forEach(x => assert(ed.includes(x), 'editor.js missing ' + x));
+console.log('colour-kf ok');
