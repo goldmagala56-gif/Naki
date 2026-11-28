@@ -57,6 +57,7 @@ var WebCodecsExport = (function () {
   var NSTK = (typeof module !== 'undefined' && module.exports) ? require('./stickers.js') : (typeof window !== 'undefined' ? window.NakiStickers : null);
   var NA = (typeof module !== 'undefined' && module.exports) ? require('./anim.js') : (typeof window !== 'undefined' ? window.NakiAnim : null);
   var NMO = (typeof module !== 'undefined' && module.exports) ? require('./motion.js') : (typeof window !== 'undefined' ? window.NakiMotion : null);
+  var NMT = (typeof module !== 'undefined' && module.exports) ? require('./matte.js') : (typeof window !== 'undefined' ? window.NakiMatte : null);   // Naki:video-cutout
   var NFX = (typeof module !== 'undefined' && module.exports) ? require('./fx.js') : (typeof window !== 'undefined' ? window.NakiFx : null);
   var NLY = (typeof module !== 'undefined' && module.exports) ? require('./layout.js') : (typeof window !== 'undefined' ? window.NakiLayout : null);
   var NAVY = '#111b24';
@@ -493,6 +494,7 @@ var WebCodecsExport = (function () {
           var cnt = Math.max(1, Math.round(o.durMs * FPS / 1000)), srcSec = o.inMs / 1000;
           ov.it = ov.sink.samplesAtTimestamps((function* () { for (var k = 0; k < cnt; k++) yield srcSec + k / FPS; })())[Symbol.asyncIterator]();
         }
+        if (o.cut && NMT && files[o.cut.m]) { try { ov.matte = await NMT.fromFile(files[o.cut.m]); } catch (e) {} }   // Naki:video-cutout
         list.push(ov);
       }
       return list;
@@ -514,6 +516,7 @@ var WebCodecsExport = (function () {
         var src = ov.bmp || (ov.cur && ov.cur.toCanvasImageSource()); if (!src) continue;
         var iw = ov.bmp ? ov.w : (ov.cur.displayWidth || src.displayWidth || src.width), ih = ov.bmp ? ov.h : (ov.cur.displayHeight || src.displayHeight || src.height);
         var R = NA.overlayRect(Object.assign({}, o, { w: iw, h: ih }), NA.overlayState(o, tMs - o.startMs), W, H);
+        if (ov.matte && NMT) { var ctmp = ov.tmp || (ov.tmp = makeCanvas(iw, ih)); if (ctmp.width !== iw || ctmp.height !== ih) { ctmp.width = iw; ctmp.height = ih; } var tg = ctmp.getContext('2d'); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, iw, ih); tg.drawImage(src, 0, 0, iw, ih); NMT.cutInto(tg, iw, ih, ov.matte, o.inMs + (tMs - o.startMs), o.cut, makeCanvas); src = ctmp; }   // Naki:video-cutout
         if (NFX && (o.blend || o.mask || o.chroma)) { NFX.drawFx(ctx, src, R, (o.mask && o.kf && NA && NA.maskAt) ? Object.assign({}, o, { mask: NA.maskAt(o.mask, o.kf, tMs - o.startMs) }) : o); continue; }
         ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, R.opacity)); ctx.translate(R.cx, R.cy); ctx.rotate(R.rot * Math.PI / 180);
         ctx.drawImage(src, -R.w / 2, -R.h / 2, R.w, R.h); ctx.restore();

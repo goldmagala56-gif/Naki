@@ -100,7 +100,10 @@ var NakiMotion = (function () {
   }
   function applyLoop(kind, rel, st) {
     var T = Math.PI * 2;
-    if (kind === 'pulse') st.scale *= 1 + 0.06 * Math.sin(T * rel / 900);
+    if (kind === 'psway') st.dx += 0.6 * Math.sin(T * rel / 2400);   // Naki:clip-anim: pan loops for a picture clip (units: -1 to 1 of the pan)
+    else if (kind === 'pdrift') { st.dx += 0.5 * Math.sin(T * rel / 3200); st.dy += 0.35 * Math.sin(T * rel / 2300 + 1); }
+    else if (kind === 'pfloat') st.dy += 0.4 * Math.sin(T * rel / 2000);
+    else if (kind === 'pulse') st.scale *= 1 + 0.06 * Math.sin(T * rel / 900);
     else if (kind === 'float') st.dy += 0.012 * Math.sin(T * rel / 1800);
     else if (kind === 'wiggle') st.rot += 3 * Math.sin(T * rel / 500);
     else if (kind === 'heartbeat') { var hb = rel % 1100; st.scale *= 1 + 0.1 * (bump(hb, 120, 90) + 0.7 * bump(hb, 340, 90)); }
@@ -205,7 +208,89 @@ var NakiMotion = (function () {
     return null;
   }
 
-  var api = { TEXT_IN: TEXT_IN, TEXT_OUT: TEXT_OUT, TEXT_LOOP: TEXT_LOOP, PICTURE_PRESETS: PICTURE_PRESETS, OVERLAY_PRESETS: OVERLAY_PRESETS, MAX_STATES: MAX_STATES,
+  // ---------- Naki:clip-anim: in / out / loop for picture clips, overlays and stickers ----------
+  // The same ready-made moves as titles, worked out as keyframes (clip.kf) so the preview and both exports agree.
+  // clip.canim = { in, out, loop, inMs, outMs } is remembered so the panel can show it.
+  var CLIP_PROPS = { picture: ['zoom', 'x', 'y'], overlay: ['x', 'y', 'size', 'rot', 'opacity'], sticker: ['x', 'y', 'size', 'rot'] };
+  var CLIP_DEF = { picture: { zoom: 1, x: 0, y: 0 }, overlay: { x: 0.75, y: 0.25, size: 0.35, rot: 0, opacity: 1 }, sticker: { x: 0.5, y: 0.5, size: 0.2, rot: 0 } };
+  var CLIP_LIM = { picture: { zoom: [1, 4], x: [-1, 1], y: [-1, 1] }, overlay: { size: [0.05, 1.5], rot: [-180, 180], opacity: [0, 1] }, sticker: { size: [0.04, 0.9], rot: [-180, 180] } };
+  var CLIP_TOL = { zoom: 0.004, x: 0.003, y: 0.003, size: 0.003, rot: 0.5, opacity: 0.01 };
+  var LOOP_PERIOD = { pulse: 900, float: 1800, wiggle: 500, heartbeat: 1100, hop: 700, swing: 1600, shake: 220, breathe: 2600, drift: 3200, blink: 1000, psway: 2400, pdrift: 3200, pfloat: 2000 };
+  function pick(list, keys) { return list.filter(function (x) { return x.key === 'none' || keys.indexOf(x.key) >= 0; }); }
+  function drop(list, keys) { return list.filter(function (x) { return keys.indexOf(x.key) < 0; }); }
+  var NOT_CLIP = ['typewriter', 'reveal', 'spinzoom', 'turn', 'neon', 'glitchloop'];   // letters, a turn past 180 degrees, and flicker that cannot be drawn as a few keyframes
+  var CLIP_LISTS = {
+    overlay: { in: drop(TEXT_IN, NOT_CLIP), out: drop(TEXT_OUT, NOT_CLIP), loop: drop(TEXT_LOOP, NOT_CLIP) },
+    sticker: { in: drop(drop(TEXT_IN, NOT_CLIP), ['fade', 'flicker']), out: drop(drop(TEXT_OUT, NOT_CLIP), ['fade', 'flicker']), loop: drop(drop(TEXT_LOOP, NOT_CLIP), ['blink']) },
+    picture: { in: pick(TEXT_IN, ['zoomin', 'pop', 'elastic', 'rubber']), out: pick(TEXT_OUT, ['zoomout']),
+      loop: pick(TEXT_LOOP, ['pulse', 'heartbeat', 'breathe']).concat([{ key: 'psway', label: 'Sway' }, { key: 'pdrift', label: 'Drift' }, { key: 'pfloat', label: 'Float' }]) }
+  };
+  function clipLists(kind) { return CLIP_LISTS[kind] || null; }
+  // Whatever was given as what is stored: { in, out, loop, inMs, outMs } with only valid names, or null when nothing is animated.
+  function cleanClipAnim(kind, an) {
+    var L = CLIP_LISTS[kind]; if (!L || !an) return null;
+    var o = {}, any = false;
+    ['in', 'out', 'loop'].forEach(function (w) {
+      var k = an[w]; if (!k || k === 'none' || !has(L[w], k)) return;
+      o[w] = k; any = true;
+      if (w !== 'loop' && +an[w + 'Ms'] > 0) o[w + 'Ms'] = clamp(Math.round(+an[w + 'Ms']), 100, 2000);
+    });
+    if (!any) return null;
+    if (an.dur > 0) o.dur = Math.round(an.dur);
+    return o;
+  }
+  function freshState() { return { alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, chars: 1 }; }
+  function addState(st, a, k) { st.dx += a.dx * k; st.dy += a.dy * k; st.scale *= a.scale; st.rot += a.rot; st.alpha *= a.alpha; }
+  function simplify(pts, tol) {   // keeps the points a straight line between their neighbours would miss by more than tol
+    if (pts.length < 3) return pts.slice();
+    var keep = [], stack = [[0, pts.length - 1]]; keep[0] = keep[pts.length - 1] = true;
+    while (stack.length) {
+      var s = stack.pop(), a = pts[s[0]], b = pts[s[1]], worst = -1, wi = -1;
+      for (var i = s[0] + 1; i < s[1]; i++) { var p = pts[i], f = (p[0] - a[0]) / ((b[0] - a[0]) || 1), e = Math.abs(p[1] - (a[1] + (b[1] - a[1]) * f)); if (e > worst) { worst = e; wi = i; } }
+      if (worst > tol && wi > 0) { keep[wi] = true; stack.push([s[0], wi], [wi, s[1]]); }
+    }
+    return pts.filter(function (_, i) { return keep[i]; });
+  }
+  // The keyframes { prop: [[ms, value], ...] } for a clip durMs long. base = the clip's own fixed values. Only the properties that really change are returned. Null when nothing moves.
+  function clipAnimKf(kind, an0, durMs, base) {
+    var an = cleanClipAnim(kind, an0), D = CLIP_DEF[kind]; if (!an || !D) return null;
+    var dur = Math.max(300, Math.round(durMs)), b = {}, K = kind === 'picture' ? 1 : 2.5;
+    Object.keys(D).forEach(function (k) { b[k] = base && base[k] != null && !isNaN(+base[k]) ? +base[k] : D[k]; });
+    var inMs = an.in ? phaseMs(an, 'in', dur) : 0, outMs = an.out ? phaseMs(an, 'out', dur) : 0, outAt = dur - outMs;
+    // the loop: whole cycles only (so it ends where it began), from the end of the in part, for as long as a few dozen keyframes allow
+    var per = an.loop ? (LOOP_PERIOD[an.loop] || 1000) : 0, lstep = Math.max(40, Math.round(per / 8)), loopEnd = inMs;
+    if (an.loop) {
+      var avail = outAt - inMs, cover = Math.min(avail, 90 * lstep);
+      loopEnd = inMs + (cover >= per ? Math.floor(cover / per) * per : Math.max(0, cover));
+    }
+    var times = [0, dur];
+    if (inMs) { times.push(inMs); for (var t = STEP_MS; t < inMs; t += STEP_MS) times.push(t); }
+    if (outMs) { times.push(outAt); for (var u = outAt + STEP_MS; u < dur; u += STEP_MS) times.push(u); }
+    if (an.loop && loopEnd > inMs) { times.push(loopEnd); for (var v = inMs + lstep; v < loopEnd; v += lstep) times.push(v); }
+    times = times.map(Math.round).filter(function (x) { return x >= 0 && x <= dur; }).sort(function (x, y) { return x - y; }).filter(function (x, i, a) { return i === 0 || x !== a[i - 1]; });
+    var panLoop = kind === 'picture' && (an.loop === 'psway' || an.loop === 'pdrift' || an.loop === 'pfloat');
+    function at(t) {
+      var st = freshState(), s1;
+      if (an.in && inMs > 0 && t < inMs) { s1 = freshState(); applyIn(an.in, clamp(t / inMs, 0, 1), s1); addState(st, s1, K); }
+      if (an.out && outMs > 0 && t > outAt) { s1 = freshState(); applyOut(an.out, clamp((t - outAt) / outMs, 0, 1), s1); addState(st, s1, K); }
+      if (an.loop && t >= inMs && t <= loopEnd) { s1 = freshState(); applyLoop(an.loop, t - inMs, s1); addState(st, s1, 1); }
+      var o = {}, lim = CLIP_LIM[kind] || {};
+      function put(k, v) { var r = lim[k]; o[k] = r ? clamp(v, r[0], r[1]) : v; }
+      if (kind === 'picture') { put('zoom', Math.max(b.zoom * st.scale, panLoop ? Math.max(b.zoom, 1.25) : 1)); put('x', b.x + st.dx); put('y', b.y + st.dy); }
+      else { put('x', b.x + st.dx); put('y', b.y + st.dy); put('size', b.size * st.scale); put('rot', b.rot + st.rot); if (kind === 'overlay') put('opacity', b.opacity * st.alpha); }
+      return o;
+    }
+    var rows = times.map(function (t) { return at(t); }), out = {}, any = false;
+    CLIP_PROPS[kind].forEach(function (k) {
+      var dif = rows.some(function (r) { return Math.abs(r[k] - rows[0][k]) > 1e-6 || Math.abs(r[k] - (k === 'zoom' && panLoop ? r[k] : b[k])) > 1e-6; });
+      if (!dif) return;
+      var pts = rows.map(function (r, i) { return [times[i], r3(r[k])]; });
+      out[k] = simplify(pts, CLIP_TOL[k] || 0.002); any = true;
+    });
+    return any ? out : null;
+  }
+
+  var api = { clipLists: clipLists, cleanClipAnim: cleanClipAnim, clipAnimKf: clipAnimKf, CLIP_PROPS: CLIP_PROPS, TEXT_IN: TEXT_IN, TEXT_OUT: TEXT_OUT, TEXT_LOOP: TEXT_LOOP, PICTURE_PRESETS: PICTURE_PRESETS, OVERLAY_PRESETS: OVERLAY_PRESETS, MAX_STATES: MAX_STATES,
     has: has, phaseMs: phaseMs, textState: textState, textTimeline: textTimeline, visibleText: visibleText, pivotY: pivotY, drawTitleState: drawTitleState, clipPreset: clipPreset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiMotion = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['motion.js'] = 'motion'; }

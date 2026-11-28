@@ -16,6 +16,7 @@ var _FM = (typeof module !== 'undefined' && module.exports) ? require('./format.
 var _AN = (typeof module !== 'undefined' && module.exports) ? require('./anim.js') : (typeof window !== 'undefined' ? window.NakiAnim : null);
 var _FX = (typeof module !== 'undefined' && module.exports) ? require('./fx.js') : (typeof window !== 'undefined' ? window.NakiFx : null);
 var _CV = (typeof module !== 'undefined' && module.exports) ? require('./speedcurve.js') : (typeof window !== 'undefined' ? window.NakiCurve : null);
+var _MT = (typeof module !== 'undefined' && module.exports) ? require('./matte.js') : (typeof window !== 'undefined' ? window.NakiMatte : null);   // Naki:video-cutout
 var _MO = (typeof module !== 'undefined' && module.exports) ? require('./motion.js') : (typeof window !== 'undefined' ? window.NakiMotion : null);
 var _LY = (typeof module !== 'undefined' && module.exports) ? require('./layout.js') : (typeof window !== 'undefined' ? window.NakiLayout : null);
 var _CL = (typeof module !== 'undefined' && module.exports) ? require('./colour.js') : (typeof window !== 'undefined' ? window.NakiColour : null);
@@ -1725,6 +1726,13 @@ function addVideoClip(p, info, out){
 // Changes the look of one overlay. patch = { blend: 'normal' | 'multiply' | ..., mask: { shape, amount } | null, chroma: { color, similarity, blend } | null }.
 // A mask or chroma patch is mixed into what the overlay already has. null (or shape 'none', blend 'normal') takes it away; {} switches the chroma key on
 // with its usual settings. See fx.js.
+// Naki:video-cutout: the cut-out of a VIDEO overlay. patch = { m: id of the matte file, cut, soft, inv, smooth } or null (switch it off). The video itself is never changed.
+function setOverlayCut(p, id, patch){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || !_MT || f.clip.gen || f.clip.type === 'freeze') return p;
+  var q = cloneProject(p), c = findClip(q, id).clip;
+  if (patch === null) delete c.cut; else { var k = _MT.cleanCut(Object.assign({}, c.cut || {}, patch || {})); if (k) c.cut = k; else delete c.cut; }
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
 function setOverlayFx(p, id, patch){
   var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || !_FX) return p;
   patch = patch || {};
@@ -1815,13 +1823,28 @@ function setFrameAnim(p, id, key, speed){
   return finish(q);
 }
 
+// Naki:clip-anim: in / out / loop for a picture clip, an overlay or a sticker. patch = { in, out, loop, inMs, outMs } (only what is mentioned changes; 'none' clears one).
+// It makes the keyframes of the properties it moves (picture: zoom, pan; overlay: place, size, turn, opacity; sticker: place, size, turn) and leaves the others alone.
+function setClipAnim(p, id, patch){
+  var f = findClip(p, id), kind = f && kfKind(f.track); if (!f || (kind !== 'picture' && kind !== 'overlay' && kind !== 'sticker') || !_MO || !_MO.clipAnimKf) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip;
+  var an = _MO.cleanClipAnim(kind, Object.assign({}, c.canim || {}, patch || {}));
+  var kf = Object.assign({}, c.kf || {}); _MO.CLIP_PROPS[kind].forEach(function (k){ delete kf[k]; });
+  if (an){
+    var tf = c.transform || {}, base = kind === 'picture' ? { zoom: tf.zoom, x: tf.x, y: tf.y } : kind === 'overlay' ? { x: c.x, y: c.y, size: c.size, rot: c.rot, opacity: c.opacity } : { x: c.x, y: c.y, size: c.size, rot: c.rot };
+    var nk = _MO.clipAnimKf(kind, an, c.dur, base); if (nk) Object.assign(kf, nk);
+    an.dur = Math.round(c.dur); c.canim = an;
+  } else delete c.canim;
+  if (Object.keys(kf).length) c.kf = kf; else delete c.kf;
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
 function setMotionPreset(p, id, key){
   var f = findClip(p, id), kind = f && kfKind(f.track); if (!kind || kind === 'audio' || !_MO) return p;
   var q = cloneProject(p), c = findClip(q, id).clip;
-  if (!key || key === 'none'){ if (!c.kf) return p; delete c.kf; return finish(q); }
+  if (!key || key === 'none'){ if (!c.kf) return p; delete c.kf; delete c.canim; return finish(q); }
   var base = kind === 'overlay' ? { x: c.x, y: c.y, size: c.size, rot: c.rot || 0, opacity: c.opacity != null ? c.opacity : 1 } : {};
   var kf = _MO.clipPreset(kind, key, c.dur, base); if (!kf) return p;
-  c.kf = kf;
+  c.kf = kf; delete c.canim;
   return finish(q);
 }
 
@@ -2267,10 +2290,10 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
-  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, clipToOverlay: clipToOverlay, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
+  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, clipToOverlay: clipToOverlay, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
   keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, rowFamily: rowFamily,
-  setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,
+  setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,
   addFx: addFx, setFxProps: setFxProps, fxAt: fxAt, addGen: addGen, setGenProps: setGenProps, setVoiceEnhance: setVoiceEnhance, voiceFloorDb: voiceFloorDb,
   duckPoints: duckPoints, autoDuckMusic: autoDuckMusic, silenceRanges: silenceRanges, removeSilences: removeSilences, addLayout: addLayout, setLayoutProps: setLayoutProps, layoutsAt: layoutsAt,
   copyClip: copyClip, pasteClip: pasteClip, captureLook: captureLook, pasteLook: pasteLook, moveClips: moveClips, selectRight: selectRight, deleteClips: deleteClips, addPhotoClip: addPhotoClip, setPhotoDuration: setPhotoDuration, isPhotoAsset: isPhotoAsset, setTrackedPath: setTrackedPath, clearTrackedPath: clearTrackedPath };

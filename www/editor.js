@@ -21,6 +21,7 @@ var NPK = (typeof module !== 'undefined' && module.exports) ? require('./peaks.j
   var NL2 = (typeof module !== 'undefined' && module.exports) ? require('./look2.js') : (typeof window !== 'undefined' ? window.NakiLook2 : null);
   var NPT = (typeof module !== 'undefined' && module.exports) ? require('./projtemplate.js') : (typeof window !== 'undefined' ? window.NakiProjTpl : null);
   var NTPL = (typeof module !== 'undefined' && module.exports) ? require('./templates.js') : (typeof window !== 'undefined' ? window.NakiTemplates : null);
+  var NMT = (typeof module !== 'undefined' && module.exports) ? require('./matte.js') : (typeof window !== 'undefined' ? window.NakiMatte : null);   // Naki:video-cutout
   var NRB = (typeof module !== 'undefined' && module.exports) ? require('./removebg.js') : (typeof window !== 'undefined' ? window.NakiRemoveBg : null);
   var NBS = (typeof module !== 'undefined' && module.exports) ? require('./beatsync.js') : (typeof window !== 'undefined' ? window.NakiBeats : null);
   var NMO = (typeof module !== 'undefined' && module.exports) ? require('./motion.js') : (typeof window !== 'undefined' ? window.NakiMotion : null);
@@ -900,7 +901,7 @@ function zoomToSel(){
   var EDIT_GROUPS = [
     { key: 'cut', label: 'Cut', icon: G.cut, ids: ['edSplit', 'edCut', 'edTrimBefore', 'edTrimAfter', 'edDelClose', 'edDelete', 'edDuplicate', 'edJoin', 'edCloseGap', 'edMagnet', 'edDetach', 'edLayers', 'edReplace'] },
     { key: 'look', label: 'Look', icon: G.adjust, ids: ['edAdjust', 'edGrade', 'edScopes', 'edFilters', 'edOpacity', 'edMask', 'edPicRemoveBg', 'edPicChroma', 'edFade', 'edTransition'] },
-    { key: 'motion', label: 'Motion', icon: G.motion, ids: ['edSpeed', 'edCurve', 'edZoom', 'edCrop', 'edRotate', 'edFlip', 'edReverse', 'edFreeze', 'edStill', 'edStabilize', 'edReframe', 'edMotion', 'edMotionBlur'] },
+    { key: 'motion', label: 'Motion', icon: G.motion, ids: ['edSpeed', 'edCurve', 'edZoom', 'edCrop', 'edRotate', 'edFlip', 'edReverse', 'edFreeze', 'edStill', 'edStabilize', 'edReframe', 'edMotion', 'edAnimate', 'edMotionBlur'] },
     { key: 'add', label: 'Add', icon: G.addVideo, ids: ['edAddVideo', 'edAddPhoto', 'edToOverlay', 'edSlideshow', 'edPhoto', 'edCameras', 'edProjTpl'] },
     { key: 'smart', label: 'Smart', icon: G.reframe, ids: ['edVolume', 'edAutoCut', 'edSpeedRamp', 'edBeats', 'edQuiet'] },
     { key: 'more', label: 'More', icon: G.style, ids: ['edReset'] }
@@ -954,6 +955,7 @@ function zoomToSel(){
         { id: 'edFilters', label: 'Filters', icon: G.filters, run: P2('filters') },
         { id: 'edTransition', label: 'Transition', icon: G.transition, run: P2('transition') },
         { id: 'edMotion', label: 'Motion', icon: G.motion, run: P2('motion') },
+        { id: 'edAnimate', label: 'Animation', icon: G.motion, run: P2('clipanim') },
         { id: 'edMotionBlur', label: 'Motion blur', icon: G.mblur, run: P2('motionblur') },
         { id: 'edFade', label: 'Fade', icon: G.fade, run: P2('fade') },
         { id: 'edAddVideo', label: 'Add video', icon: G.addVideo, run: addVideoFromFile },
@@ -1000,6 +1002,7 @@ function zoomToSel(){
         { id: 'edOverlayRemoveBg', label: 'Remove BG', icon: G.rembg, run: function (){ openPanel('removebg'); }, disabled: !isO || !!selGen() },
         { id: 'edOverlayChroma', label: 'Chroma key', icon: G.pick, run: function (){ openPanel('chromakey'); }, disabled: !isO || !!selGen() },
         { id: 'edOverlayMotion', label: 'Motion', icon: G.motion, run: function (){ openPanel('motion'); }, disabled: !isO },
+        { id: 'edOverlayAnim', label: 'Animation', icon: G.motion, run: function (){ openPanel('clipanim'); }, disabled: !isO },
         { id: 'edOverlayTrack', label: 'Track', icon: G.track, run: function (){ openPanel('track'); }, disabled: !isO || !!(selGen() && selGen().gen.full) },
         { id: 'edOverlayMblur', label: 'Motion blur', icon: G.mblur, run: function (){ openPanel('motionblur'); }, disabled: !isO },
         { id: 'edOverlayDup', label: 'Duplicate', icon: G.dup, run: duplicateSel, disabled: !isO },
@@ -1013,6 +1016,7 @@ function zoomToSel(){
         { id: 'edStickerEdit', label: 'Edit', icon: G.pencil, run: function (){ openPanel('stickeredit'); }, disabled: !isS },
         { id: 'edStickerTrack', label: 'Track', icon: G.track, run: function (){ openPanel('track'); }, disabled: !isS },
         { id: 'edStickerDup', label: 'Duplicate', icon: G.dup, run: duplicateSel, disabled: !isS },
+        { id: 'edStickerAnim', label: 'Animation', icon: G.motion, run: function (){ openPanel('clipanim'); }, disabled: !isS },
         { id: 'edStickerDel', label: 'Delete', icon: G.trash, run: deleteSel, disabled: !isS }
       ];
     },
@@ -1628,6 +1632,23 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(actions(acts));
       body.appendChild(mk('div', 'ed-hint', 'Press play to see it. Typewriter types the words one letter at a time. A loop keeps moving while the text shows. The exported video looks the same; very long texts with a loop keep the loop only in the fast export.'));
     } },
+    clipanim: { title: 'Animation', build: function (body){   // Naki:clip-anim
+      var f = E.sel && P.findClip(E.proj, E.sel), tk = f && f.track.kind, kind = tk === 'overlay' ? 'overlay' : tk === 'sticker' ? 'sticker' : 'picture';
+      var c = kind === 'picture' ? needPicture(body) : f.clip;
+      if (!c || !NMO || !NMO.clipLists) return;
+      var an = c.canim || {}, keys = [{ key: 'in', label: 'In' }, { key: 'out', label: 'Out' }, { key: 'loop', label: 'Loop' }], cur = chipKey('clipanim', keys, 'in'), L = NMO.clipLists(kind);
+      var set = function (o){ return P.setClipAnim(E.hist.cur, c.id, o); };
+      body.appendChild(chips(keys, cur, pickChip('clipanim')));
+      body.appendChild(chips(L[cur], an[cur] || 'none', function (k){
+        var o = {}; o[cur] = k; commit(set(o));
+        seek(cur === 'out' ? c.start + c.dur - 250 : c.start);   // so you see the start (or the end) of it right away
+      }));
+      if (cur !== 'loop' && an[cur]) body.appendChild(sliderRow('Length', 100, Math.max(200, Math.min(2000, Math.floor(c.dur / 2))), 100, an[cur + 'Ms'] || 500, secs, null, function (v){ var o = {}; o[cur + 'Ms'] = v; commit(set(o)); }));
+      var acts = [{ id: 'edClipAnimClear', label: 'Clear', run: function (){ commit(set({ in: 'none', out: 'none', loop: 'none' })); } }];
+      if (c.canim && c.canim.dur !== Math.round(c.dur)) acts.push({ id: 'edClipAnimRefresh', label: 'Fit to new length', run: function (){ commit(set({})); } });
+      body.appendChild(actions(acts));
+      body.appendChild(mk('div', 'ed-hint', 'Press play to see it. An animation is made of keyframes, so it replaces the keyframes of the things it moves (' + (kind === 'picture' ? 'zoom and pan' : kind === 'overlay' ? 'place, size, turn and opacity' : 'place, size and turn') + ') and you can fine-tune it afterwards. A loop repeats whole cycles for up to about 10 cycles. If you change the clip length, tap Fit to new length.'));
+    } },
     motion: { title: 'Motion', build: function (body){
       var f = E.sel && P.findClip(E.proj, E.sel), isO = !!(f && f.track.kind === 'overlay'), c = isO ? f.clip : needPicture(body);
       if (!c || !NMO) return;
@@ -1780,6 +1801,7 @@ crop: { title: 'Crop', build: function (body){
       }
     } },
         removebg: { title: 'Remove background', build: function (body){
+      var vc = selOverlay(); if (vc && NMT && !vc.gen && vc.type !== 'freeze'){ cutPanel(body, vc); return; }   // Naki:video-cutout
       if (!NRB){ body.appendChild(mk('div', 'ed-hint', 'removebg.js is not loaded.')); return; }
       NRB.buildPanel(body, { clip: selOverlay(), hooks: E.hooks, store: E.rbg || (E.rbg = {}), mk: mk, sliderRow: sliderRow, actions: actions, toast: toast, refresh: renderDock, redraw: function (){ renderTimeline(); syncMedia(); } });
     } },
@@ -2719,6 +2741,56 @@ crop: { title: 'Crop', build: function (body){
   }
   // ----- overlays and keyframes -----
   var KF_LABEL = { x: 'Left / right', y: 'Up / down', size: 'Size', rot: 'Turn', opacity: 'Opacity', zoom: 'Zoom' };
+  // ---- Naki:video-cutout: Remove background on a video overlay (the video is kept; a per-frame cut-out is saved beside it) ----
+  function matteOf(c){
+    var id = c.cut && c.cut.m; if (!id || !NMT) return null;
+    var M = E.mcache || (E.mcache = {}), e = M[id];
+    if (e) return e.m || null;
+    M[id] = {}; var f = E.hooks && E.hooks.getAssetFile ? E.hooks.getAssetFile(id) : null;
+    if (f) NMT.fromFile(f).then(function (m){ M[id] = { m: m }; try { syncMedia(); } catch (e2) {} }).catch(function (){ M[id] = { bad: true }; });
+    return null;
+  }
+  function cutPanel(body, c){
+    var S = E.cutst || (E.cutst = {}), st = S[c.id] || (S[c.id] = { busy: false, msg: '', cancel: false }), set = function (o){ return P.setOverlayCut(E.hist.cur, c.id, o); };
+    var status = mk('div', 'ed-hint', st.msg || 'Finds the person on every frame and makes the rest see-through. Your video is not changed: switch it off any time.'); st.el = status; body.appendChild(status);
+    var bar = mk('div', 'ed-hint', ''); bar.style.display = st.busy ? '' : 'none'; st.bar = bar; body.appendChild(bar);
+    function say(m){ st.msg = m; if (st.el) st.el.textContent = m; }
+    function newId(){
+      if (c.cut && c.cut.m) return c.cut.m;
+      var mx = 800000; E.proj.tracks.forEach(function (t){ t.clips.forEach(function (x){ if (x.cut && x.cut.m){ var n = +String(x.cut.m).replace('ov', ''); if (n > mx) mx = n; } }); });
+      return 'ov' + (mx + 1);
+    }
+    function run(){
+      if (st.busy) return;
+      var file = E.hooks.getAssetFile ? E.hooks.getAssetFile(c.asset) : null; if (!file){ toast('The video file is missing. Add the overlay again.'); return; }
+      st.busy = true; st.cancel = false; say('Starting...'); renderDock();
+      NMT.analyze(file, { say: say, cancelled: function (){ return st.cancel; }, progress: function (f){ if (st.bar){ st.bar.style.display = ''; st.bar.textContent = Math.round(f * 100) + '%'; } } }).then(function (m){
+        return NMT.pack(m).then(function (bytes){
+          var id = newId(); E.hooks.setOverlayFile(id, new File([bytes], 'cutout.nmt', { type: 'application/octet-stream' }));
+          (E.mcache || (E.mcache = {}))[id] = { m: m };
+          st.busy = false; st.msg = 'Background removed. Fine-tune the edge below, then press play.'; commit(set({ m: id })); renderDock(); renderTimeline(); syncMedia();
+        });
+      }).catch(function (err){
+        st.busy = false; st.msg = err && err.message === 'cancelled' ? 'Cancelled.' : 'Could not remove the background: ' + (err && err.message ? err.message : err); toast(st.msg); renderDock();
+      });
+    }
+    var cu = c.cut, acts = [];
+    if (st.busy) acts.push({ id: 'edCutCancel', label: 'Cancel', run: function (){ st.cancel = true; say('Cancelling...'); } });
+    else {
+      acts.push({ id: 'edCutRun', label: cu ? 'Run again' : 'Remove background', run: run });
+      if (cu){
+        acts.push({ id: 'edCutInv', label: cu.inv ? 'Invert: on' : 'Invert: off', on: !!cu.inv, run: function (){ commit(set({ inv: !cu.inv })); } });
+        acts.push({ id: 'edCutOff', label: 'Switch off', run: function (){ commit(set(null)); renderDock(); renderTimeline(); syncMedia(); } });
+      }
+    }
+    body.appendChild(actions(acts));
+    if (cu && !st.busy){
+      body.appendChild(sliderRow('Cut-off', 5, 95, 1, cu.cut, function (v){ return v + '%'; }, function (v){ live(set({ cut: v })); }, function (v){ commit(set({ cut: v })); }));
+      body.appendChild(sliderRow('Edge softness', 1, 45, 1, cu.soft, function (v){ return v + '%'; }, function (v){ live(set({ soft: v })); }, function (v){ commit(set({ soft: v })); }));
+      body.appendChild(sliderRow('Smooth between frames', 0, 100, 1, cu.smooth, function (v){ return v + '%'; }, function (v){ live(set({ smooth: v })); }, function (v){ commit(set({ smooth: v })); }));
+    }
+    body.appendChild(mk('div', 'ed-hint', 'The first run loads the cut-out model and goes through the whole video (a minute of video can take a few minutes on a phone; keep this screen open). The cut-out is saved with this session. If the person is removed instead of the background, tap Invert.'));
+  }
   function selOverlay(){ var f = E.sel && P.findClip(E.proj, E.sel); return f && f.track.kind === 'overlay' ? f.clip : null; }
   function relNow(c){ return Math.max(0, Math.min(Math.round(c.dur), Math.round(E.t - c.start))); }
   // ----- adding another video to the picture line -----
@@ -2818,19 +2890,21 @@ crop: { title: 'Crop', build: function (body){
   // The blend mode, the mask and the chroma key of an overlay, on the preview. With a mask or a key, the picture or video is drawn on a canvas laid exactly
   // where it is (the picture itself is hidden); it is keyed and cut with the same maths as the fast export.
   function keyOverlayFrame(d){
-    var cv = d._cv; if (!cv || !NFX || !(d._ch || d._mk)) return;
+    var cv = d._cv; if (!cv || !NFX || !(d._ch || d._mk || d._ct)) return;
     var w = d.videoWidth || d.naturalWidth || (d.getContext ? d.width : 0), h = d.videoHeight || d.naturalHeight || (d.getContext ? d.height : 0); if (!w || !h) return;
     var sc = Math.min(1, 480 / w), cw = Math.max(1, Math.round(w * sc)), chh = Math.max(1, Math.round(h * sc));
     if (cv.width !== cw) cv.width = cw;
     if (cv.height !== chh) cv.height = chh;
-    var fk = JSON.stringify([d._ch, d._mk]) + '|' + cw + 'x' + chh + '|' + (d.currentSrc || d.src || ''), kind = d.tagName;
+    var fk = JSON.stringify([d._ch, d._mk, d._ct ? [d._ct.o, d._ct.m.n, d._ct.m.w] : 0]) + '|' + cw + 'x' + chh + '|' + (d.currentSrc || d.src || ''), kind = d.tagName;
     if ((kind === 'IMG' || kind === 'VIDEO') && d._fk === fk && (kind === 'IMG' || d._ft === d.currentTime)) return;
     d._fk = fk; d._ft = d.currentTime;
     try { NFX.fxInto(cv, d, { chroma: d._ch, mask: d._mk, fast: true }); } catch (e) {}
+    if (d._ct && NMT){ try { NMT.cutInto(cv.getContext('2d'), cv.width, cv.height, d._ct.m, d.tagName === 'VIDEO' ? d.currentTime * 1000 : 0, d._ct.o, function (w, h){ var c2 = document.createElement('canvas'); c2.width = w; c2.height = h; return c2; }); } catch (e) {} }
   }
   function applyOverlayFx(d, c){
     var show = d, ch = NFX && c.chroma ? NFX.cleanChroma(c.chroma) : null, mkk = NFX && c.mask ? NFX.cleanMask(NANIM.maskAt(c.mask, c.kf, E.t - c.start)) : null;
-    if (ch || mkk){
+    var ct = NMT && c.cut ? NMT.cleanCut(c.cut) : null, mm = ct ? matteOf(c) : null; d._ct = ct && mm ? { m: mm, o: ct } : null;   // Naki:video-cutout
+    if (ch || mkk || d._ct){
       var cv = d._cv;
       if (!cv){
         cv = d._cv = mk('canvas', 'ed-ovl'); cv.dataset.id = c.id; cv.addEventListener('pointerdown', overlayDown);
@@ -2841,7 +2915,7 @@ crop: { title: 'Crop', build: function (body){
       ['left', 'top', 'width', 'transform', 'opacity'].forEach(function (k){ cv.style[k] = d.style[k]; });
       d.style.visibility = 'hidden'; d.style.pointerEvents = 'none'; show = cv;
     } else if (d._cv){
-      d._cv.remove(); d._cv = null; d._ch = null; d._mk = null; d._fk = null; d.style.visibility = ''; d.style.pointerEvents = '';
+      d._cv.remove(); d._cv = null; d._ch = null; d._mk = null; d._ct = null; d._fk = null; d.style.visibility = ''; d.style.pointerEvents = '';
     }
     if (show !== d) show.classList.toggle('sel', c.id === E.sel);
     var bl = NFX ? NFX.cssBlend(c.blend) : 'normal';

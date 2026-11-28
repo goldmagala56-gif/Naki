@@ -18,6 +18,7 @@
 var _RV = (typeof module !== 'undefined' && module.exports) ? require('./reverse.js') : window.NakiReverse;
 var _FMT = (typeof module !== 'undefined' && module.exports) ? require('./format.js') : (typeof window !== 'undefined' ? window.NakiFormat : null);
 var _NA = (typeof module !== 'undefined' && module.exports) ? require('./anim.js') : (typeof window !== 'undefined' ? window.NakiAnim : null);
+var _MT = (typeof module !== 'undefined' && module.exports) ? require('./matte.js') : (typeof window !== 'undefined' ? window.NakiMatte : null);   // Naki:video-cutout
 var _FX = (typeof module !== 'undefined' && module.exports) ? require('./fx.js') : (typeof window !== 'undefined' ? window.NakiFx : null);
 var _MO = (typeof module !== 'undefined' && module.exports) ? require('./motion.js') : (typeof window !== 'undefined' ? window.NakiMotion : null);
 var _L2 = (typeof module !== 'undefined' && module.exports) ? require('./look2.js') : (typeof window !== 'undefined' ? window.NakiLook2 : null);
@@ -287,9 +288,17 @@ function planToJobs(plan, movieInfo, opts) {
       }
       if (!bm) {   // the normal way: laid over the picture
         inputs.push.apply(inputs, op.inputs);
+        if (op.cutIn) {   // Naki:video-cutout: the person only: the grey matte video becomes this overlay's see-through
+          inputs.push.apply(inputs, op.cutIn);
+          fc.push('[' + next + ':v]' + op.pre + '[cva' + next + ']');
+          fc.push('[' + (next + 1) + ':v]setpts=PTS-STARTPTS+' + op.a.toFixed(3) + '/TB,format=gray[cvm' + next + ']');
+          fc.push('[cvm' + next + '][cva' + next + ']scale2ref[cvs' + next + '][cvb' + next + ']');
+          fc.push('[cvb' + next + '][cvs' + next + ']alphamerge[cvc' + next + ']');
+          fc.push('[cvc' + next + ']' + (op.post || 'null') + '[ov' + next + ']');
+        } else
         fc.push('[' + next + ':v]' + op.chain + '[ov' + next + ']');
         fc.push('[' + cur + '][ov' + next + "]overlay=x='" + op.x + "':y='" + op.y + "':eof_action=pass:enable='between(t," + op.a.toFixed(3) + ',' + op.b.toFixed(3) + ")'[v" + (++n) + ']');
-        cur = 'v' + n; next++;
+        cur = 'v' + n; next += op.cutIn ? 2 : 1;
         return;
       }
       // A blend mode: the overlay is put on a see-through frame the size of the picture, mixed with a copy of the picture, and that mix is laid back
@@ -451,13 +460,15 @@ function planToJobs(plan, movieInfo, opts) {
     if (size) f.push("scale=w='trunc(" + width + '*(' + size + ")/2)*2':h='trunc(" + width + '*(' + size + ')*' + asp.toFixed(5) + "/2)*2':eval=frame");
     else f.push('scale=' + Math.max(2, Math.round(width * o.size / 2) * 2) + ':' + Math.max(2, Math.round(width * o.size * asp / 2) * 2));
     f.push('format=rgba');
+    var preN = f.length;
     var maskX = o.mask && _FX ? _FX.maskAlphaExpr(o.mask) : null;
     if (maskX) f.push("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(" + maskX + ")'");
     if (rot) f.push("rotate=a='(" + rot + ")*PI/180':c=none:ow='hypot(iw,ih)':oh=ow");
     else if (o.rot) { var rad = (o.rot * Math.PI / 180).toFixed(5); f.push('rotate=a=' + rad + ":c=none:ow='rotw(" + rad + ")':oh='roth(" + rad + ")'"); }
     if (op) f.push("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(" + op + ")'");
     else if (o.opacity != null && o.opacity < 1) f.push('colorchannelmixer=aa=' + o.opacity.toFixed(3));
-    return { blend: o.blend, inputs: src, chain: f.join(','), x: 'main_w*(' + (x || o.x) + ')-overlay_w/2', y: 'main_h*(' + (y || o.y) + ')-overlay_h/2', a: a, b: b };
+    var cutIn = o.cut && o.cut.raw && o.cut.mw ? ['-ss', ((o.inMs + Math.max(0, sp.sessionStart - o.startMs)) / 1000).toFixed(3), '-t', len, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', o.cut.mw + 'x' + o.cut.mh, '-framerate', String(o.cut.fps), '-i', o.cut.raw] : null;   // Naki:video-cutout
+    return { cutIn: cutIn, pre: f.slice(0, preN).join(','), post: f.slice(preN).join(','), blend: o.blend, inputs: src, chain: f.join(','), x: 'main_w*(' + (x || o.x) + ')-overlay_w/2', y: 'main_h*(' + (y || o.y) + ')-overlay_h/2', a: a, b: b };
   }
 
   
@@ -737,6 +748,8 @@ var NakiExport = (function () {
     if (opts.musicFile) { say('Loading your music...'); ffmpeg.writeFile('music.in', await fetchFile(opts.musicFile)); extra.push('music.in'); }
     var ovIds = Object.keys(opts.overlayFiles || {});
     for (var oi = 0; oi < ovIds.length; oi++) { say('Loading your overlay...'); ffmpeg.writeFile(ovIds[oi] + '.in', await fetchFile(opts.overlayFiles[ovIds[oi]])); extra.push(ovIds[oi] + '.in'); }
+    if (_MT) { var cuti = 0; for (var cj = 0; cj < (plan.overlays || []).length; cj++) { var co = plan.overlays[cj]; if (!co.cut || !opts.overlayFiles || !opts.overlayFiles[co.cut.m]) { delete co.cut; continue; }   // Naki:video-cutout: the cut-out, as a raw grey video for alphamerge
+      try { say('Preparing the cut-out...'); var cm = await _MT.fromFile(opts.overlayFiles[co.cut.m]), rn = 'cut' + (cuti++) + '.raw'; ffmpeg.writeFile(rn, _MT.rawGray(cm, co.cut)); extra.push(rn); co.cut.raw = rn; co.cut.mw = cm.w; co.cut.mh = cm.h; co.cut.fps = cm.fps; } catch (ce) { delete co.cut; } } }
     var sfxNames = Object.keys(opts.sfxFiles || {});
     for (var si = 0; si < sfxNames.length; si++) { say('Loading your sound effects...'); ffmpeg.writeFile(sfxNames[si], await fetchFile(opts.sfxFiles[sfxNames[si]])); extra.push(sfxNames[si]); }
 

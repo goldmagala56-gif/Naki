@@ -124,6 +124,7 @@ var NakiPlan = (function () {
         if (c.blend) o.blend = c.blend;
         if (c.mask) o.mask = JSON.parse(JSON.stringify(c.mask));
         if (c.chroma) o.chroma = JSON.parse(JSON.stringify(c.chroma));
+        if (c.cut) o.cut = JSON.parse(JSON.stringify(c.cut));   // Naki:video-cutout
         overlays.push(o);
       });
     });

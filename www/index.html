@@ -847,6 +847,7 @@ svg[aria-label="Colour curve"] circle{stroke-width:2.5}
 <script src="motion.js"></script>
 <script src="anim.js"></script>
 <script src="fx.js"></script>
+<script src="matte.js"></script>
 <script src="speedcurve.js"></script>
 <script src="thumbs.js"></script>
 <script src="peaks.js"></script>
@@ -2192,6 +2193,7 @@ $('bExport').onclick = function(){
   // The files behind the overlays. An overlay whose file is missing is left out, and you are told.
   var ovFiles = {};
   (plan.overlays || []).forEach(function(o){ var f = S.overlays[o.asset]; if (f && f.file) ovFiles[o.asset] = f.file; });
+  (plan.overlays || []).forEach(function(o){ if (!o.cut) return; var mf = S.overlays[o.cut.m]; if (mf && mf.file) ovFiles[o.cut.m] = mf.file; else { delete o.cut; toast('The cut-out of a video overlay is missing, so it is shown uncut. Open Edit, Overlay, Remove BG and run it again.', 9000); } });   // Naki:video-cutout
   if (plan.overlays && plan.overlays.some(function(o){ return !o.gen && !ovFiles[o.asset]; })){
     plan.overlays = plan.overlays.filter(function(o){ return o.gen || ovFiles[o.asset]; }); if (!plan.overlays.length) delete plan.overlays;
     toast('An overlay file is missing, so it was left out. Open Edit, Overlay and add it again.', 9000);
