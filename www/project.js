@@ -685,6 +685,17 @@ function setClipChroma(p, id, patch){
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
 
+// ---------- Naki:cut-main: the cut-out of a video on the picture line (see matte.js). patch like setOverlayCut's, plus bg: { type, color, amount } or null. null switches it off. ----------
+function setClipCut(p, id, patch){
+  if (!_MT) return p;
+  var q = cloneProject(p), list = pictureClips(q, id); if (!list.length) return p;
+  list.forEach(function (c){
+    if (c.type !== 'video') return;
+    if (patch === null) delete c.cut; else { var k = _MT.cleanCut(Object.assign({}, c.cut || {}, patch || {})); if (k) c.cut = k; else delete c.cut; }
+  });
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+
 // ---------- Naki:mask-keyframes ----------
 // The mask of a picture clip or an overlay can be animated: clip.kf.mk_x / mk_y / mk_w / mk_h / mk_rot / mk_feather (same keyframes as everything else).
 var MASK_KF = ['x', 'y', 'w', 'h', 'rot', 'feather'];
@@ -2290,7 +2301,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
-  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, clipToOverlay: clipToOverlay, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
+  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, clipToOverlay: clipToOverlay, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
   keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,

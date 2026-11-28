@@ -19,11 +19,14 @@ var NakiMatte = (function () {
       return { erase: !!s.erase, r: Math.round(clamp(num(s.r, 0.04), 0.005, 0.3) * 1000) / 1000, t0: Math.round(num(s.t0, 0)), t1: Math.round(num(s.t1, 1e9)), pts: pts };
     }).filter(Boolean);
   }
+  // What shows where the person is not: { type: 'color' | 'blur', color, amount }. Nothing stored means the Format background.
+  function cleanBg(b) { if (!b || (b.type !== 'color' && b.type !== 'blur')) return null; return { type: b.type, color: /^#[0-9a-f]{6}$/i.test(String(b.color)) ? String(b.color).toLowerCase() : '#000000', amount: Math.round(clamp(num(b.amount, 50), 0, 100)) }; }
   function cleanCut(c) {
     if (!c || typeof c !== 'object' || !c.m) return null;
     var o = { m: String(c.m), cut: Math.round(clamp(num(c.cut, DEF.cut), 5, 95)), soft: Math.round(clamp(num(c.soft, DEF.soft), 1, 45)), inv: !!c.inv, smooth: Math.round(clamp(num(c.smooth, DEF.smooth), 0, 100)) };
     var gr = Math.round(clamp(num(c.grow, 0), -100, 100)), fe = Math.round(clamp(num(c.feather, 0), 0, 100)), st = cleanStrokes(c.strokes);   // Naki:cut-brush
     if (gr) o.grow = gr; if (fe) o.feather = fe; if (st.length) o.strokes = st;
+    var bg = cleanBg(c.bg); if (bg) o.bg = bg;   // Naki:cut-main
     return o;
   }
 

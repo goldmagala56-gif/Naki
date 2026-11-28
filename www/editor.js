@@ -1327,6 +1327,7 @@ crop: { title: 'Crop', build: function (body){
     removebgpic: { title: 'Remove background', build: function (body){   // Naki:rembg-main
       var c = needPicture(body); if (!c) return;
       if (!NRB){ body.appendChild(mk('div', 'ed-hint', 'removebg.js is not loaded.')); return; }
+      if (!isPhotoClip(c) && NMT && c.type !== 'freeze' && c.asset){ cutPanel(body, c); return; }   // Naki:cut-main
       if (!isPhotoClip(c) || !E.hooks.setVideoFile){ body.appendChild(mk('div', 'ed-hint', 'This works on photos on the picture line (Add photo). For a video, use a mask or put it on an overlay.')); return; }
       body.appendChild(mk('div', 'ed-hint', 'The removed part shows your background (Format > Background). The touch-up brush works when the photo is not zoomed or turned.'));
       NRB.buildPanel(body, { clip: c, hooks: E.hooks, setFile: E.hooks.setVideoFile, store: E.rbg || (E.rbg = {}), mk: mk, sliderRow: sliderRow, actions: actions, toast: toast, refresh: renderDock, redraw: function (){ renderTimeline(); syncMedia(); } });
@@ -2750,8 +2751,10 @@ crop: { title: 'Crop', build: function (body){
     if (f) NMT.fromFile(f).then(function (m){ M[id] = { m: m }; try { syncMedia(); } catch (e2) {} }).catch(function (){ M[id] = { bad: true }; });
     return null;
   }
+  function cutSet(p, id, patch){ var f = P.findClip(p, id); return f && f.track.kind === 'video' ? P.setClipCut(p, id, patch) : P.setOverlayCut(p, id, patch); }
   function cutPanel(body, c){
-    var S = E.cutst || (E.cutst = {}), st = S[c.id] || (S[c.id] = { busy: false, msg: '', cancel: false }), set = function (o){ return P.setOverlayCut(E.hist.cur, c.id, o); };
+    var fm0 = P.findClip(E.proj, c.id), main = !!(fm0 && fm0.track.kind === 'video');   // Naki:cut-main: a video on the picture line
+    var S = E.cutst || (E.cutst = {}), st = S[c.id] || (S[c.id] = { busy: false, msg: '', cancel: false }), set = function (o){ return cutSet(E.hist.cur, c.id, o); };
     var status = mk('div', 'ed-hint', st.msg || 'Finds the person on every frame and makes the rest see-through. Your video is not changed: switch it off any time.'); st.el = status; body.appendChild(status);
     var bar = mk('div', 'ed-hint', ''); bar.style.display = st.busy ? '' : 'none'; st.bar = bar; body.appendChild(bar);
     function say(m){ st.msg = m; if (st.el) st.el.textContent = m; }
@@ -2790,12 +2793,22 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(sliderRow('Smooth between frames', 0, 100, 1, cu.smooth, function (v){ return v + '%'; }, function (v){ live(set({ smooth: v })); }, function (v){ commit(set({ smooth: v })); }));
       body.appendChild(sliderRow('Shrink / grow edge', -100, 100, 1, cu.grow || 0, function (v){ return v > 0 ? '+' + v : String(v); }, function (v){ live(set({ grow: v })); }, function (v){ commit(set({ grow: v })); }));   // Naki:cut-brush
       body.appendChild(sliderRow('Feather', 0, 100, 1, cu.feather || 0, function (v){ return v + '%'; }, function (v){ live(set({ feather: v })); }, function (v){ commit(set({ feather: v })); }));
+      if (main){   // Naki:cut-main: what shows behind the person
+        var bg0 = cu.bg || null;
+        body.appendChild(chips([{ key: 'none', label: 'Background: as set' }, { key: 'color', label: 'Colour' }, { key: 'blur', label: 'Blur' }], bg0 ? bg0.type : 'none', function (k){ commit(set({ bg: k === 'none' ? null : { type: k, color: bg0 && bg0.color, amount: bg0 && bg0.amount } })); renderDock(); }));
+        if (bg0 && bg0.type === 'color'){
+          var bci = document.createElement('input'); bci.type = 'color'; bci.id = 'edCutBgColour'; bci.value = bg0.color || '#000000'; bci.className = 'ed-wide';
+          bci.oninput = function (){ live(set({ bg: { type: 'color', color: bci.value } })); }; bci.onchange = function (){ commit(set({ bg: { type: 'color', color: bci.value } })); };
+          body.appendChild(bci);
+        }
+        if (bg0 && bg0.type === 'blur') body.appendChild(sliderRow('Blur', 0, 100, 1, bg0.amount == null ? 50 : bg0.amount, function (v){ return v + '%'; }, function (v){ live(set({ bg: { type: 'blur', amount: v } })); }, function (v){ commit(set({ bg: { type: 'blur', amount: v } })); }));
+      }
       var rb = (E.rbg || (E.rbg = {}))[c.asset]; if (!rb || !rb.cutv) rb = E.rbg[c.asset] = { cutv: true, an: true, strokes: [], brush: { on: false, erase: false, r: 0.04 }, scope: 'clip' };
       rb.again = function (){   // the touch-up painter (the same one the photo tool uses) hands its new strokes here
         var add = rb.strokes.splice(0); if (!add.length) return;
         var cc = (P.findClip(E.hist.cur, c.id) || {}).clip; if (!cc) return;
         var here = Math.round((cc.in || 0) + (E.t - cc.start)), t0 = rb.scope === 'clip' ? 0 : rb.scope === 'after' ? here : here - 1000, t1 = rb.scope === 'here' ? here + 1000 : 1e9;
-        commit(P.setOverlayCut(E.hist.cur, c.id, { strokes: ((cc.cut && cc.cut.strokes) || []).concat(add.map(function (s){ return { erase: s.erase, r: s.r, pts: s.pts, t0: t0, t1: t1 }; })) }));
+        commit(cutSet(E.hist.cur, c.id, { strokes: ((cc.cut && cc.cut.strokes) || []).concat(add.map(function (s){ return { erase: s.erase, r: s.r, pts: s.pts, t0: t0, t1: t1 }; })) }));
       };
       var B = rb.brush, nst = (cu.strokes || []).length, bacts = [{ id: 'edCutBrush', label: B.on ? 'Touch-up brush: on' : 'Touch-up brush', on: B.on, run: function (){ B.on = !B.on; renderDock(); } }];
       if (B.on){
@@ -2806,7 +2819,8 @@ crop: { title: 'Crop', build: function (body){
         bacts.push({ id: 'edCutUndo', label: 'Undo stroke', run: function (){ commit(set({ strokes: cu.strokes.slice(0, -1) })); renderDock(); } });
         bacts.push({ id: 'edCutClear', label: 'Clear brush', run: function (){ commit(set({ strokes: [] })); renderDock(); } });
       }
-      body.appendChild(actions(bacts));
+      if (main) bacts = [];
+      if (bacts.length) body.appendChild(actions(bacts));
       if (B.on){
         body.appendChild(sliderRow('Brush size', 1, 15, 1, Math.round(B.r * 100), function (v){ return v + '%'; }, null, function (v){ B.r = v / 100; }));
         body.appendChild(mk('div', 'ed-hint', 'Paint on the picture. Keep (green) brings back parts that were cut away; Erase (red) removes parts that were left behind. Choose whether a stroke applies to the whole clip, around the playhead (about 1 second either side), or from the playhead on.'));
@@ -3081,13 +3095,22 @@ crop: { title: 'Crop', build: function (body){
       u.chromacv.style.display = 'none';
       if (u.chromaHid){ u.chromaHid.style.visibility = (u.chromaHid === mv && E.photoOn) ? 'hidden' : ''; u.chromaHid = null; }
     }
-    if (!ch || !el){ hide(); return; }
+    var ct = t && NMT && t.clip.cut ? NMT.cleanCut(t.clip.cut) : null, mm = ct ? matteOf(t.clip) : null;   // Naki:cut-main
+    if (!(ch || (ct && mm)) || !el){ hide(); return; }
     var w = el.videoWidth || el.naturalWidth, h = el.videoHeight || el.naturalHeight; if (!w || !h){ hide(); return; }
     var k = Math.min(1, 480 / Math.max(w, h)), cw = Math.max(2, Math.round(w * k)), chh = Math.max(2, Math.round(h * k));
     if (!u.chromacv){ u.chromacv = mk('canvas', 'ed-chromacv'); u.chromacv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none'; pb.appendChild(u.chromacv); }
     var cv = u.chromacv; if (cv.width !== cw) cv.width = cw; if (cv.height !== chh) cv.height = chh;
     if (u.chromaHid && u.chromaHid !== el){ u.chromaHid.style.visibility = (u.chromaHid === mv && E.photoOn) ? 'hidden' : ''; }
-    NFX.fxInto(cv, el, { chroma: ch });
+    if (ct && mm){   // Naki:cut-main: the person only, over a colour or a blurred copy
+      var tc = u.cuttmp || (u.cuttmp = document.createElement('canvas')); if (tc.width !== cw) tc.width = cw; if (tc.height !== chh) tc.height = chh;
+      NFX.fxInto(tc, el, { chroma: ch });
+      NMT.cutInto(tc.getContext('2d'), cw, chh, mm, E.photoOn ? 0 : (el.currentTime || 0) * 1000, ct, function (w2, h2){ var c2 = document.createElement('canvas'); c2.width = w2; c2.height = h2; return c2; });
+      var g2 = cv.getContext('2d'); g2.clearRect(0, 0, cw, chh);
+      if (ct.bg && ct.bg.type === 'color'){ g2.fillStyle = ct.bg.color; g2.fillRect(0, 0, cw, chh); }
+      else if (ct.bg && ct.bg.type === 'blur'){ g2.save(); g2.filter = 'blur(' + Math.round(chh * (0.012 + (ct.bg.amount == null ? 50 : ct.bg.amount) / 100 * 0.04)) + 'px)'; g2.drawImage(el, 0, 0, cw, chh); g2.restore(); }
+      g2.drawImage(tc, 0, 0);
+    } else NFX.fxInto(cv, el, { chroma: ch });
     cv.style.display = 'block'; cv.style.transform = el.style.transform || ''; cv.style.transformOrigin = el.style.transformOrigin || ''; cv.style.opacity = el.style.opacity || ''; cv.style.filter = el.style.filter || '';
     el.style.visibility = 'hidden'; u.chromaHid = el;
     if (mv && !mv._chk){ mv._chk = true; mv.addEventListener('seeked', function (){ try { syncPicChroma(); } catch (e) {} }); }

@@ -195,7 +195,7 @@ var WebCodecsExport = (function () {
       function filterCss(f) { if (!f) return 'none'; return 'brightness(' + (f.brightness == null ? 1 : f.brightness) + ') contrast(' + (f.contrast == null ? 1 : f.contrast) + ') saturate(' + (f.saturate == null ? 1 : f.saturate) + ')'; }
 
   // Draws one picture (flip, turn, zoom, opacity, colour look) onto g. img is anything drawImage accepts.
-  function drawPicture(g, img, iw, ih, W, H, vertical, sp) {
+  function drawPicture(g, img, iw, ih, W, H, vertical, sp, noFill) {
     var L = layout(sp.transform, W, H, vertical, iw, ih);
     g.save();
     if (L.clip) { g.beginPath(); g.rect(L.clip.x, L.clip.y, L.clip.w, L.clip.h); g.clip(); }
@@ -203,7 +203,7 @@ var WebCodecsExport = (function () {
     if (!neutralFilter(sp.filter)) g.filter = filterCss(Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, sp.filter));
     g.translate(W / 2 + L.panX, H / 2 + L.panY);
     g.scale(L.zoom, L.zoom);
-    if (L.fillFrame) { g.fillStyle = NAVY; g.fillRect(-W / 2, -H / 2, W, H); }   // the bars move with the zoom
+    if (L.fillFrame && !noFill) { g.fillStyle = NAVY; g.fillRect(-W / 2, -H / 2, W, H); }   // the bars move with the zoom
     g.rotate(L.rot * Math.PI / 180);
     if (L.flip) g.scale(-1, 1);
     g.drawImage(img, -L.dw / 2, -L.dh / 2, L.dw, L.dh);
@@ -456,11 +456,24 @@ var WebCodecsExport = (function () {
     // the background of each frame: navy for the original shape; for other shapes the chosen colour or a blurred copy of the picture
     var paintBg = FM ? FM.makeBackgroundPainter(makeCanvas, W, H, vertical ? opts.bg || { type: 'navy' } : null) : function (g) { g.fillStyle = NAVY; g.fillRect(0, 0, W, H); };
     // paints the picture part: the background, then the picture with its flip / turn / zoom / opacity / look
-    var keyTmp = null;
+    var keyTmp = null, cutTmp = null, cutMattes = {}, curSrcMs = 0;   // Naki:cut-main
     function paintLayer(img, iw, ih, sp) {
       paintBg(lctx, img, iw, ih);
       if (img) {   // an added video of another shape gets bars
         var bars = vertical || !!(sp.asset && Math.abs((iw / ih) / (W / H) - 1) > 0.02), ck = sp.chroma && NFX && NFX.cleanChroma && NFX.chromaCanvas ? NFX.cleanChroma(sp.chroma) : null;   // Naki:clip-chroma
+        var cm = sp.cut && NMT && cutMattes[sp.cut.m];
+        if (cm) {   // Naki:cut-main: only the person is drawn, over a colour, a blurred copy of the picture, or the Format background
+          var cb = sp.cut.bg;
+          if (cb && cb.type === 'color') { lctx.fillStyle = cb.color || '#000000'; lctx.fillRect(0, 0, W, H); }
+          else if (cb && cb.type === 'blur') { lctx.save(); lctx.filter = 'blur(' + Math.round(H * 0.012 + (cb.amount == null ? 50 : cb.amount) / 100 * H * 0.04) + 'px)'; drawPicture(lctx, img, iw, ih, W, H, bars, sp, true); lctx.restore(); }
+          if (!cutTmp || cutTmp.width !== iw || cutTmp.height !== ih) cutTmp = makeCanvas(iw, ih);
+          var cg = cutTmp.getContext('2d'); cg.globalCompositeOperation = 'source-over'; cg.clearRect(0, 0, iw, ih); cg.drawImage(img, 0, 0, iw, ih);
+          NMT.cutInto(cg, iw, ih, cm, curSrcMs, sp.cut, makeCanvas);
+          if (!keyTmp) keyTmp = makeCanvas(W, H);
+          var pg = keyTmp.getContext('2d'); pg.globalCompositeOperation = 'source-over'; pg.globalAlpha = 1; pg.clearRect(0, 0, W, H);
+          drawPicture(pg, cutTmp, iw, ih, W, H, bars, sp, true);
+          lctx.drawImage(keyTmp, 0, 0);
+        } else
         if (ck) {   // the picture is drawn alone, the key colour made see-through, and then laid over the background
           if (!keyTmp) keyTmp = makeCanvas(W, H);
           var kg = keyTmp.getContext('2d'); kg.globalCompositeOperation = 'source-over'; kg.globalAlpha = 1; kg.clearRect(0, 0, W, H);
@@ -471,6 +484,7 @@ var WebCodecsExport = (function () {
       }
     }
     function paintSample(sample, sp) {
+      curSrcMs = sample.timestamp != null ? sample.timestamp * 1000 : curSrcMs;   // Naki:cut-main
       var img = sample.toCanvasImageSource();   // must be used right now, before the sample is closed
       paintLayer(img, sample.displayWidth || img.displayWidth || img.width, sample.displayHeight || img.displayHeight || img.height, sp);
     }
@@ -627,6 +641,7 @@ var WebCodecsExport = (function () {
     await output.start();
 
     ovs = await setupOverlays();
+    for (var cq = 0; cq < plan.video.length; cq++) { var cs0 = plan.video[cq]; if (cs0.cut && NMT && !cutMattes[cs0.cut.m] && (opts.overlayFiles || {})[cs0.cut.m]) { try { cutMattes[cs0.cut.m] = await NMT.fromFile(opts.overlayFiles[cs0.cut.m]); } catch (e) {} } }   // Naki:cut-main
     say('Rendering video... ' + W + 'x' + H + ', ' + (bitrate / 1e6).toFixed(1) + ' Mbit/s');
     var totalFrames = 0;
     plan.video.forEach(function (sp) { totalFrames += Math.max(0, Math.round((sp.sessionEnd - sp.sessionStart) * FPS / 1000)); });
