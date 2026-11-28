@@ -2788,6 +2788,29 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(sliderRow('Cut-off', 5, 95, 1, cu.cut, function (v){ return v + '%'; }, function (v){ live(set({ cut: v })); }, function (v){ commit(set({ cut: v })); }));
       body.appendChild(sliderRow('Edge softness', 1, 45, 1, cu.soft, function (v){ return v + '%'; }, function (v){ live(set({ soft: v })); }, function (v){ commit(set({ soft: v })); }));
       body.appendChild(sliderRow('Smooth between frames', 0, 100, 1, cu.smooth, function (v){ return v + '%'; }, function (v){ live(set({ smooth: v })); }, function (v){ commit(set({ smooth: v })); }));
+      body.appendChild(sliderRow('Shrink / grow edge', -100, 100, 1, cu.grow || 0, function (v){ return v > 0 ? '+' + v : String(v); }, function (v){ live(set({ grow: v })); }, function (v){ commit(set({ grow: v })); }));   // Naki:cut-brush
+      body.appendChild(sliderRow('Feather', 0, 100, 1, cu.feather || 0, function (v){ return v + '%'; }, function (v){ live(set({ feather: v })); }, function (v){ commit(set({ feather: v })); }));
+      var rb = (E.rbg || (E.rbg = {}))[c.asset]; if (!rb || !rb.cutv) rb = E.rbg[c.asset] = { cutv: true, an: true, strokes: [], brush: { on: false, erase: false, r: 0.04 }, scope: 'clip' };
+      rb.again = function (){   // the touch-up painter (the same one the photo tool uses) hands its new strokes here
+        var add = rb.strokes.splice(0); if (!add.length) return;
+        var cc = (P.findClip(E.hist.cur, c.id) || {}).clip; if (!cc) return;
+        var here = Math.round((cc.in || 0) + (E.t - cc.start)), t0 = rb.scope === 'clip' ? 0 : rb.scope === 'after' ? here : here - 1000, t1 = rb.scope === 'here' ? here + 1000 : 1e9;
+        commit(P.setOverlayCut(E.hist.cur, c.id, { strokes: ((cc.cut && cc.cut.strokes) || []).concat(add.map(function (s){ return { erase: s.erase, r: s.r, pts: s.pts, t0: t0, t1: t1 }; })) }));
+      };
+      var B = rb.brush, nst = (cu.strokes || []).length, bacts = [{ id: 'edCutBrush', label: B.on ? 'Touch-up brush: on' : 'Touch-up brush', on: B.on, run: function (){ B.on = !B.on; renderDock(); } }];
+      if (B.on){
+        bacts.push({ id: 'edCutMode', label: B.erase ? 'Mode: Erase' : 'Mode: Keep', run: function (){ B.erase = !B.erase; renderDock(); } });
+        bacts.push({ id: 'edCutScope', label: rb.scope === 'clip' ? 'Applies: whole clip' : rb.scope === 'here' ? 'Applies: around here' : 'Applies: from here on', run: function (){ rb.scope = rb.scope === 'clip' ? 'here' : rb.scope === 'here' ? 'after' : 'clip'; renderDock(); } });
+      }
+      if (nst){
+        bacts.push({ id: 'edCutUndo', label: 'Undo stroke', run: function (){ commit(set({ strokes: cu.strokes.slice(0, -1) })); renderDock(); } });
+        bacts.push({ id: 'edCutClear', label: 'Clear brush', run: function (){ commit(set({ strokes: [] })); renderDock(); } });
+      }
+      body.appendChild(actions(bacts));
+      if (B.on){
+        body.appendChild(sliderRow('Brush size', 1, 15, 1, Math.round(B.r * 100), function (v){ return v + '%'; }, null, function (v){ B.r = v / 100; }));
+        body.appendChild(mk('div', 'ed-hint', 'Paint on the picture. Keep (green) brings back parts that were cut away; Erase (red) removes parts that were left behind. Choose whether a stroke applies to the whole clip, around the playhead (about 1 second either side), or from the playhead on.'));
+      }
     }
     body.appendChild(mk('div', 'ed-hint', 'The first run loads the cut-out model and goes through the whole video (a minute of video can take a few minutes on a phone; keep this screen open). The cut-out is saved with this session. If the person is removed instead of the background, tap Invert.'));
   }

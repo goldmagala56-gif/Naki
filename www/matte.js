@@ -10,9 +10,21 @@ var NakiMatte = (function () {
   var DEF = { cut: 50, soft: 12, inv: false, smooth: 40 };
 
   // What is stored on a clip: clip.cut = { m: matte file id, cut %, soft %, inv, smooth % }.
+  // Brush strokes: { erase, r (of the picture's short side), t0, t1 (source ms it applies to), pts: [[x, y] as 0..1 of the picture] }
+  function cleanStrokes(list) {
+    if (!Array.isArray(list)) return [];
+    return list.slice(0, 200).map(function (s) {
+      if (!s || !Array.isArray(s.pts) || !s.pts.length) return null;
+      var pts = s.pts.slice(0, 600).map(function (p) { return [Math.round(clamp(num(p[0], 0), -0.5, 1.5) * 10000) / 10000, Math.round(clamp(num(p[1], 0), -0.5, 1.5) * 10000) / 10000]; });
+      return { erase: !!s.erase, r: Math.round(clamp(num(s.r, 0.04), 0.005, 0.3) * 1000) / 1000, t0: Math.round(num(s.t0, 0)), t1: Math.round(num(s.t1, 1e9)), pts: pts };
+    }).filter(Boolean);
+  }
   function cleanCut(c) {
     if (!c || typeof c !== 'object' || !c.m) return null;
-    return { m: String(c.m), cut: Math.round(clamp(num(c.cut, DEF.cut), 5, 95)), soft: Math.round(clamp(num(c.soft, DEF.soft), 1, 45)), inv: !!c.inv, smooth: Math.round(clamp(num(c.smooth, DEF.smooth), 0, 100)) };
+    var o = { m: String(c.m), cut: Math.round(clamp(num(c.cut, DEF.cut), 5, 95)), soft: Math.round(clamp(num(c.soft, DEF.soft), 1, 45)), inv: !!c.inv, smooth: Math.round(clamp(num(c.smooth, DEF.smooth), 0, 100)) };
+    var gr = Math.round(clamp(num(c.grow, 0), -100, 100)), fe = Math.round(clamp(num(c.feather, 0), 0, 100)), st = cleanStrokes(c.strokes);   // Naki:cut-brush
+    if (gr) o.grow = gr; if (fe) o.feather = fe; if (st.length) o.strokes = st;
+    return o;
   }
 
   // ---------- the file ----------
@@ -58,7 +70,47 @@ var NakiMatte = (function () {
       var t = clamp((p - lo) / (hi - lo), 0, 1);
       out[k] = Math.round(t * t * (3 - 2 * t) * 255);
     }
-    return out;
+    return finish(out, m, o, srcMs);
+  }
+  // Naki:cut-brush: edge clean-up and brush strokes, on the small see-through picture
+  function morph(a, w, h, r, dil) {
+    var t = new Uint8ClampedArray(a.length), o = new Uint8ClampedArray(a.length), x, y, k, v, p;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { v = dil ? 0 : 255; for (k = -r; k <= r; k++) { p = a[y * w + clamp(x + k, 0, w - 1)]; v = dil ? Math.max(v, p) : Math.min(v, p); } t[y * w + x] = v; }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { v = dil ? 0 : 255; for (k = -r; k <= r; k++) { p = t[clamp(y + k, 0, h - 1) * w + x]; v = dil ? Math.max(v, p) : Math.min(v, p); } o[y * w + x] = v; }
+    return o;
+  }
+  function blur(a, w, h, r) {
+    var cur = a, pass, x, y, k, s, t, o;
+    for (pass = 0; pass < 2; pass++) {
+      t = new Uint8ClampedArray(a.length); o = new Uint8ClampedArray(a.length);
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) { s = 0; for (k = -r; k <= r; k++) s += cur[y * w + clamp(x + k, 0, w - 1)]; t[y * w + x] = Math.round(s / (2 * r + 1)); }
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) { s = 0; for (k = -r; k <= r; k++) s += t[clamp(y + k, 0, h - 1) * w + x]; o[y * w + x] = Math.round(s / (2 * r + 1)); }
+      cur = o;
+    }
+    return cur;
+  }
+  function paint(a, w, h, s) {
+    var u = Math.min(w, h), rp = Math.max(0.8, s.r * u), pts = s.pts, i, x, y;
+    var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    pts.forEach(function (p) { x0 = Math.min(x0, p[0] * w); x1 = Math.max(x1, p[0] * w); y0 = Math.min(y0, p[1] * h); y1 = Math.max(y1, p[1] * h); });
+    x0 = Math.max(0, Math.floor(x0 - rp - 1)); x1 = Math.min(w - 1, Math.ceil(x1 + rp + 1)); y0 = Math.max(0, Math.floor(y0 - rp - 1)); y1 = Math.min(h - 1, Math.ceil(y1 + rp + 1));
+    for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) {
+      var best = Infinity;
+      for (i = 0; i < pts.length; i++) {
+        var ax = pts[i][0] * w, ay = pts[i][1] * h, bx = pts[Math.min(pts.length - 1, i + 1)][0] * w, by = pts[Math.min(pts.length - 1, i + 1)][1] * h, dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+        var tt = L ? clamp(((x + 0.5 - ax) * dx + (y + 0.5 - ay) * dy) / L, 0, 1) : 0, ex = ax + dx * tt - (x + 0.5), ey = ay + dy * tt - (y + 0.5), d = Math.sqrt(ex * ex + ey * ey);
+        if (d < best) best = d;
+      }
+      var cov = clamp(rp - best + 0.5, 0, 1), j = y * w + x;
+      if (cov > 0) a[j] = s.erase ? Math.round(a[j] * (1 - cov)) : Math.round(a[j] + (255 - a[j]) * cov);
+    }
+  }
+  function finish(a, m, o, srcMs) {
+    var w = m.w, h = m.h, R = Math.max(2, Math.round(Math.min(w, h) * 0.05));
+    if (o.grow) a = morph(a, w, h, Math.max(1, Math.round(Math.abs(o.grow) / 100 * R)), o.grow > 0);
+    if (o.feather) a = blur(a, w, h, Math.max(1, Math.round(o.feather / 100 * R)));
+    if (o.strokes && o.strokes.length) { if (!(a instanceof Uint8ClampedArray)) a = new Uint8ClampedArray(a); o.strokes.forEach(function (s) { if (srcMs >= s.t0 && srcMs <= s.t1) paint(a, w, h, s); }); }
+    return a;
   }
   // All frames, final, as one block of grey bytes: this is what ffmpeg reads as a raw video (alphamerge).
   function rawGray(m, o) {
@@ -118,7 +170,7 @@ var NakiMatte = (function () {
     } finally { try { URL.revokeObjectURL(url); } catch (e) {} v.removeAttribute('src'); try { v.load(); } catch (e) {} }
   }
 
-  var api = { DEF: DEF, cleanCut: cleanCut, pack: pack, unpack: unpack, fromFile: fromFile, frameAlpha: frameAlpha, rawGray: rawGray, cutInto: cutInto, analyze: analyze };
+  var api = { cleanStrokes: cleanStrokes, DEF: DEF, cleanCut: cleanCut, pack: pack, unpack: unpack, fromFile: fromFile, frameAlpha: frameAlpha, rawGray: rawGray, cutInto: cutInto, analyze: analyze };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiMatte = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['matte.js'] = 'matte1'; }
   return api;
