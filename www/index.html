@@ -937,6 +937,27 @@ function h(tag, props){
   return n;
 }
 
+/* ---------- Naki:file-links: keep a link to the original file instead of a copy (browsers that have the file picker API) ---------- */
+var LINK = (function(){
+  var who = new WeakMap(), ok = typeof window.showOpenFilePicker === 'function', told = false;
+  var VID = { 'video/*': ['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi'] };
+  function pick(kind){
+    var accept = kind === 'overlay' ? { 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif'], 'video/*': VID['video/*'] } : VID;
+    return window.showOpenFilePicker({ multiple: false, types: [{ description: kind === 'overlay' ? 'Pictures and videos' : 'Videos', accept: accept }] }).then(function(hs){
+      var h = hs[0]; return h.getFile().then(function(f){ who.set(f, h); return { handle: h, file: f }; });
+    });
+  }
+  // The file behind a stored link, or null (moved, renamed, or access not allowed). ask = may show the browser's permission question (needs a tap).
+  function open(handle, ask){
+    if (!handle || typeof handle.getFile !== 'function') return Promise.resolve(null);
+    var opt = { mode: 'read' };
+    return Promise.resolve(handle.queryPermission ? handle.queryPermission(opt) : 'granted').then(function(st){
+      if (st === 'granted') return st;
+      return ask && handle.requestPermission ? handle.requestPermission(opt) : st;
+    }).then(function(st){ return st === 'granted' ? handle.getFile() : null; }).then(function(f){ if (f) who.set(f, handle); return f; }, function(){ return null; });
+  }
+  return { ok: ok, pick: pick, open: open, of: function(f){ return (f && who.get(f)) || null; }, tell: function(){ if (told) return; told = true; toast('Linked to the original file, not copied, so it uses almost no storage. If you move or rename the file you will need to choose it again.', 9000); } };
+})();
 /* ---------- storage (IndexedDB) ---------- */
 var DB = {
   db: null, ok: false,
@@ -994,6 +1015,16 @@ var DB = {
   loadProject: function(sid){ if (!this.ok) return Promise.resolve(null); return this.get('projects', sid).then(function(r){ return r || null; }, function(){ return null; }); }
 };
 
+// A backup needs the real files, so for a backup the links are opened and read (needs the permission).
+function DBB(){
+  var b = Object.create(DB);
+  function mat(r){ return (r && r.link && !r.blob) ? LINK.open(r.link, true).then(function(f){ return f ? Object.assign({}, r, { blob: f }) : r; }) : r; }
+  b.get = function(store, key){ return DB.get(store, key).then(mat); };
+  b.range = function(store, sid){ return DB.range(store, sid).then(function(l){ return Promise.all((l || []).map(mat)); }); };
+  b.all = function(store){ return DB.all(store).then(function(l){ return Promise.all((l || []).map(mat)); }); };
+  return b;
+}
+function movieRec(sid, file){ var h = LINK.of(file); return h ? { sid: sid, name: file.name, size: file.size, link: h } : { sid: sid, name: file.name, size: file.size, blob: file }; }
 function sessionRecord(s){
   return { id: s.id, name: s.name, created: s.created, status: s.status, movieName: s.movieName, movieSize: s.movieSize,
     movieDurMs: s.movieDurMs, events: s.events, durationMs: s.durationMs, voiceMime: s.voiceMime,
@@ -1194,12 +1225,21 @@ function loadMovie(file){
   });
 }
 function movieMsNow(){ return Math.round(el.movie.currentTime * 1000); }
-function chooseMovie(purpose){ S.pickPurpose = purpose; el.pick.click(); }
+function chooseMovie(purpose){
+  S.pickPurpose = purpose;
+  if (LINK.ok){   // Naki:file-links
+    LINK.pick('video').then(function(r){ LINK.tell(); onMoviePicked(r.file); }, function(e){ if (!(e && e.name === 'AbortError')) el.pick.click(); });
+    return;
+  }
+  el.pick.click();
+}
 
 el.pick.addEventListener('change', function(){
   var f = el.pick.files && el.pick.files[0];
   el.pick.value = '';
-  if (!f) return;
+  if (f) onMoviePicked(f);
+});
+function onMoviePicked(f){
   if (S.pickPurpose === 'preview' && S.sess && S.sess.movieName){
     var nameMismatch = f.name !== S.sess.movieName;
     var sizeKnown = S.sess.movieSize != null;
@@ -1224,7 +1264,7 @@ el.pick.addEventListener('change', function(){
   }).catch(function(){
     offerConvert(f);
   });
-});
+}
 
 function offerConvert(file){
   S.prepareFile = file;
@@ -1485,7 +1525,7 @@ function startRec(){
       showCount(null);
       var sess = newSession(); S.rec.sess = sess; S.rec.playing = false; S.rec.everPlayed = false; S.rec.playNudged = false; S.ducker.reset();
       if ($('cRemember').checked && DB.ok){
-        DB.put('movies', { sid: sess.id, name: S.movieFile.name, size: S.movieFile.size, blob: S.movieFile }).catch(function(e){
+        DB.put('movies', movieRec(sess.id, S.movieFile)).catch(function(e){
           console.warn('could not remember movie', e);
           sess.warnings.push({ t: Math.round(performance.now() - S.rec.t0), type: 'movie_not_remembered' });
           toast('This movie is too large to remember on this device. You will need to choose it again next time you open this session.', 8000);
@@ -1758,6 +1798,12 @@ function openSaved(id){
     show('work'); setMode('preview');
     if (!DB.ok) return preparePreview(s);
     return DB.get('movies', id).then(function(rec){
+      if (rec && rec.link && !rec.blob){   // Naki:file-links: the movie is a link to the file on this device
+        return LINK.open(rec.link, true).then(function(file){
+          if (!file){ toast('Naki could not open the linked movie "' + (rec.name || s.movieName) + '". Choose it again (it may have been moved or renamed, or access was not allowed).', 9000); return preparePreview(s); }
+          return loadMovie(file).then(function(){ preparePreview(s); }).catch(function(){ preparePreview(s); });
+        });
+      }
       if (rec && rec.blob){
         var file = new File([rec.blob], rec.name || s.movieName, { type: rec.blob.type });
         return loadMovie(file).then(function(){ preparePreview(s); }).catch(function(){ preparePreview(s); });
@@ -1771,7 +1817,7 @@ if (navigator.storage && navigator.storage.persist) { try { navigator.storage.pe
 function backupSaved(s){
   if (!window.NakiBackup){ toast('backup.js is not loaded.'); return; }
   toast('Making the backup...', 4000);
-  backupPrepare(s).then(function(){ return NakiBackup.exportSession(DB, s.id, { app: NAKI_VERSION }); }).then(function(blob){
+  backupPrepare(s).then(function(){ return NakiBackup.exportSession(DBB(), s.id, { app: NAKI_VERSION }); }).then(function(blob){
     var name = safeName(s.name) + '.naki', a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
     setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 60000);
@@ -1786,7 +1832,7 @@ function backupPrepare(s){
   try { if (window.NakiEditor && NakiEditor.isOpen()) jobs.push(NakiEditor.flushSave()); } catch (e) {}
   if (S.sess && S.sess.id === s.id && !S.rec.on) jobs.push(persistSession(S.sess, false));
   jobs.push(DB.get('movies', s.id).then(function(rec){
-    if (!(rec && rec.blob)) backupWarn = ' This backup has no copy of the movie, so you will need to choose the movie again after restoring.';
+    if (!(rec && (rec.blob || rec.link))) backupWarn = ' This backup has no copy of the movie, so you will need to choose the movie again after restoring.';
   }, function(){}));
   return Promise.all(jobs);
 }
@@ -2317,7 +2363,7 @@ function overlayUrl(id){ var o = S.overlays[id]; return o ? o.url : ''; }
 function setOverlayFile(id, file){
   var old = S.overlays[id]; if (old && old.url) URL.revokeObjectURL(old.url);
   S.overlays[id] = { file: file, url: URL.createObjectURL(file) };
-  if (DB.ok && S.sess) DB.put('overlays', { sid: S.sess.id, n: +String(id).replace('ov', ''), id: id, name: file.name, blob: file }).catch(function(){
+  if (DB.ok && S.sess) DB.put('overlays', Object.assign({ sid: S.sess.id, n: +String(id).replace('ov', ''), id: id, name: file.name }, LINK.of(file) ? { link: LINK.of(file) } : { blob: file })).catch(function(){
     toast('This overlay is too large to remember on this device. You will need to add it again next time.', 8000);
   });
 }
@@ -2329,6 +2375,7 @@ function loadOverlays(s){
   if (!DB.ok) return;
   DB.range('overlays', s.id).then(function(list){
     list.forEach(function(r){
+      if (r && r.link && !r.blob){ LINK.open(r.link, true).then(function(lf){ if (lf) S.overlays[r.id] = { file: lf, url: URL.createObjectURL(lf) }; }); return; }   // Naki:file-links
       if (!r || !r.blob) return;
       var f = new File([r.blob], r.name || r.id, { type: r.blob.type });
       S.overlays[r.id] = { file: f, url: URL.createObjectURL(f) };
@@ -2359,6 +2406,7 @@ function pickOverlay(){
   return new Promise(function(resolve){
     var inp = $('overlayPick'); inp.value = '';
     inp.onchange = function(){ var f = inp.files && inp.files[0]; if (!f) return resolve(null); readOverlayInfo(f).then(resolve); };
+    if (LINK.ok){ LINK.pick('overlay').then(function(r){ LINK.tell(); readOverlayInfo(r.file).then(resolve); }, function(e){ if (e && e.name === 'AbortError') return resolve(null); inp.click(); }); return; }   // Naki:file-links
     inp.click();
   });
 }
@@ -2408,7 +2456,7 @@ function videoUrl(id){ var o = S.videos[id]; return o ? o.url : ''; }
 function setVideoFile(id, file){
   var old = S.videos[id]; if (old && old.url) URL.revokeObjectURL(old.url);
   S.videos[id] = { file: file, url: URL.createObjectURL(file) };
-  if (DB.ok && S.sess) DB.put('videos', { sid: S.sess.id, n: +String(id).replace('v', ''), id: id, name: file.name, blob: file }).catch(function(){
+  if (DB.ok && S.sess) DB.put('videos', Object.assign({ sid: S.sess.id, n: +String(id).replace('v', ''), id: id, name: file.name }, LINK.of(file) ? { link: LINK.of(file) } : { blob: file })).catch(function(){
     toast('This video is too large to remember on this device. You will need to add it again next time.', 8000);
   });
 }
@@ -2420,6 +2468,7 @@ function loadVideos(s){
   if (!DB.ok) return;
   DB.range('videos', s.id).then(function(list){
     list.forEach(function(r){
+      if (r && r.link && !r.blob){ LINK.open(r.link, true).then(function(lf){ if (lf) S.videos[r.id] = { file: lf, url: URL.createObjectURL(lf) }; }); return; }   // Naki:file-links
       if (!r || !r.blob) return;
       var f = new File([r.blob], r.name || r.id, { type: r.blob.type });
       S.videos[r.id] = { file: f, url: URL.createObjectURL(f) };
@@ -2443,6 +2492,7 @@ function pickVideo(){
   return new Promise(function(resolve){
     var inp = $('videoPick'); inp.value = '';
     inp.onchange = function(){ var f = inp.files && inp.files[0]; if (!f) return resolve(null); readVideoInfo(f).then(resolve); };
+    if (LINK.ok){ LINK.pick('video').then(function(r){ LINK.tell(); readVideoInfo(r.file).then(resolve); }, function(e){ if (e && e.name === 'AbortError') return resolve(null); inp.click(); }); return; }   // Naki:file-links
     inp.click();
   });
 }
@@ -2477,7 +2527,7 @@ function replaceMovie(){
             sess.movieName = f.name; sess.movieSize = f.size; sess.movieDurMs = S.movieDurMs;
             sess.warnings = (sess.warnings || []).filter(function(w){ return w.type.indexOf('movie_not_remembered') !== 0; });
             persistSession(sess, false);
-            if (DB.ok) DB.put('movies', { sid: sess.id, name: f.name, size: f.size, blob: f }).catch(function(){ toast('This movie is too large to remember on this device. You will need to choose it again next time.', 8000); });
+            if (DB.ok) DB.put('movies', movieRec(sess.id, f)).catch(function(){ toast('This movie is too large to remember on this device. You will need to choose it again next time.', 8000); });
           },
           revert: function(){ return old ? loadMovie(old).catch(function(){}) : Promise.resolve(); } });
       }).catch(function(){
@@ -2679,7 +2729,7 @@ DB.open().then(function(){}, function(){ DB.ok = false; }).then(function(){ show
       { t: 0, type: 'play', movieMs: 0 }, { t: dur, type: 'pause', movieMs: dur }, { t: dur, type: 'rec_stop' }];
     sess.warnings = [{ t: 0, type: 'no_narration' }];
     if (DB.ok){
-      DB.put('movies', { sid: sess.id, name: S.movieFile.name, size: S.movieFile.size, blob: S.movieFile }).catch(function(){
+      DB.put('movies', movieRec(sess.id, S.movieFile)).catch(function(){
         sess.warnings.push({ t: 0, type: 'movie_not_remembered' });
         toast('This video is too large to remember on this device. You will need to choose it again next time you open this project.', 8000);
       });

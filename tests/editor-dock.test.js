@@ -27,6 +27,9 @@ const slide = (rng, v) => { rng.value = String(v); rng.dispatchEvent(new window.
 const chip = (label) => $$('.ed-chip').find(c => c.textContent === label);
 const key = (k) => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true }));
 const ids = () => $$('.ed-tbtn').map(b => b.id);
+// Naki:edit-groups-test: the Edit row is in groups now, so a test opens the group first
+const grp = (k) => click('#edGrp_' + k);
+const allEditIds = () => { const out = []; ['cut', 'look', 'motion', 'add', 'smart', 'more'].forEach(k => { grp(k); ids().forEach(i => out.push(i)); }); grp('cut'); return out; };
 const mouse = (el, type) => el.dispatchEvent(new window.MouseEvent(type, { bubbles: true, clientX: 100 }));
 
 ok('it opens on the main toolbar, and there is no sheet anywhere', () => {
@@ -36,18 +39,18 @@ ok('it opens on the main toolbar, and there is no sheet anywhere', () => {
 ok('Edit turns the toolbar into a row of tools with a back arrow, like CapCut', () => {
   click('#edTool_edit'); assert($('.ed-trow') && !$('.ed-toolbar')); assert($('#edBack'));
   ['edSplit', 'edCut', 'edDelete', 'edDuplicate', 'edSpeed', 'edVolume', 'edZoom', 'edRotate', 'edFlip', 'edOpacity', 'edReverse', 'edFreeze', 'edAdjust', 'edFade', 'edReplace', 'edQuiet', 'edReset']
-    .forEach(id => assert(ids().includes(id), 'missing tool ' + id));
+    .forEach(function (id) { assert(this.includes(id), 'missing tool ' + id); }, allEditIds());
   click('#edBack'); assert($('.ed-toolbar') && !$('.ed-trow'), 'the back arrow brings the main toolbar back');
 });
 ok('a tool with settings turns the row into a small panel, and the tick brings the row back', () => {
-  NakiEditor.seek(5000); click('#edTool_edit'); click('#edSpeed');
+  NakiEditor.seek(5000); click('#edTool_edit'); grp('motion'); click('#edSpeed');
   assert($('.ed-panel') && !$('.ed-trow')); assert.strictEqual($('.ed-ptitle').textContent, 'Speed');
   click(chip('2×')); assert.strictEqual(playClip().speed, 2); assert($('.ed-panel'), 'the panel stays open while you adjust');
   click('#edPanelDone'); assert($('.ed-trow') && !$('.ed-panel'));
   click('#edBack');
 });
 ok('a tap on a clip brings up the tools for it by itself; Escape puts the toolbar back', () => {
-  NakiEditor.select(playClip().id); assert($('.ed-trow') && ids().includes('edReverse'), 'a picture clip gives the edit tools');
+  NakiEditor.select(playClip().id); assert($('.ed-trow') && ids().includes('edGrp_cut'), 'a picture clip gives the edit tools');
   assert($('.ed-clip.sel')); key('Escape'); assert($('.ed-toolbar') && !$('.ed-trow') && !$('.ed-clip.sel'));
   const voice = cur().tracks.find(t => t.role === 'voice').clips[0];
   NakiEditor.select(voice.id); assert(ids().includes('edMix') && ids().includes('edClipAudio'), 'a sound clip gives the audio tools'); key('Escape');
@@ -62,11 +65,11 @@ ok('the back arrow lets go of the clip as well', () => {
   NakiEditor.select(playClip().id); click('#edBack'); assert(!$('.ed-clip.sel') && $('.ed-toolbar'));
 });
 ok('Reverse is one tap, shows as on, and tells you about the preview once', () => {
-  NakiEditor.select(playClip().id); toasts.length = 0; click('#edReverse');
+  NakiEditor.select(playClip().id); toasts.length = 0; grp('motion'); click('#edReverse');
   assert.strictEqual(playClip().reverse, true); assert.strictEqual(cur().tracks[1].clips.find(c => c.start === 4000).reverse, true, 'its sound too');
   assert($('#edReverse').className.includes('on')); assert(toasts.some(t => /choppy/.test(t)));
   click('#edReverse'); assert.strictEqual(playClip().reverse, undefined); assert(!$('#edReverse').className.includes('on')); key('Escape');
-  NakiEditor.seek(1000); click('#edTool_edit'); toasts.length = 0; click('#edReverse'); assert(toasts.some(t => /paused picture/.test(t)), 'a paused picture cannot be reversed'); click('#edBack');
+  NakiEditor.seek(1000); click('#edTool_edit'); toasts.length = 0; grp('motion'); click('#edReverse'); assert(toasts.some(t => /paused picture/.test(t)), 'a paused picture cannot be reversed'); click('#edBack');
 });
 ok('Adjust works like CapCut: a row of chips and one slider, with Reset and Apply to all', () => {
   NakiEditor.seek(5000); click('#edTool_filter'); assert.strictEqual($('.ed-ptitle').textContent, 'Adjust');
@@ -76,16 +79,16 @@ ok('Adjust works like CapCut: a row of chips and one slider, with Reset and Appl
   click('#edFilterReset'); assert.strictEqual(playClip().filter, undefined); click('#edPanelDone'); click('#edBack');
 });
 ok('Zoom: one slider at a time, pan chips appear once zoomed, Apply to all', () => {
-  NakiEditor.seek(5000); click('#edTool_edit'); click('#edZoom'); assert(!chip('Left / right'), 'no pan before zooming');
+  NakiEditor.seek(5000); click('#edTool_edit'); grp('motion'); click('#edZoom'); assert(!chip('Left / right'), 'no pan before zooming');
   slide($('.ed-panel input[type=range]'), 2); assert.strictEqual(playClip().transform.zoom, 2); assert(chip('Left / right') && chip('Up / down'));
   click(chip('Left / right')); slide($('.ed-panel input[type=range]'), 0.5); assert.strictEqual(playClip().transform.x, 0.5);
   click('#edZoomAll'); pics().forEach(c => assert.strictEqual(c.transform.zoom, 2)); click('#edZoomReset'); assert.strictEqual(playClip().transform, undefined);
   click('#edPanelDone'); click('#edBack');
 });
 ok('Volume changes the movie sound of the clip, Opacity and Fade have their own panels', () => {
-  NakiEditor.seek(5000); click('#edTool_edit'); click('#edVolume'); slide($('.ed-panel input[type=range]'), 50);
+  NakiEditor.seek(5000); click('#edTool_edit'); grp('smart'); click('#edVolume'); slide($('.ed-panel input[type=range]'), 50);
   assert.strictEqual(cur().tracks[1].clips.find(c => c.start === 4000).volume, 0.5); click('#edPanelDone');
-  click('#edOpacity'); slide($('.ed-panel input[type=range]'), 60); assert.strictEqual(playClip().opacity, 0.6); click('#edPanelDone');
+  grp('look'); click('#edOpacity'); slide($('.ed-panel input[type=range]'), 60); assert.strictEqual(playClip().opacity, 0.6); click('#edPanelDone');
   click('#edFade'); click(chip('Fade out')); slide($('.ed-panel input[type=range]'), 700); assert.strictEqual(playClip().vFadeOut, 700); click('#edPanelDone'); click('#edBack');
 });
 ok('Audio: the volume panel has a chip per track and a mute button', () => {
@@ -102,13 +105,13 @@ ok('Text: Add text opens its text box at once, Style has one setting at a time',
   click('#edPanelDone'); click('#edTextDel'); assert(!cur().tracks.find(t => t.kind === 'text') || !cur().tracks.find(t => t.kind === 'text').clips.length); click('#edBack');
 });
 ok('Freeze, Split and the other instant tools act right away without opening a panel', () => {
-  NakiEditor.seek(10000); click('#edTool_edit'); const before = pics().length; click('#edSplit'); assert.strictEqual(pics().length, before + 1); assert(!$('.ed-panel'));
-  click('#edFreeze'); assert.strictEqual($('.ed-ptitle').textContent, 'Freeze frame'); click(chip('1 s')); click('#edFreeze'); assert.strictEqual(cur().durationMs, 61000); click('#edPanelDone');
+  NakiEditor.seek(10000); click('#edTool_edit'); grp('cut'); const before = pics().length; click('#edSplit'); assert.strictEqual(pics().length, before + 1); assert(!$('.ed-panel'));
+  grp('motion'); click('#edFreeze'); assert.strictEqual($('.ed-ptitle').textContent, 'Freeze frame'); click(chip('1 s')); click('#edFreeze'); assert.strictEqual(cur().durationMs, 61000); click('#edPanelDone');
   click('#edRotate'); assert.strictEqual(pics().find(c => c.transform && c.transform.rot === 90) !== undefined, true); click('#edFlip'); click('#edBack');
 });
 
 ok('Detach is one tap in the Edit row, and says so when there is nothing to detach', () => {
-  NakiEditor.seek(5000); click('#edTool_edit'); toasts.length = 0; click('#edDetach');
+  NakiEditor.seek(5000); click('#edTool_edit'); grp('cut'); toasts.length = 0; click('#edDetach');
   assert.strictEqual(playClip().link, undefined); assert.strictEqual(cur().tracks[1].clips.find(c => c.start === 4000).link, undefined); assert(toasts.some(t => /detached/.test(t)));
   toasts.length = 0; click('#edDetach'); assert(toasts.some(t => /Nothing to detach/.test(t))); click('#edBack');
 });

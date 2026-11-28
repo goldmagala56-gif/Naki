@@ -896,8 +896,25 @@ function zoomToSel(){
   function pickChip(panel){ return function (k){ E.chip[panel] = k; renderDock(); }; }
 
   /* ---------- the rows of tools ---------- */
+  // Naki:edit-groups. A tool that is in no group here lands in More, so a new tool is never lost.
+  var EDIT_GROUPS = [
+    { key: 'cut', label: 'Cut', icon: G.cut, ids: ['edSplit', 'edCut', 'edTrimBefore', 'edTrimAfter', 'edDelClose', 'edDelete', 'edDuplicate', 'edJoin', 'edCloseGap', 'edMagnet', 'edDetach', 'edLayers', 'edReplace'] },
+    { key: 'look', label: 'Look', icon: G.adjust, ids: ['edAdjust', 'edGrade', 'edScopes', 'edFilters', 'edOpacity', 'edMask', 'edPicRemoveBg', 'edPicChroma', 'edFade', 'edTransition'] },
+    { key: 'motion', label: 'Motion', icon: G.motion, ids: ['edSpeed', 'edCurve', 'edZoom', 'edCrop', 'edRotate', 'edFlip', 'edReverse', 'edFreeze', 'edStill', 'edStabilize', 'edReframe', 'edMotion', 'edMotionBlur'] },
+    { key: 'add', label: 'Add', icon: G.addVideo, ids: ['edAddVideo', 'edAddPhoto', 'edToOverlay', 'edSlideshow', 'edPhoto', 'edCameras', 'edProjTpl'] },
+    { key: 'smart', label: 'Smart', icon: G.reframe, ids: ['edVolume', 'edAutoCut', 'edSpeedRamp', 'edBeats', 'edQuiet'] },
+    { key: 'more', label: 'More', icon: G.style, ids: ['edReset'] }
+  ];
   var ROWS = {
-    edit: function (){
+    edit: function (){   // Naki:edit-groups: the group tabs first, then only the tools of the open group (the full list is ROWS.editAll)
+      var all = ROWS.editAll(), G2 = EDIT_GROUPS, cur = E.editGroup || 'cut', known = {};
+      G2.forEach(function (g){ g.ids.forEach(function (id){ known[id] = g.key; }); });
+      all.forEach(function (it){ if (!known[it.id]) known[it.id] = 'more'; });
+      if (!G2.some(function (g){ return g.key === cur; })) cur = 'cut';
+      var tabs = G2.map(function (g){ return { id: 'edGrp_' + g.key, label: g.label, icon: g.icon, on: g.key === cur, run: function (){ E.editGroup = g.key; E.rowScroll = null; renderDock(); } }; });
+      return tabs.concat(all.filter(function (it){ return known[it.id] === cur; }));
+    },
+    editAll: function (){
       var c = targetVideo(), P2 = function (name){ return function (){ openPanel(name); }; };
       return [
         { id: 'edSplit', ref: 'bSplit', label: 'Split', icon: G.split, run: split, disabled: !hasCrossing(Math.round(E.t)) },
