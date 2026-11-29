@@ -393,6 +393,7 @@ if (wpx < 44) e.classList.add('tiny');
     return e;
   }
   function selBar(){
+  return null;   // Naki:tidy: the extra bar of small buttons is gone (Delete and Zoom to clip are on the Clip tab)
   var f = E.sel && P.findClip(E.proj, E.sel); if (!f || E.panel) return null;
   var c = f.clip, bar = mk('div', 'ed-selbar'), nm = mk('span', 'ed-seln', ((E.codes && E.codes[c.id]) || '') + ' · ' + clipTitle(f.track, c) + ' · ' + fmtP(c.dur));
   function b(label, icon, fn, cls){ var x = iconBtn(null, icon, label, 'ed-ibtn' + (cls || '')); x.onclick = fn; return x; }
@@ -999,8 +1000,6 @@ function zoomToSel(){
         { id: 'edOverlayPip', label: 'PiP', icon: G.pip, run: function (){ openPanel('pip'); }, disabled: !isO || !!selGen() },
         { id: 'edOverlayEdit', label: 'Edit', icon: G.pencil, run: function (){ openPanel(selGen() ? 'genedit' : 'overlayedit'); }, disabled: !isO },
         { id: 'edOverlayMask', label: 'Mask', icon: G.shape, run: function (){ openPanel('maskonly'); }, disabled: !isO },
-{ id: 'edOverlayKf', label: 'Keyframe', icon: KFD_OFF, run: function (){ var c = selOverlay(); if (c) commit(P.toggleKeyframes(E.hist.cur, c.id, relNow(c))); }, disabled: !isO || !!selGen() },
-{ id: 'edOverlayEase', label: 'Easing', icon: G.curve, run: function (){ openPanel('keyease'); }, disabled: !isO || !!selGen() },
 { id: 'edOverlayFx', label: 'Blend', icon: G.adjust, run: function (){ openPanel('blendonly'); }, disabled: !isO },
         { id: 'edOverlayRemoveBg', label: 'Remove BG', icon: G.rembg, run: function (){ openPanel('removebg'); }, disabled: !isO || !!selGen() },
         { id: 'edOverlayChroma', label: 'Chroma key', icon: G.pick, run: function (){ openPanel('chromakey'); }, disabled: !isO || !!selGen() },
@@ -2822,7 +2821,6 @@ crop: { title: 'Crop', build: function (body){
         bacts.push({ id: 'edCutUndo', label: 'Undo stroke', run: function (){ commit(set({ strokes: cu.strokes.slice(0, -1) })); renderDock(); } });
         bacts.push({ id: 'edCutClear', label: 'Clear brush', run: function (){ commit(set({ strokes: [] })); renderDock(); } });
       }
-      if (main) bacts = [];
       if (bacts.length) body.appendChild(actions(bacts));
       if (B.on){
         body.appendChild(sliderRow('Brush size', 1, 15, 1, Math.round(B.r * 100), function (v){ return v + '%'; }, null, function (v){ B.r = v / 100; }));
@@ -2881,6 +2879,8 @@ crop: { title: 'Crop', build: function (body){
     var out = {}, q = P.clipToOverlay(E.hist.cur, c.id, out);
     if (q === E.hist.cur){ toast('That clip could not be made an overlay.'); return; }
     var a = E.proj.assets[c.asset] || {};
+    var gf = E.hooks.getAssetFile ? E.hooks.getAssetFile(c.asset) : null;   // Naki:tidy: the same file object, so a video opened by link is not copied
+    if (gf){ E.hooks.setOverlayFile(out.asset, gf); E.sel = out.id; commit(q); openPanel('overlayedit', 'overlay'); toast('Now an overlay. Drag it on the picture to move it, or use the Overlay tools. The picture line is empty where it was.', 6000); return; }
     fetch(url).then(function (r){ return r.blob(); }).then(function (b){
       var file; try { file = new File([b], a.name || 'overlay', { type: b.type }); } catch (e){ file = b; }
       E.hooks.setOverlayFile(out.asset, file);
@@ -3058,8 +3058,8 @@ crop: { title: 'Crop', build: function (body){
     (document.head || document.documentElement).appendChild(st);
   }
   function photoGeom(){   // where a photo on the picture line sits: centred in the frame, as big as fits
-    var layer = E.ui.overlaylayer, im = E.ui.photo; if (!layer || !im) return null;
-    var r = layer.getBoundingClientRect(), nw = im.naturalWidth, nh = im.naturalHeight; if (!r.width || !nw || !nh) return null;
+    var layer = E.ui.overlaylayer, im = E.ui.photo, vid = (!E.photoOn && E.hooks && E.hooks.movie) || null; if (!layer || !(im || vid)) return null;   // Naki:tidy: a video on the picture line too
+    var r = layer.getBoundingClientRect(), nw = (E.photoOn || !vid) ? im.naturalWidth : vid.videoWidth, nh = (E.photoOn || !vid) ? im.naturalHeight : vid.videoHeight; if (!r.width || !nw || !nh) return null;
     var s = Math.min(r.width / nw, r.height / nh);
     return { r: r, s: { x: 0.5, y: 0.5, rot: 0, size: 1 }, OW: nw * s, OH: nh * s, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
   }
@@ -3805,11 +3805,12 @@ crop: { title: 'Crop', build: function (body){
   ['edit', 'audio', 'text', 'sticker', 'overlay', 'fx', 'layout'].forEach(function (k){
     var orig = ROWS[k]; if (!orig) return;
     ROWS[k] = function (){
-      return orig().concat([
+      if (k === 'edit' && (E.editGroup || 'clip') !== 'clip') return orig();   // Naki:tidy: Copy / Paste / Paste look only on the Clip tab
+      return orig().concat((k === 'edit' ? [{ id: 'edZoomSel', label: 'Zoom to clip', icon: G.zoom, run: zoomToSel }] : []).concat([
         { id: 'edXCopy', label: 'Copy', icon: G.dup, run: copySel },
         { id: 'edXPaste', label: 'Paste', icon: G.paste, run: pasteHere, disabled: !CB },
         { id: 'edXCopyLook', label: 'Copy look', icon: G.style, run: copyLook },
-        { id: 'edXPasteLook', label: 'Paste look', icon: G.style, run: pasteLookHere, disabled: !LOOKCB }]);
+        { id: 'edXPasteLook', label: 'Paste look', icon: G.style, run: pasteLookHere, disabled: !LOOKCB }]));
     };
   });
 
@@ -4279,7 +4280,7 @@ crop: { title: 'Crop', build: function (body){
     nxt.onclick = function (){ var s = kfState(); if (s && s.nt != null) seek(s.c.start + s.nt); };
     dia.onclick = function (){ var s = kfState(); if (s && !s.out) commit(P.toggleKeyframes(E.hist.cur, s.c.id, s.rel)); };
     ez.onclick = function (){ openPanel('keyease'); };
-    add(bar, prev, dia, nxt, ez, lab);
+    add(bar, prev, dia, nxt, ez);   // Naki:tidy: no wording
     E.ui.kfparts = { bar: bar, prev: prev, nxt: nxt, dia: dia, ez: ez, lab: lab, here: null, text: '' };
     updateKfBar();
     return bar;
@@ -4289,6 +4290,7 @@ crop: { title: 'Crop', build: function (body){
     var k = E.ui.kfparts; if (!k || !k.bar.parentNode) return;
     var st = kfState(); if (!st) return;
     k.prev.disabled = st.pt == null; k.nxt.disabled = st.nt == null; k.dia.disabled = st.out; k.ez.disabled = !st.here;
+    k.prev.style.display = k.nxt.style.display = st.n ? '' : 'none'; k.ez.style.display = st.here ? '' : 'none';   // Naki:tidy: arrows and easing only when they have something to do
     if (k.here !== st.here){ k.here = st.here; k.dia.classList.toggle('on', st.here); k.dia.innerHTML = st.here ? KFD_ON : KFD_OFF; k.dia.setAttribute('aria-label', st.here ? 'Remove keyframe' : 'Add keyframe'); }
     var ezk = '';
     if (st.here){

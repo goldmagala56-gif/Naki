@@ -957,7 +957,7 @@ var LINK = (function(){
       return ask && handle.requestPermission ? handle.requestPermission(opt) : st;
     }).then(function(st){ return st === 'granted' ? handle.getFile() : null; }).then(function(f){ if (f) who.set(f, handle); return f; }, function(){ return null; });
   }
-  return { ok: ok, pick: pick, open: open, of: function(f){ return (f && who.get(f)) || null; }, tell: function(){ if (told) return; told = true; toast('Linked to the original file, not copied, so it uses almost no storage. If you move or rename the file you will need to choose it again.', 9000); } };
+  return { ok: ok, pick: pick, open: open, adopt: function(h, f){ who.set(f, h); }, of: function(f){ return (f && who.get(f)) || null; }, tell: function(){ if (told) return; told = true; toast('Linked to the original file, not copied, so it uses almost no storage. If you move or rename the file you will need to choose it again.', 9000); } };
 })();
 /* ---------- storage (IndexedDB) ---------- */
 var DB = {
@@ -2112,6 +2112,7 @@ function runExport(plan, ffmpegOpts, webcodecsOpts, movieFile, voiceBlob, callba
   // cannot, so a project that uses any of those goes straight to ffmpeg, or those edits would vanish.
   function viaFfmpeg(why){
     console.warn('using the compatible export engine:', why);
+    if ((plan.video || []).some(function(s){ return s.cut; })) toast('This export method cannot cut out the background of a video on the picture line, so that video shows uncut. Overlays are cut out. A phone or computer with the fast export shows it cut.', 12000);   // Naki:tidy
     S.lastExport.engine = 'compatible'; S.lastExport.why = why;
     toast('Using the compatible export engine so all your edits are included. This can take longer.', 6000);
     return loadExportEngine().then(function(){ return NakiExport.run(movieFile, voiceBlob, plan, ffmpegOpts, callbacks); }).catch(function(err){ if (typeof NakiExport === 'undefined') throw err;
@@ -2769,6 +2770,15 @@ DB.open().then(function(){}, function(){ DB.ok = false; }).then(function(){ show
   ['dragenter', 'dragover'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.add('over'); }); });
   ['dragleave', 'drop'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
   dz.addEventListener('drop', function(e){
+    var it0 = e.dataTransfer && e.dataTransfer.items && e.dataTransfer.items[0], f0 = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];   // Naki:drop-link: a dropped file is linked, not copied
+    if (f0 && LINK.ok && it0 && typeof it0.getAsFileSystemHandle === 'function'){
+      S.pickPurpose = 'import';
+      Promise.resolve(it0.getAsFileSystemHandle()).then(function(h){
+        if (h && h.kind === 'file') return h.getFile().then(function(f){ LINK.adopt(h, f); LINK.tell(); onMoviePicked(f); });
+        onMoviePicked(f0);
+      }).catch(function(){ onMoviePicked(f0); });
+      return;
+    }
     var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return;
     S.pickPurpose = 'import';
     try { el.pick.files = e.dataTransfer.files; el.pick.dispatchEvent(new Event('change')); } catch (er) { toast('Could not take that file. Use Choose video instead.'); }

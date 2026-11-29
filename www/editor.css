@@ -422,3 +422,7 @@ svg[aria-label="Colour curve"] circle{stroke-width:2.5}
 .ed-easebox svg.ed-ease .ed-ezh{stroke:#a78bfa;stroke-width:1.5}
 .ed-easebox svg.ed-ease .ed-ezpath{stroke:#c4b5fd;stroke-width:2.6;filter:drop-shadow(0 0 4px rgba(167,139,250,.6))}
 .ed-easebox svg.ed-ease .ed-ezdot{fill:#a78bfa;stroke:#fff;stroke-width:2}
+
+/* Naki:tidy: the keyframe bar is just the diamond (with arrows and easing only when there is something to step through), at the right, with no line under it */
+.ed-kfbar{justify-content:flex-end;gap:6px;padding:2px 10px;border-bottom:0}
+.ed-kfbar .ed-kfb{width:32px;height:32px}
