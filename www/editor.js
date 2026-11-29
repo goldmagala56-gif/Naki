@@ -132,6 +132,16 @@ function buildCodes(p){
     { name: 'select', label: 'Select', icon: svg('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 12l2 2 4-4"/>'), go: function (){ openTool('select'); } }
   ];
 
+  // Naki:capcut-toolbar: one toolbar in CapCut's order. The old entries are kept so More can reuse their icons.
+  var OLD_TOOLS = {}; TOOL_LIST.forEach(function (t){ OLD_TOOLS[t.name] = t; });
+  TOOL_LIST = [OLD_TOOLS.edit, OLD_TOOLS.audio, OLD_TOOLS.text, OLD_TOOLS.fx, OLD_TOOLS.overlay,
+    { name: 'captions', label: 'Captions', icon: svg('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 11h4M13 11h4M7 15h2.5M12 15h5"/>'), go: function (){ openTool('captions'); } },
+    OLD_TOOLS.filters, OLD_TOOLS.filter, OLD_TOOLS.sticker,
+    Object.assign({}, OLD_TOOLS.format, { label: 'Aspect ratio' }),
+    { name: 'background', label: 'Background', icon: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16l5-4 4 3 3-2 6 4"/><circle cx="16.5" cy="8.5" r="1.4"/>'), go: function (){ openPanel('background'); } },
+    { name: 'more', label: 'More', icon: svg('<circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/>'), go: function (){ openTool('more'); } }
+  ];
+
   // ---------- building the screen ----------
   function build(){
     var u = E.ui, root = mk('div', 'ed');
@@ -987,7 +997,10 @@ function zoomToSel(){
       var all = ROWS.overlayAll(), f = E.sel && P.findClip(E.proj, E.sel), isO = !!(f && f.track.kind === 'overlay');
       var ADD = ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame'], isAdd = function (it){ return ADD.indexOf(it.id) >= 0; };
       if (!isO) return all.filter(isAdd).concat([{ id: 'edOverlayFromMain', label: 'From picture line', icon: G.pip, run: makeOverlayFromSel, disabled: !canMakeOverlay(targetVideo()) }]);
-      return [{ id: 'edOverlayAddMore', label: 'Add', icon: G.sticker, run: function (){ E.autoDock = false; E.tool = 'overlay'; E.panel = null; E.multi = {}; select(null); } }].concat(all.filter(function (it){ return !isAdd(it); }));
+      var ORDER = ['edOverlaySplit', 'edOverlayOpacity', 'edOverlayAnim', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayMask', 'edOverlayFx', 'edOverlayMotion', 'edOverlayMblur', 'edOverlayTrack', 'edOverlayLayers', 'edOverlayTurn', 'edOverlayMain', 'edOverlayPip', 'edOverlayEdit', 'edOverlayDup', 'edOverlayDel'];   // Naki:overlay-parity: CapCut's order
+      var rest = all.filter(function (it){ return !isAdd(it); }), by = {}; rest.forEach(function (it){ by[it.id] = it; });
+      var ordered = ORDER.map(function (id){ return by[id]; }).filter(Boolean); rest.forEach(function (it){ if (ORDER.indexOf(it.id) < 0) ordered.push(it); });
+      return [{ id: 'edOverlayAddMore', label: 'Add', icon: G.sticker, run: function (){ E.autoDock = false; E.tool = 'overlay'; E.panel = null; E.multi = {}; select(null); } }].concat(ordered);
     },
     overlayAll: function (){
       var f = E.sel && P.findClip(E.proj, E.sel), isO = !!(f && f.track.kind === 'overlay');
@@ -1007,6 +1020,11 @@ function zoomToSel(){
         { id: 'edOverlayAnim', label: 'Animation', icon: G.motion, run: function (){ openPanel('clipanim'); }, disabled: !isO },
         { id: 'edOverlayTrack', label: 'Track', icon: G.track, run: function (){ openPanel('track'); }, disabled: !isO || !!(selGen() && selGen().gen.full) },
         { id: 'edOverlayMblur', label: 'Motion blur', icon: G.mblur, run: function (){ openPanel('motionblur'); }, disabled: !isO },
+        { id: 'edOverlaySplit', label: 'Split', icon: G.split, run: split, disabled: !isO || !hasCrossing(Math.round(E.t)) },   // Naki:overlay-parity
+        { id: 'edOverlayOpacity', label: 'Opacity', icon: G.opacity, run: function (){ E.chip.overlayedit = 'opacity'; openPanel('overlayedit'); }, disabled: !isO },
+        { id: 'edOverlayLayers', label: 'Layers', icon: G.layout, run: function (){ openPanel('layers'); }, disabled: !isO },
+        { id: 'edOverlayTurn', label: 'Turn', icon: G.rotate, run: turnOverlaySel, disabled: !isO },
+        { id: 'edOverlayMain', label: 'Main track', icon: G.pip, run: overlayToMainSel, disabled: !(isO && !selGen() && selOverlay() && !selOverlay().cut && (E.proj.assets[selOverlay().asset] || {}).type === 'video') },
         { id: 'edOverlayDup', label: 'Duplicate', icon: G.dup, run: duplicateSel, disabled: !isO },
         { id: 'edOverlayDel', label: 'Delete', icon: G.trash, run: deleteSel, disabled: !isO }
       ];
@@ -1523,12 +1541,33 @@ crop: { title: 'Crop', build: function (body){
       if (c.caption) body.appendChild(actions([{ id: 'edCapStyleAll', label: 'Apply this look to all captions', run: function (){
         commit(P.setCaptionStyle(E.hist.cur, { size: c.size, color: c.color, pos: c.pos, weight: c.weight, bg: c.bg, font: c.font || 'sans', outline: c.outline || 0, shadow: c.shadow == null ? 1 : c.shadow })); toast('Every caption has this look now.'); } }]));
     } },
-    format: { title: 'Format', build: function (body){
+    format: { title: 'Aspect ratio', build: function (body){
       var cur = E.proj.format || {}, ratio = cur.ratio || 'original', bg = NF.normalizeBg(cur.bg);
       var set = function (patch){ commit(P.setFormat(E.hist.cur, patch)); };
       body.appendChild(chips(NF.RATIOS, ratio, function (k){ set({ ratio: k }); }));
       if (E.hooks.proxy) body.appendChild(actions([{ id: 'edProxy', label: 'Smooth editing', run: function (){ openPanel('proxy'); } }]));
-      if (ratio === 'original'){ body.appendChild(mk('div', 'ed-hint', 'Original keeps the shape of your movie. Pick a shape for TikTok, Instagram or YouTube, then choose what fills the space around the picture.')); return; }
+      body.appendChild(mk('div', 'ed-hint', (ratio === 'original' ? 'Original keeps the shape of your movie. Pick a shape for TikTok, Instagram or YouTube. ' : '') + 'What fills the space around the picture is chosen in Background.'));
+      if (true) return;   // Naki:capcut-toolbar: Background has the rest
+      body.appendChild(chips([{ key: 'navy', label: 'Dark' }, { key: 'color', label: 'Colour' }, { key: 'blur', label: 'Blur' }], bg.type, function (k){ set({ bg: { type: k } }); }));
+      if (bg.type === 'color'){
+        body.appendChild(chips(NF.SWATCHES, bg.color, function (k){ set({ bg: { type: 'color', color: k } }); }));
+        var ci = mk('input'); ci.type = 'color'; ci.value = bg.color; ci.setAttribute('aria-label', 'Background colour');
+        ci.oninput = function (){ live(P.setFormat(E.hist.cur, { bg: { type: 'color', color: ci.value } })); layoutPicture(); };
+        ci.onchange = function (){ set({ bg: { type: 'color', color: ci.value } }); };
+        var cr = mk('div', 'ed-mixrow wide'); add(cr, mk('span', 'ed-mixname', 'Pick colour'), ci); body.appendChild(cr);
+      }
+      body.appendChild(mk('div', 'ed-hint', bg.type === 'blur'
+        ? 'A soft, blurred copy of the picture fills the space around it. The preview plays the movie twice, so it can be slower on a small phone. The export is not affected.'
+        : 'The whole picture stays visible, with this filling the space around it. Zoom still works inside the picture.'));
+    } },
+    background: { title: 'Background', build: function (body){   // Naki:capcut-toolbar
+      var cur = E.proj.format || {}, ratio = cur.ratio || 'original', bg = NF.normalizeBg(cur.bg);
+      var set = function (patch){ commit(P.setFormat(E.hist.cur, patch)); };
+      if (ratio === 'original'){
+        body.appendChild(mk('div', 'ed-hint', 'The background shows around the picture when the video is not the same shape as the frame. Pick a shape in Aspect ratio first.'));
+        body.appendChild(actions([{ id: 'edBgShape', label: 'Choose aspect ratio', run: function (){ openPanel('format'); } }]));
+        return;
+      }
       body.appendChild(chips([{ key: 'navy', label: 'Dark' }, { key: 'color', label: 'Colour' }, { key: 'blur', label: 'Blur' }], bg.type, function (k){ set({ bg: { type: k } }); }));
       if (bg.type === 'color'){
         body.appendChild(chips(NF.SWATCHES, bg.color, function (k){ set({ bg: { type: 'color', color: k } }); }));
@@ -2888,6 +2927,24 @@ crop: { title: 'Crop', build: function (body){
       toast('Now an overlay. Drag it on the picture to move it, or use the Overlay tools. The picture line is empty where it was.', 6000);
     }, function (){ toast('Could not read that file.'); });
   }
+  // Naki:overlay-parity: Main track = the reverse of To overlay
+  function overlayToMainSel(){
+    var c = selOverlay(); if (!c){ toast('Tap an overlay first.'); return; }
+    var a = c.asset && E.proj.assets[c.asset];
+    if (c.gen || !a || a.type !== 'video'){ toast('Only a video overlay can go back to the picture line.'); return; }
+    if (c.cut){ toast('Switch off Remove BG first: a cut-out overlay cannot go to the picture line.', 5000); return; }
+    var gf = E.hooks.getAssetFile ? E.hooks.getAssetFile(c.asset) : null;
+    if (!gf || !E.hooks.setVideoFile){ toast('That video file is not available here.'); return; }
+    pause(); var out = {}, q = P.overlayToMain(E.hist.cur, c.id, out);
+    if (q === E.hist.cur){ toast('The picture line is not empty there. Make room (split or move a clip) and try again.', 6000); return; }
+    E.hooks.setVideoFile(out.asset, gf); E.sel = out.id; commit(q);
+    toast('Back on the picture line.', 4000);
+  }
+  function turnOverlaySel(){
+    var c = selOverlay(); if (!c){ toast('Tap an overlay first.'); return; }
+    var r = Math.round(NANIM.valueOf(c, 'overlay', 'rot', relNow(c)) || 0) + 90; if (r > 180) r -= 360;
+    commit(P.setAnimated(E.hist.cur, c.id, 'rot', r, relNow(c)));
+  }
   function addOverlayFromFile(){
     if (!E.hooks.pickOverlay || !E.hooks.setOverlayFile){ toast('Overlays are not available here.'); return; }
     pause();
@@ -3800,6 +3857,29 @@ crop: { title: 'Crop', build: function (body){
       { id: 'edSnap', label: 'Snapping', icon: G.magnet, run: toggleSnap, on: E.snap !== false },
       { id: 'edGrid', label: 'Grid snap', icon: G.gap, run: toggleGrid, on: !!E.grid }
     ];
+  };
+  // Naki:capcut-toolbar: the Captions tab and the More tab
+  ROWS.captions = function (){
+    return [
+      { id: 'edCapRowAdd', label: 'Add caption', icon: G.addText, run: addCaptionHere },
+      { id: 'edCapRowAuto', label: 'Auto captions', icon: G.captions, run: function (){ openPanel('autocaptions', 'captions'); } },
+      { id: 'edCapRowTpl', label: 'Templates', icon: G.style, run: function (){ openPanel('templates', 'captions'); } },
+      { id: 'edCapRowImport', label: 'Import', icon: G.download, run: importSrtFile },
+      { id: 'edCapRowHl', label: 'Word highlight', icon: G.style, run: function (){ openPanel('wordhl', 'captions'); } },
+      { id: 'edCapRowMark', label: 'Mark speech', icon: G.pencil, run: markSpeech },
+      { id: 'edCapRowAll', label: 'All captions', icon: G.list, run: function (){ openPanel('captions', 'captions'); } },
+      { id: 'edCapRowSave', label: 'Save .srt', icon: G.download, run: exportSrtFile }
+    ];
+  };
+  ROWS.more = function (){
+    var o = OLD_TOOLS, items = [
+      { id: 'edMore_layout', label: 'Layout', icon: o.layout.icon, run: function (){ openTool('layout'); } },
+      { id: 'edMore_layers', label: 'Layers', icon: o.layers.icon, run: function (){ openPanel('layers', 'more'); } },
+      { id: 'edMore_marker', label: 'Marker', icon: o.marker.icon, run: function (){ openTool('marker'); } },
+      { id: 'edMore_select', label: 'Select', icon: o.select.icon, run: function (){ openTool('select'); } }
+    ];
+    if (E.hooks && E.hooks.proxy) items.push({ id: 'edMore_proxy', label: 'Smooth editing', icon: G.speed, run: function (){ openPanel('proxy', 'more'); } });
+    return items;
   };
   // Copy / Paste / Copy look / Paste look are also at the end of the other tool rows, so they are in reach when a clip is tapped.
   ['edit', 'audio', 'text', 'sticker', 'overlay', 'fx', 'layout'].forEach(function (k){

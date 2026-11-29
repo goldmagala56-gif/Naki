@@ -1538,6 +1538,25 @@ function clipToOverlay(p, id, out){
   tr.clips.push(clip); if (out){ out.id = clip.id; out.asset = asset; out.from = c.asset; }
   return finish(q);
 }
+// Naki:overlay-parity: the reverse of clipToOverlay. A VIDEO overlay goes back to the picture line at the same time (its sound comes back with it).
+// Refused when the picture line is not free there (or the overlay is a photo, a shape or has a cut-out). out gets { id, asset, from }.
+function overlayToMain(p, id, out){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay') return p;
+  var c = f.clip, a = c.asset ? p.assets[c.asset] : null; if (c.gen || c.cut || !a || a.type !== 'video' || c.type !== 'video') return p;
+  var q = cloneProject(p), lane = pictureLane(q); if (!lane || lane.locked) return p;
+  if (lane.clips.some(function (x){ return c.start < clipEnd(x) && c.start + c.dur > x.start; })) return p;
+  var snd = q.tracks.filter(function (t){ return t.role === 'movieSound'; })[0];
+  if (!snd){ snd = { id: 't-moviesound', kind: 'audio', role: 'movieSound', muted: false, hidden: false, volume: 1, locked: false, clips: [] }; q.tracks.splice(q.tracks.indexOf(lane) + 1, 0, snd); }
+  var n = 1; while (q.assets['v' + n]) n++;
+  var asset = 'v' + n; q.assets[asset] = { type: 'video', name: a.name || 'video', durMs: a.durMs || null, w: a.w || 0, h: a.h || 0 };
+  var from = findClip(q, id); from.track.clips = from.track.clips.filter(function (x){ return x.id !== id; });
+  var link = newId('l'), pid = newId('c');
+  lane.clips.push({ id: pid, type: 'video', asset: asset, start: c.start, dur: c.dur, in: c.in || 0, speed: c.speed || 1, volume: 1, fadeIn: 0, fadeOut: 0, link: link });
+  snd.clips.push({ id: newId('c'), type: 'audio', asset: asset, start: c.start, dur: c.dur, in: c.in || 0, speed: c.speed || 1, volume: 1, fadeIn: 0, fadeOut: 0, link: link });
+  lane.clips.sort(function (x, y){ return x.start - y.start; }); snd.clips.sort(function (x, y){ return x.start - y.start; });
+  if (out){ out.id = pid; out.asset = asset; out.from = c.asset; }
+  return finish(q);
+}
 function overlaysAt(p, t){
   var out = [];
   p.tracks.forEach(function (tr){ if (tr.kind !== 'overlay' || tr.hidden) return; tr.clips.forEach(function (c){ if (c.start <= t && t < clipEnd(c)) out.push(c); }); });
@@ -2301,7 +2320,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
-  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, clipToOverlay: clipToOverlay, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
+  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, clipToOverlay: clipToOverlay, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
   keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,
