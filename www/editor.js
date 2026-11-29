@@ -550,7 +550,7 @@ function zoomToSel(){
   }
   function undo(){ E.hist.undo(); E.proj = E.hist.cur; E.quiet = null; E.ui.note.textContent = ''; afterEdit(); }
   function redo(){ E.hist.redo(); E.proj = E.hist.cur; E.quiet = null; E.ui.note.textContent = ''; afterEdit(); }
-  function select(id){ E.sel = id || null; renderTimeline(); syncDock(); }
+  function select(id){ if (id && id !== E.sel) E.editGroup = 'clip'; E.sel = id || null; renderTimeline(); syncDock(); }
   function split(){
     var q = P.splitAt(E.hist.cur, Math.round(E.t));
     if (clipCount(q) === clipCount(E.hist.cur)){ toast('Move the playhead onto a clip first.'); return; }
@@ -899,6 +899,7 @@ function zoomToSel(){
   /* ---------- the rows of tools ---------- */
   // Naki:edit-groups. A tool that is in no group here lands in More, so a new tool is never lost.
   var EDIT_GROUPS = [
+    { key: 'clip', label: 'Clip', icon: G.pip, quick: true, ids: ['edSplit', 'edSpeed', 'edAnimate', 'edVolume', 'edDelete', 'edToOverlay', 'edDuplicate', 'edReplace', 'edOpacity', 'edMask', 'edPicRemoveBg', 'edPicChroma', 'edFreeze', 'edReverse', 'edDetach'] },   // Naki:clip-toolbar: what CapCut shows when you tap a clip
     { key: 'cut', label: 'Cut', icon: G.cut, ids: ['edSplit', 'edCut', 'edTrimBefore', 'edTrimAfter', 'edDelClose', 'edDelete', 'edDuplicate', 'edJoin', 'edCloseGap', 'edMagnet', 'edDetach', 'edLayers', 'edReplace'] },
     { key: 'look', label: 'Look', icon: G.adjust, ids: ['edAdjust', 'edGrade', 'edScopes', 'edFilters', 'edOpacity', 'edMask', 'edPicRemoveBg', 'edPicChroma', 'edFade', 'edTransition'] },
     { key: 'motion', label: 'Motion', icon: G.motion, ids: ['edSpeed', 'edCurve', 'edZoom', 'edCrop', 'edRotate', 'edFlip', 'edReverse', 'edFreeze', 'edStill', 'edStabilize', 'edReframe', 'edMotion', 'edAnimate', 'edMotionBlur'] },
@@ -908,11 +909,13 @@ function zoomToSel(){
   ];
   var ROWS = {
     edit: function (){   // Naki:edit-groups: the group tabs first, then only the tools of the open group (the full list is ROWS.editAll)
-      var all = ROWS.editAll(), G2 = EDIT_GROUPS, cur = E.editGroup || 'cut', known = {};
-      G2.forEach(function (g){ g.ids.forEach(function (id){ known[id] = g.key; }); });
+      var all = ROWS.editAll(), G2 = EDIT_GROUPS, cur = E.editGroup || 'clip', known = {};
+      G2.forEach(function (g){ if (!g.quick) g.ids.forEach(function (id){ known[id] = g.key; }); });   // the Clip tab only repeats tools; it never takes them away from their own tab
       all.forEach(function (it){ if (!known[it.id]) known[it.id] = 'more'; });
-      if (!G2.some(function (g){ return g.key === cur; })) cur = 'cut';
+      if (!G2.some(function (g){ return g.key === cur; })) cur = 'clip';
       var tabs = G2.map(function (g){ return { id: 'edGrp_' + g.key, label: g.label, icon: g.icon, on: g.key === cur, run: function (){ E.editGroup = g.key; E.rowScroll = null; renderDock(); } }; });
+      var gq = G2.filter(function (g){ return g.key === cur && g.quick; })[0];
+      if (gq) return tabs.concat(gq.ids.map(function (id){ return all.filter(function (it){ return it.id === id; })[0]; }).filter(Boolean));
       return tabs.concat(all.filter(function (it){ return known[it.id] === cur; }));
     },
     editAll: function (){
@@ -2860,10 +2863,18 @@ crop: { title: 'Crop', build: function (body){
     return true;
   }
   // Naki:clip-to-overlay
-  function canMakeOverlay(c){ return !!(c && c.asset && c.asset !== 'movie' && (c.type === 'video' || isPhotoClip(c))); }
+  function canMakeOverlay(c){ return !!(c && ((c.asset && c.asset !== 'movie' && (c.type === 'video' || isPhotoClip(c))) || ((!c.asset || c.asset === 'movie') && c.type === 'video'))); }
   function makeOverlayFromSel(){
     var c = targetVideo();
     if (!canMakeOverlay(c)){ toast('Tap a video or photo you added to the picture line (Add video / Add photo) first. The main movie cannot become an overlay.', 6000); return; }
+    if (!c.asset || c.asset === 'movie'){   // Naki:clip-toolbar: the main movie: the part under the playhead goes up, the movie file is shared with the overlay
+      var mf = E.hooks.getAssetFile ? E.hooks.getAssetFile('movie') : null;
+      if (!mf || !E.hooks.setOverlayFile){ toast('The movie file is not available here.'); return; }
+      pause(); var o2 = {}, q2 = P.clipToOverlay(E.hist.cur, c.id, o2);
+      if (q2 === E.hist.cur){ toast('That part could not be made an overlay.'); return; }
+      E.hooks.setOverlayFile(o2.asset, mf); E.sel = o2.id; commit(q2); openPanel('overlayedit', 'overlay');
+      toast('Now an overlay. Drag it on the picture to move it, or use the Overlay tools. The picture line is empty where it was.', 6000); return;
+    }
     if (!E.hooks.videoUrl || !E.hooks.setOverlayFile){ toast('Overlays are not available here.'); return; }
     var url = E.hooks.videoUrl(c.asset); if (!url){ toast('That file is missing, so it cannot be made an overlay.'); return; }
     pause();

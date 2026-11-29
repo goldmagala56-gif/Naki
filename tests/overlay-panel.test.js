@@ -12,5 +12,5 @@ assert(q !== proj && out.asset === 'ov1', 'converted');
 assert(q.tracks.find(t => t.role === 'movie').clips.length === 1, 'gone from the picture line');
 const ov = q.tracks.find(t => t.kind === 'overlay'); assert(ov && ov.clips[0].start === 5000 && ov.clips[0].dur === 4000, 'overlay at the same time and length');
 assert(!q.tracks.find(t => t.role === 'movieSound').clips[0].link, 'sound kept and unlinked');
-assert.strictEqual(P.clipToOverlay(proj, 'c1', {}), proj, 'the main movie cannot become an overlay');
+assert.notStrictEqual(P.clipToOverlay(proj, 'c1', {}), proj, 'the main movie can become an overlay too');
 console.log('overlay-panel ok');

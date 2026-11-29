@@ -1521,7 +1521,7 @@ function addOverlay(p, t, info, out){
 // The picture line is left with a gap there. A video's sound stays where it is (unlinked), so it keeps playing under the overlay.
 function clipToOverlay(p, id, out){
   var f = findClip(p, id); if (!f || f.track.kind !== 'video' || f.track.role !== 'movie') return p;
-  var c = f.clip, a = c.asset && c.asset !== 'movie' ? p.assets[c.asset] : null; if (!a) return p;
+  var c = f.clip, a = c.asset && c.asset !== 'movie' ? p.assets[c.asset] : (p.assets && p.assets.movie ? p.assets.movie : null); if (!a) return p;   // Naki:clip-toolbar: the main movie too
   var image = a.type === 'image'; if (!image && c.type !== 'video') return p;
   var q = cloneProject(p), n = 1; while (q.assets['ov' + n]) n++;
   var asset = 'ov' + n; q.assets[asset] = { type: image ? 'image' : 'video', name: a.name || 'overlay', durMs: image ? null : (a.durMs || null), w: a.w || 0, h: a.h || 0 };

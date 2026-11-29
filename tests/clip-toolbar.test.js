@@ -1,0 +1,10 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').replace(/\r\n/g, '\n');
+['editor.js', 'project.js'].forEach(f => new vm.Script(rd(f), { filename: f }));
+const ed = rd('editor.js');
+assert(/key: 'clip', label: 'Clip'[^\n]*'edSplit'[^\n]*'edToOverlay'/.test(ed), 'the Clip tab holds Split and To overlay');
+assert(ed.includes("cur = E.editGroup || 'clip'"), 'it is the tab a tapped clip opens on');
+assert(ed.includes("c.asset === 'movie') && c.type === 'video'"), 'the main movie can become an overlay');
+assert(rd('project.js').includes('p.assets.movie : null); if (!a) return p;'), 'project lets the main movie move up');
+console.log('clip-toolbar ok');
