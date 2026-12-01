@@ -899,6 +899,23 @@ function zoomToSel(){
   }
   var secs = function (v){ return (v / 1000).toFixed(1) + 's'; }, pct = function (v){ return Math.round(v) + '%'; };
   // The picture clip a panel works on (selected, or under the playhead). Says so when there is none.
+  // Naki:video-quality: Auto adjust reads the picture at the playhead (brightness and the spread between dark and bright) and sets Brightness and Contrast.
+  function autoAdjustSel(){
+    var c = targetVideo(); if (!c){ toast('Move the playhead onto the picture, or tap a picture clip first.'); return; }
+    if (isPhotoClip(c)){ toast('Auto adjust reads a video picture. For a photo use the Adjust sliders.', 5000); return; }
+    pause(); syncMedia();
+    var m = (c.asset && c.asset !== 'movie' && E.ui.xvid && E.ui.xvid.videoWidth) ? E.ui.xvid : E.hooks.movie;
+    if (!m || !m.videoWidth){ toast('The picture is not loaded yet. Try again in a moment.'); return; }
+    var cv = document.createElement('canvas'); cv.width = 64; cv.height = 36; var d;
+    try { var g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(m, 0, 0, 64, 36); d = g.getImageData(0, 0, 64, 36).data; } catch (e) { toast('Could not read the picture.'); return; }
+    var hist = new Array(256).fill(0), sum = 0, n = d.length / 4;
+    for (var i = 0; i < d.length; i += 4){ var l = Math.round(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]); hist[l]++; sum += l; }
+    var mean = sum / n / 255, acc = 0, lo = 0, hi = 255; for (var k = 0; k < 256; k++){ acc += hist[k]; if (acc >= n * 0.05){ lo = k; break; } }
+    acc = 0; for (k = 255; k >= 0; k--){ acc += hist[k]; if (acc >= n * 0.05){ hi = k; break; } }
+    var spread = Math.max(0.1, (hi - lo) / 255), b = Math.max(0.75, Math.min(1.35, Math.pow(0.45 / Math.max(0.05, mean), 0.8))), ct = Math.max(0.85, Math.min(1.3, Math.pow(0.8 / spread, 0.6)));
+    commit(P.setFilter(E.hist.cur, c.id, { brightness: Math.round(b * 100) / 100, contrast: Math.round(ct * 100) / 100 }));
+    toast('Brightness ' + Math.round(b * 100) + '%, contrast ' + Math.round(ct * 100) + '%. Fine-tune it under Adjust.', 5000);
+  }
   function needPicture(body){
     var c = targetVideo();
     if (!c) body.appendChild(mk('div', 'ed-hint', 'Move the playhead onto the picture, or tap a picture clip on the timeline.'));
@@ -912,8 +929,8 @@ function zoomToSel(){
   var EDIT_GROUPS = [
     { key: 'clip', label: 'Clip', icon: G.pip, quick: true, ids: ['edSplit', 'edSpeed', 'edAnimate', 'edVolume', 'edDelete', 'edToOverlay', 'edDuplicate', 'edReplace', 'edOpacity', 'edMask', 'edPicRemoveBg', 'edPicChroma', 'edFreeze', 'edReverse', 'edDetach'] },   // Naki:clip-toolbar: what CapCut shows when you tap a clip
     { key: 'cut', label: 'Cut', icon: G.cut, ids: ['edSplit', 'edCut', 'edTrimBefore', 'edTrimAfter', 'edDelClose', 'edDelete', 'edDuplicate', 'edJoin', 'edCloseGap', 'edMagnet', 'edDetach', 'edLayers', 'edReplace'] },
-    { key: 'look', label: 'Look', icon: G.adjust, ids: ['edAdjust', 'edGrade', 'edScopes', 'edFilters', 'edOpacity', 'edMask', 'edPicRemoveBg', 'edPicChroma', 'edFade', 'edTransition'] },
-    { key: 'motion', label: 'Motion', icon: G.motion, ids: ['edSpeed', 'edCurve', 'edZoom', 'edCrop', 'edRotate', 'edFlip', 'edReverse', 'edFreeze', 'edStill', 'edStabilize', 'edReframe', 'edMotion', 'edAnimate', 'edMotionBlur'] },
+    { key: 'look', label: 'Look', icon: G.adjust, ids: ['edAdjust', 'edEffects', 'edQuality', 'edAutoAdjust', 'edGrade', 'edScopes', 'edFilters', 'edOpacity', 'edMask', 'edPicRemoveBg', 'edPicChroma', 'edFade', 'edTransition'] },
+    { key: 'motion', label: 'Motion', icon: G.motion, ids: ['edTracking', 'edSpeed', 'edCurve', 'edZoom', 'edCrop', 'edRotate', 'edFlip', 'edReverse', 'edFreeze', 'edStill', 'edStabilize', 'edReframe', 'edMotion', 'edAnimate', 'edMotionBlur'] },
     { key: 'add', label: 'Add', icon: G.addVideo, ids: ['edAddVideo', 'edAddPhoto', 'edToOverlay', 'edSlideshow', 'edPhoto', 'edCameras', 'edProjTpl'] },
     { key: 'smart', label: 'Smart', icon: G.reframe, ids: ['edVolume', 'edAutoCut', 'edSpeedRamp', 'edBeats', 'edQuiet'] },
     { key: 'more', label: 'More', icon: G.style, ids: ['edReset'] }
@@ -964,6 +981,13 @@ function zoomToSel(){
         { id: 'edFreeze', label: 'Freeze', icon: G.freeze, run: P2('freeze') },
         { id: 'edStill', label: 'Save still', icon: G.still, run: exportStill },
         { id: 'edAdjust', label: 'Adjust', icon: G.adjust, run: P2('adjust') },
+        { id: 'edEffects', label: 'Effects', icon: G.fx || G.motion, run: function (){ openTool('fx'); } },   // Naki:clip-shortcuts
+        { id: 'edTracking', label: 'Tracking', icon: G.track, run: function (){
+          var f = E.sel && P.findClip(E.proj, E.sel), k = f && f.track.kind;
+          if (k === 'text' || k === 'sticker' || k === 'overlay') openPanel('track'); else toast('Tracking makes a title, sticker or overlay follow something in the picture. Tap that title, sticker or overlay on the timeline first, then tap Tracking.', 7000);
+        } },
+        { id: 'edQuality', label: 'Video quality', icon: G.adjust, run: P2('quality') },   // Naki:video-quality
+        { id: 'edAutoAdjust', label: 'Auto adjust', icon: G.adjust, run: autoAdjustSel },
         { id: 'edScopes', label: 'Scopes', icon: G.scopes, run: P2('scopes') },
         { id: 'edGrade', label: 'Colour', icon: G.grade, run: P2('grade') },
         { id: 'edFilters', label: 'Filters', icon: G.filters, run: P2('filters') },
@@ -1058,6 +1082,7 @@ function zoomToSel(){
       items.push({ id: 'edBeatsA', label: 'Beat sync', icon: G.mix, run: function (){ openPanel('beats'); } });
       items.push({ id: 'edDuck', label: 'Duck music', icon: G.mix, run: function (){ openPanel('duck'); }, disabled: !has });
       items.push({ id: 'edSilence', label: 'Remove pauses', icon: G.quiet, run: function (){ openPanel('silences'); } });
+      items.push({ id: 'edIsolate', label: 'Isolate voice', icon: G.volume, run: function (){ openPanel('isolate'); } });   // Naki:clip-shortcuts
       items.push({ id: 'edVoiceFx', label: 'Enhance voice', icon: G.volume, run: function (){ openPanel('voicefx'); } });
       items.push({ id: 'edDenoise', label: 'Noise reduction', icon: G.denoise, run: function (){ openPanel('denoise'); } });
       items.push({ id: 'edMix', label: 'Volume', icon: G.mix, run: function (){ openPanel('mix'); } });
@@ -1386,14 +1411,36 @@ crop: { title: 'Crop', build: function (body){
         { key: 'sharpen', label: 'Sharpen', min: 0, max: 100, neutral: 0 }, { key: 'vignette', label: 'Vignette', min: 0, max: 100, neutral: 0 },
         { key: 'matte', label: 'Faded', min: 0, max: 100, neutral: 0 },
         { key: 'highlights', label: 'Highlights', min: -100, max: 100, neutral: 0 }, { key: 'shadows', label: 'Shadows', min: -100, max: 100, neutral: 0 },
-        { key: 'tint', label: 'Tint', min: -100, max: 100, neutral: 0 }, { key: 'hue', label: 'Hue', min: -100, max: 100, neutral: 0 }, { key: 'grain', label: 'Grain', min: 0, max: 100, neutral: 0 }];
+        { key: 'tint', label: 'Tint', min: -100, max: 100, neutral: 0 }, { key: 'hue', label: 'Hue', min: -100, max: 100, neutral: 0 }, { key: 'grain', label: 'Grain', min: 0, max: 100, neutral: 0 },
+        { key: 'brilliance', label: 'Brilliance', min: -100, max: 100, neutral: 0 }, { key: 'whites', label: 'Whites', min: -100, max: 100, neutral: 0 }, { key: 'blacks', label: 'Blacks', min: -100, max: 100, neutral: 0 }, { key: 'clarity', label: 'Clarity', min: 0, max: 100, neutral: 0 }];   // Naki:video-quality
       var cur = chipKey('adjust', DEF, 'brightness'), d = DEF.filter(function (o){ return o.key === cur; })[0];
       var one = function (v){ var o = {}; o[cur] = v / 100; return P.setFilter(E.hist.cur, c.id, o); };
       body.appendChild(chips(DEF, cur, pickChip('adjust')));
       body.appendChild(sliderRow(d.label, d.min, d.max, 5, Math.round((fl[cur] != null ? fl[cur] : d.neutral / 100) * 100), function (v){ return v; }, function (v){ live(one(v)); }, function (v){ commit(one(v)); }));
       body.appendChild(actions([
-        { id: 'edFilterReset', label: 'Reset', run: function (){ commit(P.setFilter(E.hist.cur, c.id, { brightness: 1, contrast: 1, saturate: 1, warmth: 0, sharpen: 0, vignette: 0, matte: 0, highlights: 0, shadows: 0, tint: 0, hue: 0, grain: 0 })); } },
+        { id: 'edFilterReset', label: 'Reset', run: function (){ commit(P.setFilter(E.hist.cur, c.id, { brightness: 1, contrast: 1, saturate: 1, warmth: 0, sharpen: 0, vignette: 0, matte: 0, highlights: 0, shadows: 0, tint: 0, hue: 0, grain: 0, brilliance: 0, whites: 0, blacks: 0, clarity: 0 })); } },
         { id: 'edFilterAll', label: 'Apply to all', run: function (){ commit(P.setFilter(E.hist.cur, null, fl)); toast('This look is on every clip now.'); } }]));
+    } },
+    quality: { title: 'Video quality', build: function (body){   // Naki:video-quality
+      var c = needPicture(body); if (!c) return;
+      var fl = Object.assign({ sharpen: 0, denoise: 0, deflicker: 0 }, c.filter || {}), F = function (k, v){ var o = {}; o[k] = v / 100; return P.setFilter(E.hist.cur, c.id, o); };
+      [['sharpen', 'Sharpen'], ['denoise', 'Denoise'], ['deflicker', 'Deflicker']].forEach(function (r){
+        body.appendChild(sliderRow(r[1], 0, 100, 5, Math.round((fl[r[0]] || 0) * 100), function (v){ return v; }, function (v){ if (r[0] === 'sharpen') live(F(r[0], v)); }, function (v){ commit(F(r[0], v)); }));
+      });
+      body.appendChild(actions([
+        { id: 'edQualityEnhance', label: 'Enhance', run: function (){ commit(P.setFilter(E.hist.cur, c.id, { sharpen: 0.35, denoise: 0.3, contrast: Math.max(fl.contrast || 1, 1.05), saturate: Math.max(fl.saturate || 1, 1.05) })); toast('Sharper, cleaner and a little more contrast.'); } },
+        { id: 'edQualityAuto', label: 'Auto adjust', run: autoAdjustSel },
+        { id: 'edQualityReset', label: 'Reset', run: function (){ commit(P.setFilter(E.hist.cur, c.id, { sharpen: 0, denoise: 0, deflicker: 0 })); } }]));
+      body.appendChild(mk('div', 'ed-hint', 'Denoise and Deflicker are made when you export. The preview shows the original. Deflicker evens out brightness flashes (lights, screens).'));
+    } },
+    isolate: { title: 'Isolate voice', build: function (body){   // Naki:clip-shortcuts
+      var f = E.sel && P.findClip(E.proj, E.sel), c = f && f.track.kind === 'audio' ? f.clip : null;
+      if (!c){ body.appendChild(mk('div', 'ed-hint', 'Tap a sound clip on the timeline first (your voice, or the movie sound).')); return; }
+      var o = E.chip.afx || (E.chip.afx = { all: false }), cur = (c.afx && c.afx.isolate) || 0, set = function (v){ var q = P.setAudioFx(E.hist.cur, c.id, { isolate: v }, o.all); if (q === E.hist.cur) renderDock(); else commit(q); };
+      body.appendChild(chips([{ key: 'clip', label: 'This clip' }, { key: 'all', label: 'Whole row' }], o.all ? 'all' : 'clip', function (k){ o.all = k === 'all'; renderDock(); }));
+      body.appendChild(chips([{ key: 0, label: 'Off' }, { key: 0.4, label: 'Light' }, { key: 0.7, label: 'Medium' }, { key: 1, label: 'Strong' }], cur, function (k){ set(+k); }));
+      body.appendChild(sliderRow('Isolate', 0, 100, 5, Math.round(cur * 100), pct, null, function (v){ set(v / 100); }));
+      body.appendChild(mk('div', 'ed-hint', 'Keeps the speech range, takes steady noise out and closes the gaps between words. It is a filter, not AI: music playing over a voice is reduced, not removed. Made when you export; the preview plays the original.'));
     } },
     fade: { title: 'Fade', build: function (body){
       var c = needPicture(body); if (!c) return;
@@ -2688,7 +2735,8 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(mk('div', 'ed-hint', 'Ken Burns movement:'));
       body.appendChild(chips(NMO.PICTURE_PRESETS, cur, function (k){ E.chip.motion = { id: c.id, key: k }; commit(P.setMotionPreset(E.hist.cur, c.id, k)); seek(c.start); }));
     }
-    body.appendChild(actions([{ id: 'edPhotoTrans', label: 'Transition', run: function (){ openPanel('transition'); } }, { id: 'edPhotoZoom', label: 'Zoom / pan', run: function (){ openPanel('frame'); } }]));
+    body.appendChild(actions([{ id: 'edPhotoTrans', label: 'Transition', run: function (){ openPanel('transition'); } }, { id: 'edPhotoZoom', label: 'Zoom / pan', run: function (){ openPanel('frame'); } },
+      { id: 'edPhotoAdjust', label: 'Adjust', run: function (){ openPanel('adjust'); } }, { id: 'edPhotoFilters', label: 'Filters', run: function (){ openPanel('filters'); } }, { id: 'edPhotoFx', label: 'Effects', run: function (){ openTool('fx'); } }]));   // Naki:clip-shortcuts
     body.appendChild(mk('div', 'ed-hint', 'A photo is an ordinary picture clip with no sound: drag its ends to change how long it shows, Split it, add a Transition from the clip before it, and use Adjust, Filters, Zoom and Fade on it. Ken Burns is a slow zoom or pan made of zoom keyframes; Length stretches it. Press play to see it.'));
   } };
   PANELS.slideshow = { title: 'Slideshow', build: function (body){
@@ -4635,7 +4683,7 @@ crop: { title: 'Crop', build: function (body){
     });
   }
   // A filter preset puts every slider where it wants it, including the ones that came later (highlights, shadows, tint, hue, grain).
-  function presetPatch(k, a){ return Object.assign({ highlights: 0, shadows: 0, tint: 0, hue: 0, grain: 0 }, NPR['apply'](k, a)); }
+  function presetPatch(k, a){ return Object.assign({ highlights: 0, shadows: 0, tint: 0, hue: 0, grain: 0, brilliance: 0, whites: 0, blacks: 0, clarity: 0 }, NPR['apply'](k, a)); }
   // ----- the extra Adjust sliders in the preview -----
   // Hue, and the tone curve (highlights and shadows), are filters on the picture; tint and grain are layers over it. Preview only: the export is exact.
   function lookExtras(look){
@@ -4645,7 +4693,7 @@ crop: { title: 'Crop', build: function (body){
     var tint = NL2.previewTint(look), grain = NL2.previewGrain(look);
     if (tint !== E.lastTint2){ u.tint2.style.background = tint; u.tint2.style.display = tint ? 'block' : 'none'; E.lastTint2 = tint; }
     E.grainBase = grain;
-    return (tb !== '0 0.25 0.5 0.75 1' ? 'url(#nakiTone) ' : '') + NL2.previewHue(look) + ' ';
+    return (tb !== NL2.previewTone(null).join(' ') ? 'url(#nakiTone) ' : '') + NL2.previewHue(look) + ' ';
   }
   // ----- video effects: shake, glitch, blur, flash, RGB split, film grain -----
   function syncFx(){

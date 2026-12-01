@@ -26,7 +26,7 @@ var NakiPlan = (function () {
       if (sp.type === 'freeze' && p.assets && p.assets[c.asset] && p.assets[c.asset].type === 'image') sp.image = true;   // a photo: the engines draw the picture file itself   // a picture from a video added with Add video
       if (c.filter){
         sp.filter = { brightness: c.filter.brightness, contrast: c.filter.contrast, saturate: c.filter.saturate };
-        ['warmth', 'sharpen', 'vignette', 'matte', 'highlights', 'shadows', 'tint', 'hue', 'grain'].forEach(function (k) { if (c.filter[k]) sp.filter[k] = c.filter[k]; });
+        ['warmth', 'sharpen', 'vignette', 'matte', 'highlights', 'shadows', 'tint', 'hue', 'grain', 'whites', 'blacks', 'brilliance', 'clarity', 'denoise', 'deflicker'].forEach(function (k) { if (c.filter[k]) sp.filter[k] = c.filter[k]; });   // Naki:video-quality
       }
       if (c.opacity != null && c.opacity < 1) sp.opacity = c.opacity;
       if (c.transform) sp.transform = { zoom: c.transform.zoom, x: c.transform.x, y: c.transform.y, rot: c.transform.rot, flipH: !!c.transform.flipH };

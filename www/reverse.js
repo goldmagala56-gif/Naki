@@ -14,7 +14,7 @@ var NakiReverse = (function () {
   function chunkFrames(w, h){ return Math.max(8, Math.min(90, Math.floor(BUDGET / (w * h * 1.5)))); }
 
   // sp: a plan picture part { sessionStart, sessionEnd, movieStart, reverse }, where movieStart is the START of the stretch.
-  // o: { id, nFrames, width, height, speed, fitChain, enc, ts, clampSec(ms), chunkFrames? }
+  // o: { id, nFrames, width, height, speed, fitChain, enc, ts, clampSec(ms), chunkFrames?, input? (default 'movie.in') }
   // Returns { jobs, sourceArgs, files, chunks }: run `jobs` first, then read `sourceArgs` (with `files` written beside it) as the picture.
   function reversePicture(sp, o){
     var speed = o.speed && o.speed !== 1 ? o.speed : 1, n = o.nFrames, F = o.chunkFrames || chunkFrames(o.width, o.height), step = speed / FPS;
@@ -27,7 +27,7 @@ var NakiReverse = (function () {
       // at it (or a hair after, from rounding) would lose the first picture of the piece
       var from = Math.max(0, E - k1 * step - 0.25 * step), ss = o.clampSec ? o.clampSec(from * 1000) : from;
       jobs.push({ label: 'reversing ' + (j + 1) + ' of ' + parts + ' (picture ' + o.id + ')', produces: name,
-        args: ['-ss', ss.toFixed(3), '-t', (cn * step + 2 * step).toFixed(3), '-i', 'movie.in', '-an',
+        args: ['-ss', ss.toFixed(3), '-t', (cn * step + 2 * step).toFixed(3), '-i', o.input || 'movie.in', '-an',
           '-vf', o.fitChain + ',setsar=1' + (speed !== 1 ? ',setpts=PTS/' + speed : '') + ',fps=' + FPS + ',trim=end_frame=' + cn + ',reverse,format=yuv420p',
           '-frames:v', String(cn)].concat(o.enc, o.ts, [name]) });
       names.push(name);

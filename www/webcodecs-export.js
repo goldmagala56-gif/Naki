@@ -152,7 +152,7 @@ var WebCodecsExport = (function () {
     if ((plan.video || []).some(function (s) { return s.mblur; }) || (plan.overlays || []).some(function (o) { return o.mblur; })) return false;   // so is motion blur
     if ((plan.video || []).some(function (s) { return s.transitionIn; })) return false;
     if ((plan.fx || []).length && !(NFX && NFX.vfx && NFX.vfx.preview && filterSupported())) return false;   // Naki:fast-fx effects are drawn here when the canvas can filter
-    if ((plan.video || []).some(function (s) { return s.filter && (s.filter.highlights || s.filter.shadows || s.filter.tint || s.filter.hue || s.filter.grain); })) return false;   // so are the extra Adjust sliders
+    if ((plan.video || []).some(function (s) { return s.filter && (s.filter.highlights || s.filter.shadows || s.filter.tint || s.filter.hue || s.filter.grain || s.filter.whites || s.filter.blacks || s.filter.brilliance || s.filter.clarity || s.filter.denoise || s.filter.deflicker); })) return false;   // so are the extra Adjust sliders
        // transitions are made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return !neutralFilter(s.filter); }) && !filterSupported()) return false;
     return true;

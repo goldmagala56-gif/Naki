@@ -448,17 +448,26 @@ function planToJobs(plan, movieInfo, opts) {
     return parts.join(',');
   }
   // One overlay laid over a picture part: cut to the part, sized, turned and faded (changing over time when it has keyframes) and placed.
+  var ovRvN = 0;   // Naki:overlay-reverse: numbers the reversed pieces of overlays
   function overlayParts(o, sp) {
     var a = Math.max(0, (o.startMs - sp.sessionStart) / 1000), b = (Math.min(sp.sessionEnd, o.startMs + o.durMs) - sp.sessionStart) / 1000, len = (b - a).toFixed(3);
     var spd = o.kind === 'image' ? 1 : (o.speed || 1), ilen = (parseFloat(len) * spd).toFixed(3), iss = (o.reverse ? ((o.inMs + (o.durMs - (Math.min(sp.sessionEnd, o.startMs + o.durMs) - o.startMs)) * spd) / 1000) : ((o.inMs + Math.max(0, sp.sessionStart - o.startMs) * spd) / 1000)).toFixed(3);   // Naki:overlay-tools: speed
+    var rvOv = null;   // Naki:overlay-reverse: a reversed video overlay is made in short pieces first, then read like any other picture
+    if (o.reverse && o.kind !== 'image' && _RV) {
+      var nF = Math.max(1, Math.round((b - a) * FPS));
+      rvOv = _RV.reversePicture({ movieStart: parseFloat(iss) * 1000, sessionStart: 0, sessionEnd: (b - a) * 1000 }, { id: 'o' + (ovRvN++), nFrames: nF, width: o.w > 0 ? o.w : width, height: o.h > 0 ? o.h : height, speed: spd, fitChain: 'null', enc: enc, ts: ts, input: o.asset + '.in', chunkFrames: opts.reverseChunkFrames });
+      rvOv.jobs.forEach(function (j) { jobs.push(j); });
+      rvOv.jobs[rvOv.jobs.length - 1].files = rvOv.files;   // the list of pieces is written just before the last piece is made
+      spd = 1;   // the pieces already play at the right speed
+    }
     var src = o.kind === 'image' ? ['-loop', '1', '-framerate', String(FPS), '-t', len, '-i', o.gen ? o.asset + '.png' : o.asset + '.in']
-      : ['-ss', iss, '-t', ilen, '-i', o.asset + '.in'];
+      : (rvOv ? rvOv.sourceArgs : ['-ss', iss, '-t', ilen, '-i', o.asset + '.in']);
     var shift = o.startMs - sp.sessionStart, kf = o.kf || {}, asp = o.w > 0 && o.h > 0 ? o.h / o.w : 9 / 16;
     if (o.crop) asp *= o.crop.h / o.crop.w;   // Naki:overlay-rest
     var anim = function (k, tv) { return kf[k] && kf[k].length ? _NA.kfExpr(kf[k], shift, 1, tv || 't') : null; };
     var size = anim('size'), rot = anim('rot'), op = anim('opacity', 'T'), x = anim('x'), y = anim('y'), f = [];
     if (o.kind !== 'image' && o.stab > 0) { var sr = Math.max(4, Math.min(64, Math.round(8 + 56 * o.stab))); f.push('deshake=rx=' + sr + ':ry=' + sr + ':edge=mirror:blocksize=8:contrast=125'); }   // Naki:overlay-rest
-    if (o.reverse && o.kind !== 'image') f.push('reverse');
+    if (o.reverse && o.kind !== 'image' && !rvOv) f.push('reverse');
     if (o.crop) f.push('crop=iw*' + o.crop.w + ':ih*' + o.crop.h + ':iw*' + o.crop.x + ':ih*' + o.crop.y);
     f.push((spd === 1 ? 'setpts=PTS-STARTPTS+' : 'setpts=(PTS-STARTPTS)/' + spd + '+') + a.toFixed(3) + '/TB');
     if (o.chroma && _FX) f.push(_FX.chromaFilter(o.chroma));
@@ -528,6 +537,7 @@ function planToJobs(plan, movieInfo, opts) {
   function afxChain(c) {
     var a = c.afx; if (!a) return '';
     var p = [];
+    if (a.isolate > 0) { var iso = +a.isolate; p.push('highpass=f=' + Math.round(80 + 70 * iso), 'lowpass=f=' + Math.round(9000 - 3500 * iso), 'afftdn=nr=' + (8 + 22 * iso).toFixed(1) + ':nf=-40:tn=1', 'equalizer=f=2500:t=q:w=1:g=' + (1 + 4 * iso).toFixed(1), 'agate=threshold=' + (0.008 + 0.04 * iso).toFixed(4) + ':ratio=' + (2 + 4 * iso).toFixed(1) + ':attack=10:release=250'); }   // Naki:clip-shortcuts
     if (a.bass) p.push('bass=g=' + a.bass + ':f=100');
     if (a.mid) p.push('equalizer=f=1000:t=q:w=1:g=' + a.mid);
     if (a.treble) p.push('treble=g=' + a.treble + ':f=5000');

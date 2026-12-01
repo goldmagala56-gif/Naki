@@ -415,7 +415,7 @@ function setFilter(p, id, patch){
     var f = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.filter || {}, patch || {});
     f.brightness = Math.max(0.4, Math.min(1.6, +f.brightness || 1)); f.contrast = Math.max(0.4, Math.min(1.6, +f.contrast || 1)); f.saturate = Math.max(0, Math.min(2, f.saturate == null ? 1 : +f.saturate));
     var neutral = Math.abs(f.brightness - 1) < 0.001 && Math.abs(f.contrast - 1) < 0.001 && Math.abs(f.saturate - 1) < 0.001;
-    var EXTRA_RANGE = { warmth: [-1, 1], sharpen: [0, 1], vignette: [0, 1], matte: [0, 1], highlights: [-1, 1], shadows: [-1, 1], tint: [-1, 1], hue: [-1, 1], grain: [0, 1] };
+    var EXTRA_RANGE = { warmth: [-1, 1], sharpen: [0, 1], vignette: [0, 1], matte: [0, 1], highlights: [-1, 1], shadows: [-1, 1], tint: [-1, 1], hue: [-1, 1], grain: [0, 1], whites: [-1, 1], blacks: [-1, 1], brilliance: [-1, 1], clarity: [0, 1], denoise: [0, 1], deflicker: [0, 1] };   // Naki:video-quality
     Object.keys(EXTRA_RANGE).forEach(function (k){
       var v = +f[k]; if (isNaN(v)) v = 0;
       v = r3(Math.max(EXTRA_RANGE[k][0], Math.min(EXTRA_RANGE[k][1], v)));
@@ -1139,7 +1139,8 @@ function toSrt(p){
 function cleanAfx(a){
   if (!a) return null;
   function num(k, lo, hi, int){ var v = +a[k]; if (isNaN(v)) v = 0; v = Math.max(lo, Math.min(hi, v)); return int ? Math.round(v) : r3(v); }
-  var o = {}, bass = num('bass', -12, 12, true), mid = num('mid', -12, 12, true), treble = num('treble', -12, 12, true), pitch = num('pitch', -12, 12, true), echo = num('echo', 0, 1, false);
+  var o = {}, bass = num('bass', -12, 12, true), mid = num('mid', -12, 12, true), treble = num('treble', -12, 12, true), pitch = num('pitch', -12, 12, true), echo = num('echo', 0, 1, false), isolate = num('isolate', 0, 1, false);   // Naki:clip-shortcuts
+  if (isolate) o.isolate = isolate;
   if (bass) o.bass = bass; if (mid) o.mid = mid; if (treble) o.treble = treble; if (pitch) o.pitch = pitch; if (echo) o.echo = echo;
   if (a.normalize) o.normalize = true;
   return Object.keys(o).length ? o : null;
