@@ -1557,6 +1557,96 @@ function overlayToMain(p, id, out){
   if (out){ out.id = pid; out.asset = asset; out.from = c.asset; }
   return finish(q);
 }
+// Naki:overlay-tools: speed, flip, look and replace for overlays
+function setOverlaySpeed(p, id, speed){
+  speed = Math.round(Math.max(0.25, Math.min(4, +speed || 1)) * 100) / 100;
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || f.clip.type !== 'video' || f.clip.cut) return p;
+  var old = f.clip.speed || 1; if (Math.abs(old - speed) < 0.001) return p;
+  var q = cloneProject(p), t = findClip(q, id), c = t.clip;
+  var newDur = Math.max(300, Math.round(c.dur * old / speed)); if (q.durationMs > 0) newDur = Math.min(newDur, Math.round(q.durationMs - c.start));
+  if (newDur < 300) return p;
+  var end = c.start + newDur;
+  if (t.track.clips.some(function (x){ return x.id !== id && c.start < clipEnd(x) && end > x.start; })) return p;   // no room: the next clip is in the way
+  var ratio = newDur / c.dur; c.speed = speed; c.dur = newDur;
+  if (c.kf){ var k2 = {}; Object.keys(c.kf).forEach(function (k){ k2[k] = c.kf[k].map(function (pt){ return pt.length > 2 ? [Math.round(pt[0] * ratio), pt[1], pt[2]] : [Math.round(pt[0] * ratio), pt[1]]; }); }); c.kf = k2; }
+  return validate(q).length ? p : finish(q);
+}
+function setOverlayFlip(p, id){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay') return p;
+  var q = cloneProject(p), c = findClip(q, id).clip; if (c.flip) delete c.flip; else c.flip = true;
+  return finish(q);
+}
+// patch = { brightness 0.4..1.6, contrast 0.4..1.6, saturate 0..2 }: only what is mentioned changes. All neutral = the look is removed.
+function setOverlayLook(p, id, patch){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip, l = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}, patch || {});
+  l.brightness = r3(Math.max(0.4, Math.min(1.6, +l.brightness || 1))); l.contrast = r3(Math.max(0.4, Math.min(1.6, +l.contrast || 1))); l.saturate = r3(Math.max(0, Math.min(2, l.saturate == null ? 1 : +l.saturate)));
+  if (Math.abs(l.brightness - 1) < 0.001 && Math.abs(l.contrast - 1) < 0.001 && Math.abs(l.saturate - 1) < 0.001) delete c.look; else c.look = l;
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+// The file behind an overlay was swapped (same kind: video for video, photo for photo). Everything else on the clip stays; a video that is now shorter is trimmed to fit.
+function replaceOverlayAsset(p, id, info){
+  info = info || {}; var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || f.clip.cut || !f.clip.asset) return p;
+  var a = p.assets[f.clip.asset]; if (!a) return p;
+  var image = info.kind === 'image'; if (image !== (a.type === 'image')) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip, na = q.assets[c.asset];
+  na.name = info.name || na.name; na.w = info.w || 0; na.h = info.h || 0;
+  if (!image){
+    na.durMs = info.durMs || null;
+    if (na.durMs){ var room = na.durMs - (c.in || 0); if (room < 300) c.in = 0; var avail = Math.floor((na.durMs - (c.in || 0)) / (c.speed || 1)); if (avail >= 300 && c.dur > avail) c.dur = avail; }
+  }
+  return finish(q);
+}
+// Naki:overlay-rest: crop, reverse, stabilise, sound and freeze for overlays
+function ovVideo(p, id){ var f = findClip(p, id); return (f && f.track.kind === 'overlay' && !f.clip.gen && f.clip.type === 'video') ? f : null; }
+// patch = { l, r, t, b } (how much to cut off each side, 0 to 0.9). Mentioned sides change; all zero removes the crop. Not with Remove BG.
+function setOverlayCrop(p, id, patch){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || f.clip.cut) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip, o = c.crop || { x: 0, y: 0, w: 1, h: 1 };
+  var s = { l: o.x, r: 1 - o.x - o.w, t: o.y, b: 1 - o.y - o.h }; patch = patch || {};
+  ['l', 'r', 't', 'b'].forEach(function (k){ if (patch[k] !== undefined) s[k] = Math.max(0, Math.min(0.9, +patch[k] || 0)); });
+  if (s.l + s.r > 0.9){ if (patch.l !== undefined) s.l = 0.9 - s.r; else s.r = 0.9 - s.l; }
+  if (s.t + s.b > 0.9){ if (patch.t !== undefined) s.t = 0.9 - s.b; else s.b = 0.9 - s.t; }
+  if (s.l < 0.005 && s.r < 0.005 && s.t < 0.005 && s.b < 0.005) delete c.crop; else c.crop = { x: r3(s.l), y: r3(s.t), w: r3(1 - s.l - s.r), h: r3(1 - s.t - s.b) };
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+function setOverlayReverse(p, id){
+  var f = ovVideo(p, id); if (!f || f.clip.cut) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip; if (c.reverse) delete c.reverse; else c.reverse = true; return finish(q);
+}
+function setOverlayStab(p, id, v){
+  var f = ovVideo(p, id); if (!f) return p; v = Math.max(0, Math.min(1, +v || 0));
+  var q = cloneProject(p), c = findClip(q, id).clip; if (v > 0) c.stab = r3(v); else delete c.stab; return finish(q);
+}
+// patch = { vol 0..2, fadeIn ms, fadeOut ms, denoise 0..1 }. vol 0 = silent (the default).
+function setOverlayAudio(p, id, patch){
+  var f = ovVideo(p, id); if (!f) return p; patch = patch || {};
+  var q = cloneProject(p), c = findClip(q, id).clip, maxF = Math.min(3000, Math.floor(c.dur / 2));
+  if (patch.vol !== undefined){ var v = Math.max(0, Math.min(2, +patch.vol || 0)); if (v > 0) c.vol = r3(v); else delete c.vol; }
+  if (patch.fadeIn !== undefined){ var a = Math.max(0, Math.min(maxF, Math.round(+patch.fadeIn || 0))); if (a) c.vfi = a; else delete c.vfi; }
+  if (patch.fadeOut !== undefined){ var b = Math.max(0, Math.min(maxF, Math.round(+patch.fadeOut || 0))); if (b) c.vfo = b; else delete c.vfo; }
+  if (patch.denoise !== undefined){ var d = Math.max(0, Math.min(1, +patch.denoise || 0)); if (d > 0) c.denoise = r3(d); else delete c.denoise; }
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+// Freeze: at relMs into the overlay the picture is held for holdMs (a photo of that frame is put in), and the rest of the overlay moves later.
+// info = { w, h } of the frame. out gets { id, asset }. No room on the row, or the movie would end first: the same project comes back.
+function freezeOverlay(p, id, relMs, holdMs, info, out){
+  var f = ovVideo(p, id); if (!f || f.clip.cut) return p; info = info || {};
+  var c0 = f.clip; relMs = Math.round(relMs); holdMs = Math.max(300, Math.min(10000, Math.round(holdMs || 2000)));
+  if (!(relMs >= 100 && relMs <= c0.dur - 100)) return p;
+  var q = cloneProject(p), t = findClip(q, id), c = t.clip, end = c.start + c.dur, at = c.start + relMs;
+  if (end + holdMs > q.durationMs) return p;
+  if (t.track.clips.some(function (x){ return x.id !== id && x.start < end + holdMs && clipEnd(x) > at; })) return p;
+  var left = sliceClip(c, c.start, at), right = sliceClip(c, at, end); if (!left || !right) return p;
+  left.id = c.id; right.id = newId('c'); right.start = at + holdMs;
+  var n = 1; while (q.assets['ov' + n]) n++; var asset = 'ov' + n;
+  q.assets[asset] = { type: 'image', name: 'freeze', durMs: null, w: info.w || 0, h: info.h || 0 };
+  var still = { id: newId('c'), type: 'freeze', asset: asset, start: at, dur: holdMs, in: 0, speed: 1, x: c.x, y: c.y, size: c.size, rot: c.rot, opacity: c.opacity };
+  ['blend', 'flip', 'look', 'mask', 'chroma', 'crop'].forEach(function (k){ if (c[k] !== undefined) still[k] = JSON.parse(JSON.stringify(c[k])); });
+  t.track.clips = t.track.clips.filter(function (x){ return x.id !== id; }).concat([left, still, right]).sort(function (a, b){ return a.start - b.start; });
+  if (out){ out.id = still.id; out.asset = asset; }
+  return validate(q).length ? p : finish(q);
+}
 function overlaysAt(p, t){
   var out = [];
   p.tracks.forEach(function (tr){ if (tr.kind !== 'overlay' || tr.hidden) return; tr.clips.forEach(function (c){ if (c.start <= t && t < clipEnd(c)) out.push(c); }); });
@@ -1759,6 +1849,7 @@ function addVideoClip(p, info, out){
 // Naki:video-cutout: the cut-out of a VIDEO overlay. patch = { m: id of the matte file, cut, soft, inv, smooth } or null (switch it off). The video itself is never changed.
 function setOverlayCut(p, id, patch){
   var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || !_MT || f.clip.gen || f.clip.type === 'freeze') return p;
+  if (patch !== null && (f.clip.crop || f.clip.reverse || (f.clip.speed || 1) !== 1)) return p;   // Naki:overlay-rest: the cut-out follows the original picture
   var q = cloneProject(p), c = findClip(q, id).clip;
   if (patch === null) delete c.cut; else { var k = _MT.cleanCut(Object.assign({}, c.cut || {}, patch || {})); if (k) c.cut = k; else delete c.cut; }
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
@@ -2108,7 +2199,7 @@ var LOOK_KEYS = {
   video: ['filter', 'opacity', 'transform', 'crop', 'grade', 'stabilize', 'vFadeIn', 'vFadeOut'],
   audio: ['volume', 'afx', 'fadeIn', 'fadeOut'],
   text: ['size', 'color', 'pos', 'weight', 'bg', 'font', 'outline', 'shadow', 'anim', 'grad', 'arc', 'glow', 'bubble', 'extrude'],
-  overlay: ['x', 'y', 'size', 'rot', 'opacity', 'blend', 'mask', 'chroma'],
+  overlay: ['x', 'y', 'size', 'rot', 'opacity', 'blend', 'mask', 'chroma', 'flip', 'look', 'crop'],
   sticker: ['color', 'size', 'rot']
 };
 function lookKind(tr){ return (tr.kind === 'video' || tr.kind === 'audio' || tr.kind === 'text' || tr.kind === 'overlay' || tr.kind === 'sticker') ? tr.kind : null; }
@@ -2320,7 +2411,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
-  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, clipToOverlay: clipToOverlay, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
+  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, clipToOverlay: clipToOverlay, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
   keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,

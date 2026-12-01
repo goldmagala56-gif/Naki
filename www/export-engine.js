@@ -291,7 +291,7 @@ function planToJobs(plan, movieInfo, opts) {
         if (op.cutIn) {   // Naki:video-cutout: the person only: the grey matte video becomes this overlay's see-through
           inputs.push.apply(inputs, op.cutIn);
           fc.push('[' + next + ':v]' + op.pre + '[cva' + next + ']');
-          fc.push('[' + (next + 1) + ':v]setpts=PTS-STARTPTS+' + op.a.toFixed(3) + '/TB,format=gray[cvm' + next + ']');
+          fc.push('[' + (next + 1) + ':v]' + (op.spd === 1 ? 'setpts=PTS-STARTPTS+' : 'setpts=(PTS-STARTPTS)/' + op.spd + '+') + op.a.toFixed(3) + '/TB,format=gray[cvm' + next + ']');
           fc.push('[cvm' + next + '][cva' + next + ']scale2ref[cvs' + next + '][cvb' + next + ']');
           fc.push('[cvb' + next + '][cvs' + next + ']alphamerge[cvc' + next + ']');
           fc.push('[cvc' + next + ']' + (op.post || 'null') + '[ov' + next + ']');
@@ -450,13 +450,20 @@ function planToJobs(plan, movieInfo, opts) {
   // One overlay laid over a picture part: cut to the part, sized, turned and faded (changing over time when it has keyframes) and placed.
   function overlayParts(o, sp) {
     var a = Math.max(0, (o.startMs - sp.sessionStart) / 1000), b = (Math.min(sp.sessionEnd, o.startMs + o.durMs) - sp.sessionStart) / 1000, len = (b - a).toFixed(3);
+    var spd = o.kind === 'image' ? 1 : (o.speed || 1), ilen = (parseFloat(len) * spd).toFixed(3), iss = (o.reverse ? ((o.inMs + (o.durMs - (Math.min(sp.sessionEnd, o.startMs + o.durMs) - o.startMs)) * spd) / 1000) : ((o.inMs + Math.max(0, sp.sessionStart - o.startMs) * spd) / 1000)).toFixed(3);   // Naki:overlay-tools: speed
     var src = o.kind === 'image' ? ['-loop', '1', '-framerate', String(FPS), '-t', len, '-i', o.gen ? o.asset + '.png' : o.asset + '.in']
-      : ['-ss', ((o.inMs + Math.max(0, sp.sessionStart - o.startMs)) / 1000).toFixed(3), '-t', len, '-i', o.asset + '.in'];
+      : ['-ss', iss, '-t', ilen, '-i', o.asset + '.in'];
     var shift = o.startMs - sp.sessionStart, kf = o.kf || {}, asp = o.w > 0 && o.h > 0 ? o.h / o.w : 9 / 16;
+    if (o.crop) asp *= o.crop.h / o.crop.w;   // Naki:overlay-rest
     var anim = function (k, tv) { return kf[k] && kf[k].length ? _NA.kfExpr(kf[k], shift, 1, tv || 't') : null; };
     var size = anim('size'), rot = anim('rot'), op = anim('opacity', 'T'), x = anim('x'), y = anim('y'), f = [];
-    f.push('setpts=PTS-STARTPTS+' + a.toFixed(3) + '/TB');
+    if (o.kind !== 'image' && o.stab > 0) { var sr = Math.max(4, Math.min(64, Math.round(8 + 56 * o.stab))); f.push('deshake=rx=' + sr + ':ry=' + sr + ':edge=mirror:blocksize=8:contrast=125'); }   // Naki:overlay-rest
+    if (o.reverse && o.kind !== 'image') f.push('reverse');
+    if (o.crop) f.push('crop=iw*' + o.crop.w + ':ih*' + o.crop.h + ':iw*' + o.crop.x + ':ih*' + o.crop.y);
+    f.push((spd === 1 ? 'setpts=PTS-STARTPTS+' : 'setpts=(PTS-STARTPTS)/' + spd + '+') + a.toFixed(3) + '/TB');
     if (o.chroma && _FX) f.push(_FX.chromaFilter(o.chroma));
+    if (o.flip) f.push('hflip');
+    if (o.look) f.push('eq=brightness=' + ((o.look.brightness - 1) * 0.5).toFixed(3) + ':contrast=' + o.look.contrast + ':saturation=' + o.look.saturate);
     if (size) f.push("scale=w='trunc(" + width + '*(' + size + ")/2)*2':h='trunc(" + width + '*(' + size + ')*' + asp.toFixed(5) + "/2)*2':eval=frame");
     else f.push('scale=' + Math.max(2, Math.round(width * o.size / 2) * 2) + ':' + Math.max(2, Math.round(width * o.size * asp / 2) * 2));
     f.push('format=rgba');
@@ -467,8 +474,8 @@ function planToJobs(plan, movieInfo, opts) {
     else if (o.rot) { var rad = (o.rot * Math.PI / 180).toFixed(5); f.push('rotate=a=' + rad + ":c=none:ow='rotw(" + rad + ")':oh='roth(" + rad + ")'"); }
     if (op) f.push("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(" + op + ")'");
     else if (o.opacity != null && o.opacity < 1) f.push('colorchannelmixer=aa=' + o.opacity.toFixed(3));
-    var cutIn = o.cut && o.cut.raw && o.cut.mw ? ['-ss', ((o.inMs + Math.max(0, sp.sessionStart - o.startMs)) / 1000).toFixed(3), '-t', len, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', o.cut.mw + 'x' + o.cut.mh, '-framerate', String(o.cut.fps), '-i', o.cut.raw] : null;   // Naki:video-cutout
-    return { cutIn: cutIn, pre: f.slice(0, preN).join(','), post: f.slice(preN).join(','), blend: o.blend, inputs: src, chain: f.join(','), x: 'main_w*(' + (x || o.x) + ')-overlay_w/2', y: 'main_h*(' + (y || o.y) + ')-overlay_h/2', a: a, b: b };
+    var cutIn = o.cut && o.cut.raw && o.cut.mw ? ['-ss', iss, '-t', ilen, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', o.cut.mw + 'x' + o.cut.mh, '-framerate', String(o.cut.fps), '-i', o.cut.raw] : null;   // Naki:video-cutout
+    return { spd: spd, cutIn: cutIn, pre: f.slice(0, preN).join(','), post: f.slice(preN).join(','), blend: o.blend, inputs: src, chain: f.join(','), x: 'main_w*(' + (x || o.x) + ')-overlay_w/2', y: 'main_h*(' + (y || o.y) + ')-overlay_h/2', a: a, b: b };
   }
 
   
@@ -559,7 +566,7 @@ function planToJobs(plan, movieInfo, opts) {
     var afile = 'a' + src[0] + id + '.wav', gfile = 'g' + id + '.f32';
     var lostMs = (startS - Sm(c.startMs)) * 1000 / SR;   // only non-zero if clips overlapped
     var spd = c.speed && c.speed !== 1 ? c.speed : 1;
-    var rev = !!c.reverse && src === 'movie';
+    var rev = !!c.reverse && (src === 'movie' || !!c.ov);
     var fc = '[0:a]' + sourceChain(src, ai) + denoiseChain(c) + enhanceChain(src, c) + afxChain(c) + (rev ? ',areverse' : '') + tempoChain(spd) + ',aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=end_sample=' + n + '[a];' +
       '[1:a]aresample=' + SR + ',aformat=sample_fmts=fltp:channel_layouts=stereo[g];' +
       '[a][g]amultiply,aformat=sample_fmts=s16:channel_layouts=stereo[o]';
@@ -753,6 +760,11 @@ var NakiExport = (function () {
     var sfxNames = Object.keys(opts.sfxFiles || {});
     for (var si = 0; si < sfxNames.length; si++) { say('Loading your sound effects...'); ffmpeg.writeFile(sfxNames[si], await fetchFile(opts.sfxFiles[sfxNames[si]])); extra.push(sfxNames[si]); }
 
+    if ((plan.audio || []).some(function (a) { return a.ov; })) {   // Naki:overlay-rest: a video overlay without a sound track simply has no sound
+      var keepA = [];
+      for (var ai2 = 0; ai2 < plan.audio.length; ai2++) { var oa2 = plan.audio[ai2]; if (!oa2.ov) { keepA.push(oa2); continue; } try { var oi3 = await probe(ffmpeg, oa2.file); if (oi3 && oi3.hasAudio) keepA.push(oa2); } catch (e) {} }
+      plan.audio = keepA;
+    }
     say('Reading the movie...');
     var info = await probe(ffmpeg, 'movie.in');
     if (!info.width) throw new Error('Naki could not read this movie file.');

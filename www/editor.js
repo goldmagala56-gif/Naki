@@ -997,7 +997,7 @@ function zoomToSel(){
       var all = ROWS.overlayAll(), f = E.sel && P.findClip(E.proj, E.sel), isO = !!(f && f.track.kind === 'overlay');
       var ADD = ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame'], isAdd = function (it){ return ADD.indexOf(it.id) >= 0; };
       if (!isO) return all.filter(isAdd).concat([{ id: 'edOverlayFromMain', label: 'From picture line', icon: G.pip, run: makeOverlayFromSel, disabled: !canMakeOverlay(targetVideo()) }]);
-      var ORDER = ['edOverlaySplit', 'edOverlayOpacity', 'edOverlayAnim', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayMask', 'edOverlayFx', 'edOverlayMotion', 'edOverlayMblur', 'edOverlayTrack', 'edOverlayLayers', 'edOverlayTurn', 'edOverlayMain', 'edOverlayPip', 'edOverlayEdit', 'edOverlayDup', 'edOverlayDel'];   // Naki:overlay-parity: CapCut's order
+      var ORDER = ['edOverlaySplit', 'edOverlayVolume', 'edOverlaySpeed', 'edOverlayOpacity', 'edOverlayAnim', 'edOverlayAdjust', 'edOverlayCrop', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayMask', 'edOverlayFx', 'edOverlayMotion', 'edOverlayMblur', 'edOverlayTrack', 'edOverlayLayers', 'edOverlayTurn', 'edOverlayFlip', 'edOverlayReverse', 'edOverlayFreeze', 'edOverlayStab', 'edOverlayReplace', 'edOverlayMain', 'edOverlayPip', 'edOverlayEdit', 'edOverlayDup', 'edOverlayDel'];   // Naki:overlay-parity: CapCut's order
       var rest = all.filter(function (it){ return !isAdd(it); }), by = {}; rest.forEach(function (it){ by[it.id] = it; });
       var ordered = ORDER.map(function (id){ return by[id]; }).filter(Boolean); rest.forEach(function (it){ if (ORDER.indexOf(it.id) < 0) ordered.push(it); });
       return [{ id: 'edOverlayAddMore', label: 'Add', icon: G.sticker, run: function (){ E.autoDock = false; E.tool = 'overlay'; E.panel = null; E.multi = {}; select(null); } }].concat(ordered);
@@ -1014,7 +1014,7 @@ function zoomToSel(){
         { id: 'edOverlayEdit', label: 'Edit', icon: G.pencil, run: function (){ openPanel(selGen() ? 'genedit' : 'overlayedit'); }, disabled: !isO },
         { id: 'edOverlayMask', label: 'Mask', icon: G.shape, run: function (){ openPanel('maskonly'); }, disabled: !isO },
 { id: 'edOverlayFx', label: 'Blend', icon: G.adjust, run: function (){ openPanel('blendonly'); }, disabled: !isO },
-        { id: 'edOverlayRemoveBg', label: 'Remove BG', icon: G.rembg, run: function (){ openPanel('removebg'); }, disabled: !isO || !!selGen() },
+        { id: 'edOverlayRemoveBg', label: 'Remove BG', icon: G.rembg, run: function (){ openPanel('removebg'); }, disabled: !isO || !!selGen() || !!(selOverlay() && selOverlay().type === 'video' && (selOverlay().crop || selOverlay().reverse || (selOverlay().speed || 1) !== 1)) },   // Naki:overlay-rest: the cut-out follows the original picture
         { id: 'edOverlayChroma', label: 'Chroma key', icon: G.pick, run: function (){ openPanel('chromakey'); }, disabled: !isO || !!selGen() },
         { id: 'edOverlayMotion', label: 'Motion', icon: G.motion, run: function (){ openPanel('motion'); }, disabled: !isO },
         { id: 'edOverlayAnim', label: 'Animation', icon: G.motion, run: function (){ openPanel('clipanim'); }, disabled: !isO },
@@ -1025,6 +1025,15 @@ function zoomToSel(){
         { id: 'edOverlayLayers', label: 'Layers', icon: G.layout, run: function (){ openPanel('layers'); }, disabled: !isO },
         { id: 'edOverlayTurn', label: 'Turn', icon: G.rotate, run: turnOverlaySel, disabled: !isO },
         { id: 'edOverlayMain', label: 'Main track', icon: G.pip, run: overlayToMainSel, disabled: !(isO && !selGen() && selOverlay() && !selOverlay().cut && (E.proj.assets[selOverlay().asset] || {}).type === 'video') },
+        { id: 'edOverlaySpeed', label: 'Speed', icon: G.speed || G.motion, run: function (){ openPanel('overlayspeed'); }, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen() && !selOverlay().cut) },   // Naki:overlay-tools
+        { id: 'edOverlayAdjust', label: 'Adjust', icon: G.adjust, run: function (){ openPanel('overlayadjust'); }, disabled: !isO || !!selGen() },
+        { id: 'edOverlayFlip', label: 'Flip', icon: G.flip, run: flipOverlaySel, disabled: !isO },
+        { id: 'edOverlayReplace', label: 'Replace', icon: G.replace, run: replaceOverlaySel, disabled: !isO || !!selGen() },
+        { id: 'edOverlayVolume', label: 'Volume', icon: G.volume || G.audio, run: function (){ openPanel('overlayvol'); }, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },   // Naki:overlay-rest
+        { id: 'edOverlayCrop', label: 'Crop', icon: G.crop, run: function (){ if (selOverlay() && selOverlay().cut){ toast('Switch off Remove BG first, then crop.', 5000); return; } openPanel('overlaycrop'); }, disabled: !isO || !!selGen() },
+        { id: 'edOverlayReverse', label: 'Reverse', icon: G.reverse, run: reverseOverlaySel, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },
+        { id: 'edOverlayFreeze', label: 'Freeze', icon: G.freeze, run: freezeOverlaySel, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },
+        { id: 'edOverlayStab', label: 'Stabilise', icon: G.stabilize || G.stab, run: function (){ openPanel('overlaystab'); }, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },
         { id: 'edOverlayDup', label: 'Duplicate', icon: G.dup, run: duplicateSel, disabled: !isO },
         { id: 'edOverlayDel', label: 'Delete', icon: G.trash, run: deleteSel, disabled: !isO }
       ];
@@ -1701,6 +1710,45 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(mk('div', 'ed-hint', isO
         ? 'A ready-made movement for this overlay. Press play to see it. It replaces the keyframes the overlay had; you can still fine-tune it under Edit.'
         : 'A slow zoom or pan across this clip. Press play to see it. It replaces the zoom keyframes the clip had; fine-tune it under Zoom.'));
+    } },
+    overlayspeed: { title: 'Speed', build: function (body){   // Naki:overlay-tools
+      var c = selOverlay(); if (!c || c.type !== 'video' || c.gen){ body.appendChild(mk('div', 'ed-hint', 'Tap a video overlay on the timeline first.')); return; }
+      var sp = c.speed || 1, set = function (v){ var q = P.setOverlaySpeed(E.hist.cur, c.id, v); if (q === E.hist.cur) toast(c.cut ? 'Switch off Remove BG first.' : 'There is no room after this overlay for that speed. Move the next clip or pick a faster speed.', 5000); else commit(q); };
+      var keys = [0.25, 0.5, 1, 1.5, 2, 3, 4].map(function (v){ return { key: String(v), label: v + 'x' }; });
+      body.appendChild(chips(keys, String(sp), function (k){ set(+k); }));
+      body.appendChild(sliderRow('Speed', 25, 400, 5, Math.round(sp * 100), function (v){ return (v / 100).toFixed(2) + 'x'; }, function (){}, function (v){ set(v / 100); }));
+      body.appendChild(mk('div', 'ed-hint', 'Slower makes the overlay longer, faster makes it shorter. An overlay has no sound.'));
+    } },
+    overlayadjust: { title: 'Adjust', build: function (body){
+      var c = selOverlay(); if (!c || c.gen){ body.appendChild(mk('div', 'ed-hint', 'Tap a picture or video overlay on the timeline first.')); return; }
+      var L = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}), set = function (k){ return function (v){ var o = {}; o[k] = v / 100; return P.setOverlayLook(E.hist.cur, c.id, o); }; };
+      [['brightness', 'Brightness', 40, 160], ['contrast', 'Contrast', 40, 160], ['saturate', 'Saturation', 0, 200]].forEach(function (r){
+        body.appendChild(sliderRow(r[1], r[2], r[3], 1, Math.round(L[r[0]] * 100), pct, function (v){ live(set(r[0])(v)); }, function (v){ commit(set(r[0])(v)); }));
+      });
+      body.appendChild(actions([{ id: 'edOvAdjReset', label: 'Reset', run: function (){ commit(P.setOverlayLook(E.hist.cur, c.id, { brightness: 1, contrast: 1, saturate: 1 })); } }]));
+    } },
+    overlayvol: { title: 'Volume', build: function (body){   // Naki:overlay-rest
+      var c = selOverlay(); if (!c || c.type !== 'video' || c.gen){ body.appendChild(mk('div', 'ed-hint', 'Tap a video overlay on the timeline first.')); return; }
+      var A = function (o){ return P.setOverlayAudio(E.hist.cur, c.id, o); };
+      body.appendChild(sliderRow('Volume', 0, 200, 1, Math.round((c.vol || 0) * 100), pct, function (v){ live(A({ vol: v / 100 })); }, function (v){ commit(A({ vol: v / 100 })); }));
+      body.appendChild(sliderRow('Fade in', 0, 3000, 100, c.vfi || 0, function (v){ return (v / 1000).toFixed(1) + 's'; }, function (){}, function (v){ commit(A({ fadeIn: v })); }));
+      body.appendChild(sliderRow('Fade out', 0, 3000, 100, c.vfo || 0, function (v){ return (v / 1000).toFixed(1) + 's'; }, function (){}, function (v){ commit(A({ fadeOut: v })); }));
+      body.appendChild(sliderRow('Reduce noise', 0, 100, 5, Math.round((c.denoise || 0) * 100), pct, function (){}, function (v){ commit(A({ denoise: v / 100 })); }));
+      body.appendChild(mk('div', 'ed-hint', 'An overlay is silent until you raise its volume. Above 100% is heard in the exported video only. Noise reduction is made when you export.'));
+    } },
+    overlaycrop: { title: 'Crop', build: function (body){
+      var c = selOverlay(); if (!c || c.gen){ body.appendChild(mk('div', 'ed-hint', 'Tap a picture or video overlay on the timeline first.')); return; }
+      var cr = c.crop || { x: 0, y: 0, w: 1, h: 1 }, S = { l: cr.x, r: 1 - cr.x - cr.w, t: cr.y, b: 1 - cr.y - cr.h };
+      var set = function (k){ return function (v){ var o = {}; o[k] = v / 100; return P.setOverlayCrop(E.hist.cur, c.id, o); }; };
+      [['l', 'Left'], ['r', 'Right'], ['t', 'Top'], ['b', 'Bottom']].forEach(function (r){
+        body.appendChild(sliderRow(r[1], 0, 90, 1, Math.round(S[r[0]] * 100), pct, function (v){ live(set(r[0])(v)); }, function (v){ commit(set(r[0])(v)); }));
+      });
+      body.appendChild(actions([{ id: 'edOvCropReset', label: 'Reset', run: function (){ commit(P.setOverlayCrop(E.hist.cur, c.id, { l: 0, r: 0, t: 0, b: 0 })); } }]));
+    } },
+    overlaystab: { title: 'Stabilise', build: function (body){
+      var c = selOverlay(); if (!c || c.type !== 'video' || c.gen){ body.appendChild(mk('div', 'ed-hint', 'Tap a video overlay on the timeline first.')); return; }
+      body.appendChild(sliderRow('Steady', 0, 100, 5, Math.round((c.stab || 0) * 100), pct, function (){}, function (v){ commit(P.setOverlayStab(E.hist.cur, c.id, v / 100)); }));
+      body.appendChild(mk('div', 'ed-hint', 'Steadies shaky footage when you export. The preview shows the original.'));
     } },
     overlayedit: { title: 'Overlay', build: function (body){
 
@@ -2945,6 +2993,46 @@ crop: { title: 'Crop', build: function (body){
     var r = Math.round(NANIM.valueOf(c, 'overlay', 'rot', relNow(c)) || 0) + 90; if (r > 180) r -= 360;
     commit(P.setAnimated(E.hist.cur, c.id, 'rot', r, relNow(c)));
   }
+  // Naki:overlay-tools
+  function flipOverlaySel(){ var c = selOverlay(); if (!c){ toast('Tap an overlay first.'); return; } commit(P.setOverlayFlip(E.hist.cur, c.id)); }
+  function replaceOverlaySel(){
+    var c = selOverlay(); if (!c || c.gen){ toast('Tap a picture or video overlay first.'); return; }
+    if (c.cut){ toast('Switch off Remove BG first, then replace the video.', 5000); return; }
+    if (!E.hooks.pickOverlay || !E.hooks.setOverlayFile){ toast('Replacing is not available here.'); return; }
+    pause();
+    Promise.resolve(E.hooks.pickOverlay()).then(function (info){
+      if (!info) return;
+      var q = P.replaceOverlayAsset(E.hist.cur, c.id, info);
+      if (q === E.hist.cur){ toast('That is not the same kind of file. Replace a video with a video, a photo with a photo.', 6000); return; }
+      E.hooks.setOverlayFile(c.asset, info.file); E.curAsset = ''; commit(q); toast('Replaced. Size, motion and effects are kept.');
+    });
+  }
+  // Naki:overlay-rest
+  function reverseOverlaySel(){
+    var c = selOverlay(); if (!c || c.type !== 'video' || c.gen){ toast('Tap a video overlay first.'); return; }
+    if (c.cut){ toast('Switch off Remove BG first: a cut-out overlay cannot be reversed.', 5000); return; }
+    commit(P.setOverlayReverse(E.hist.cur, c.id)); toast(c.reverse ? 'Plays forwards again.' : 'Reversed. The preview steps backwards; the exported video plays smoothly.', 5000);
+  }
+  function freezeOverlaySel(){
+    var c = selOverlay(); if (!c || c.type !== 'video' || c.gen){ toast('Tap a video overlay first.'); return; }
+    if (c.cut){ toast('Switch off Remove BG first.'); return; }
+    var rel = Math.round(relNow(c)); if (rel < 100 || rel > c.dur - 100){ toast('Move the playhead inside the overlay first.'); return; }
+    var d = E.overlayEls && E.overlayEls[c.id]; if (!d || !d.videoWidth){ toast('Move over the overlay once so its picture loads, then try again.', 5000); return; }
+    pause(); syncOverlays();
+    var go = function (){
+      var cv = document.createElement('canvas'); cv.width = d.videoWidth; cv.height = d.videoHeight;
+      try { cv.getContext('2d').drawImage(d, 0, 0); } catch (e) { toast('Could not take that picture.'); return; }
+      cv.toBlob(function (b){
+        if (!b){ toast('Could not take that picture.'); return; }
+        var file; try { file = new File([b], 'freeze.png', { type: 'image/png' }); } catch (e) { file = b; }
+        var out = {}, q = P.freezeOverlay(E.hist.cur, c.id, rel, E.freezeMs || 2000, { w: cv.width, h: cv.height }, out);
+        if (q === E.hist.cur){ toast('There is no room on this row to hold the picture. Move the next clip, or the movie is too short.', 6000); return; }
+        E.hooks.setOverlayFile(out.asset, file); E.sel = out.id; commit(q); toast('Picture held. The rest of the overlay moved later.');
+      }, 'image/png');
+    };
+    if (d.seeking){ var fn = function (){ d.removeEventListener('seeked', fn); go(); }; d.addEventListener('seeked', fn); } else go();
+  }
+  function cropClip(cr){ return 'inset(' + (cr.y * 100) + '% ' + ((1 - cr.x - cr.w) * 100) + '% ' + ((1 - cr.y - cr.h) * 100) + '% ' + (cr.x * 100) + '%)'; }
   function addOverlayFromFile(){
     if (!E.hooks.pickOverlay || !E.hooks.setOverlayFile){ toast('Overlays are not available here.'); return; }
     pause();
@@ -2973,13 +3061,21 @@ crop: { title: 'Crop', build: function (body){
       if (url && d._src !== url){ d._src = url; d.src = url; }
       if (c.gen && NFX && NFX.gen) paintGen(d, c);
       var s = NANIM.overlayState(c, E.t - c.start);
-      d.style.left = (s.x * 100) + '%'; d.style.top = (s.y * 100) + '%'; d.style.width = (s.size * 100) + '%';
-      d.style.transform = 'translate(-50%,-50%) rotate(' + s.rot + 'deg)'; d.style.opacity = String(s.opacity);
+      var cr = c.crop, ccx = cr ? cr.x + cr.w / 2 : 0.5, ccy = cr ? cr.y + cr.h / 2 : 0.5;   // Naki:overlay-rest: crop = the picture is drawn larger and only the cropped part shows, in the place the cropped picture would be
+      d.style.left = (s.x * 100) + '%'; d.style.top = (s.y * 100) + '%'; d.style.width = (s.size * 100 / (cr ? cr.w : 1)) + '%';
+      d.style.transform = 'translate(-50%,-50%) rotate(' + s.rot + 'deg)' + (cr ? ' translate(' + ((c.flip ? ccx - 0.5 : 0.5 - ccx) * 100) + '%,' + ((0.5 - ccy) * 100) + '%)' : '') + (c.flip ? ' scaleX(-1)' : ''); d.style.opacity = String(s.opacity);   // Naki:overlay-tools
+      d.style.filter = c.look ? ('brightness(' + c.look.brightness + ') contrast(' + c.look.contrast + ') saturate(' + c.look.saturate + ')') : '';
+      if (!isImg && !c.gen){ var rt = c.speed || 1; if (d.playbackRate !== rt) d.playbackRate = rt; }
       applyOverlayFx(d, c);
       d.classList.toggle('sel', c.id === E.sel);
       if (!isImg && url){
         var at = ((c.in || 0) + (E.t - c.start) * (c.speed || 1)) / 1000;
-        if (E.playing){
+        if (c.reverse) at = ((c.in || 0) + (c.dur - (E.t - c.start)) * (c.speed || 1)) / 1000;
+        d.muted = !(c.vol > 0) || !!c.reverse; try { d.volume = Math.min(1, c.vol || 0); } catch (e) {}
+        if (c.reverse){
+          if (!d.paused) d.pause();
+          if (Math.abs(d.currentTime - at) > (E.playing ? 0.12 : 0.04)) d.currentTime = at;
+        } else if (E.playing){
           if (d.paused){ d.currentTime = at; var pr = d.play(); if (pr && pr.catch) pr.catch(function (){}); }
           else if (Math.abs(d.currentTime - at) > 0.3) d.currentTime = at;
         } else {
@@ -3017,14 +3113,14 @@ crop: { title: 'Crop', build: function (body){
         d.parentNode.appendChild(cv);
       }
       d._ch = ch; d._mk = mkk; keyOverlayFrame(d);
-      ['left', 'top', 'width', 'transform', 'opacity'].forEach(function (k){ cv.style[k] = d.style[k]; });
+      ['left', 'top', 'width', 'transform', 'opacity', 'filter'].forEach(function (k){ cv.style[k] = d.style[k]; });
       d.style.visibility = 'hidden'; d.style.pointerEvents = 'none'; show = cv;
     } else if (d._cv){
       d._cv.remove(); d._cv = null; d._ch = null; d._mk = null; d._ct = null; d._fk = null; d.style.visibility = ''; d.style.pointerEvents = '';
     }
     if (show !== d) show.classList.toggle('sel', c.id === E.sel);
     var bl = NFX ? NFX.cssBlend(c.blend) : 'normal';
-    show.style.mixBlendMode = bl === 'normal' ? '' : bl; show.style.clipPath = '';
+    show.style.mixBlendMode = bl === 'normal' ? '' : bl; show.style.clipPath = c.crop ? cropClip(c.crop) : '';
   }
   // ---- Naki:mask-handles: move, size and turn an overlay's mask on the picture ----
   function maskPanelOpen(){ return E.panel === 'clipmask' || E.panel === 'maskonly' || (E.panel === 'overlayfx' && E.chip && E.chip.overlayfx === 'mask'); }

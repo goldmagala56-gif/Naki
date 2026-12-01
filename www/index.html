@@ -2202,15 +2202,16 @@ $('bExport').onclick = function(){
   }
   ffmpegOpts.overlayFiles = webcodecsOpts.overlayFiles = ovFiles;
   // The sound files behind the effects. An effect whose file is missing is left out, and you are told.
-  var sfxFiles = {}, lostFx = false;
+  var sfxFiles = {}, lostFx = false, webcodecsOnly = {};
   plan.audio = (plan.audio || []).filter(function(a){
     if (!a.file) return true;
+    if (a.ov){ var of = S.overlays[a.file.replace(/\.in$/, '')]; if (of && of.file){ webcodecsOnly[a.file] = of.file; return true; } return false; }   // Naki:overlay-rest: the sound of a video overlay
     var f = S.sfx[a.file.replace(/\.in$/, '')];
     if (f && f.file){ sfxFiles[a.file] = f.file; return true; }
     lostFx = true; return false;
   });
   if (lostFx) toast('A sound effect file is missing, so it was left out.', 9000);
-  ffmpegOpts.sfxFiles = webcodecsOpts.sfxFiles = sfxFiles;
+  ffmpegOpts.sfxFiles = sfxFiles; webcodecsOpts.sfxFiles = Object.assign({}, sfxFiles, webcodecsOnly);   // the ffmpeg engine already holds the overlay files
 
   // The files behind the videos added to the picture line. A part whose file is missing is left blank, and you are told.
   var vidFiles = {}, lostVid = false;

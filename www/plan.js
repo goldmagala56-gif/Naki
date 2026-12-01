@@ -126,10 +126,28 @@ var NakiPlan = (function () {
         if (c.mask) o.mask = JSON.parse(JSON.stringify(c.mask));
         if (c.chroma) o.chroma = JSON.parse(JSON.stringify(c.chroma));
         if (c.cut) o.cut = JSON.parse(JSON.stringify(c.cut));   // Naki:video-cutout
+        if (c.speed && c.speed !== 1 && c.type !== 'freeze' && !c.gen) o.speed = c.speed;   // Naki:overlay-tools
+        if (c.flip) o.flip = true;
+        if (c.look) o.look = { brightness: c.look.brightness, contrast: c.look.contrast, saturate: c.look.saturate };
+        if (c.reverse && c.type === 'video' && !c.gen) o.reverse = true;   // Naki:overlay-rest
+        if (c.stab > 0 && c.type === 'video' && !c.gen) o.stab = c.stab;
+        if (c.crop && !c.gen) o.crop = { x: c.crop.x, y: c.crop.y, w: c.crop.w, h: c.crop.h };
+        if (c.vol > 0 && c.type === 'video' && !c.gen && !tr.muted) {   // the sound of a video overlay: its own lane per overlay row
+          var an = Math.ceil((e - s) / STEP) + 1, ser = [], anyG = false, fk = { start: s, dur: e - s, volume: c.vol, fadeIn: c.vfi || 0, fadeOut: c.vfo || 0 };
+          for (var gi = 0; gi < an; gi++) { var gv = P.clipGainAt({ volume: 1 }, fk, s + Math.min(e - s, gi * STEP)); if (gv > 0.0005) anyG = true; ser.push(gv); }
+          if (anyG) {
+            var oa = { src: 'sfxov' + String(tr.id).replace(/\D/g, ''), startMs: s, durMs: e - s, inMs: Math.round(c.in || 0), points: C.simplifyGain(ser, STEP, 0.01), file: c.asset + '.in', ov: 1 };
+            if (c.speed && c.speed !== 1) oa.speed = c.speed;
+            if (c.reverse) oa.reverse = true;
+            if (c.denoise) oa.denoise = c.denoise;
+            audio.push(oa);
+          }
+        }
         overlays.push(o);
       });
     });
     overlays.sort(function (a, b) { return a.startMs - b.startMs; });
+    audio.sort(function (a, b) { return a.startMs - b.startMs; });
     var fx = [];
     p.tracks.forEach(function (tr) {
       if (tr.kind !== 'fx' || tr.hidden) return;

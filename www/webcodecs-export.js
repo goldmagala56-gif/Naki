@@ -140,6 +140,7 @@ var WebCodecsExport = (function () {
 
   function canRender(plan) {
     if ((plan.video || []).some(function (s) { return s.speed && s.speed !== 1; })) return false;
+    if ((plan.overlays || []).some(function (o) { return o.reverse || o.stab; })) return false;   // Naki:overlay-rest: reversed and stabilised overlays are made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.reverse; }) || (plan.audio || []).some(function (a) { return a.reverse; })) return false;   // reversed clips are made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.filter && s.filter.sharpen > 0; })) return false;   // sharpen only exists in the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.crop; })) return false;
@@ -506,7 +507,7 @@ var WebCodecsExport = (function () {
           if (!vt) continue;
           ov.input = inp; ov.sink = new M.VideoSampleSink(vt);
           var cnt = Math.max(1, Math.round(o.durMs * FPS / 1000)), srcSec = o.inMs / 1000;
-          ov.it = ov.sink.samplesAtTimestamps((function* () { for (var k = 0; k < cnt; k++) yield srcSec + k / FPS; })())[Symbol.asyncIterator]();
+          ov.it = ov.sink.samplesAtTimestamps((function* () { for (var k = 0; k < cnt; k++) yield srcSec + k * (o.speed || 1) / FPS; })())[Symbol.asyncIterator]();
         }
         if (o.cut && NMT && files[o.cut.m]) { try { ov.matte = await NMT.fromFile(files[o.cut.m]); } catch (e) {} }   // Naki:video-cutout
         list.push(ov);
@@ -529,8 +530,17 @@ var WebCodecsExport = (function () {
         var ov = ovs[oi], o = ov.o; if (tMs < o.startMs || tMs >= o.startMs + o.durMs) continue;
         var src = ov.bmp || (ov.cur && ov.cur.toCanvasImageSource()); if (!src) continue;
         var iw = ov.bmp ? ov.w : (ov.cur.displayWidth || src.displayWidth || src.width), ih = ov.bmp ? ov.h : (ov.cur.displayHeight || src.displayHeight || src.height);
-        var R = NA.overlayRect(Object.assign({}, o, { w: iw, h: ih }), NA.overlayState(o, tMs - o.startMs), W, H);
-        if (ov.matte && NMT) { var ctmp = ov.tmp || (ov.tmp = makeCanvas(iw, ih)); if (ctmp.width !== iw || ctmp.height !== ih) { ctmp.width = iw; ctmp.height = ih; } var tg = ctmp.getContext('2d'); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, iw, ih); tg.drawImage(src, 0, 0, iw, ih); NMT.cutInto(tg, iw, ih, ov.matte, o.inMs + (tMs - o.startMs), o.cut, makeCanvas); src = ctmp; }   // Naki:video-cutout
+        var cr = o.crop, ciw = cr ? Math.max(2, Math.round(iw * cr.w)) : iw, cih = cr ? Math.max(2, Math.round(ih * cr.h)) : ih;   // Naki:overlay-rest: the cropped size
+        var R = NA.overlayRect(Object.assign({}, o, { w: ciw, h: cih }), NA.overlayState(o, tMs - o.startMs), W, H);
+        if (ov.matte && NMT) { var ctmp = ov.tmp || (ov.tmp = makeCanvas(iw, ih)); if (ctmp.width !== iw || ctmp.height !== ih) { ctmp.width = iw; ctmp.height = ih; } var tg = ctmp.getContext('2d'); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, iw, ih); tg.drawImage(src, 0, 0, iw, ih); NMT.cutInto(tg, iw, ih, ov.matte, o.inMs + (tMs - o.startMs) * (o.speed || 1), o.cut, makeCanvas); src = ctmp; }   // Naki:video-cutout
+        if (o.flip || o.look || o.crop) {   // Naki:overlay-tools: mirrored and colour-adjusted first, then placed, turned, keyed and blended as usual
+          var c2 = ov.tmp2 || (ov.tmp2 = makeCanvas(ciw, cih)); if (c2.width !== ciw || c2.height !== cih) { c2.width = ciw; c2.height = cih; }
+          var g2 = c2.getContext('2d'); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, ciw, cih); g2.save();
+          try { g2.filter = o.look ? ('brightness(' + o.look.brightness + ') contrast(' + o.look.contrast + ') saturate(' + o.look.saturate + ')') : 'none'; } catch (e) {}
+          if (o.flip) { g2.translate(ciw, 0); g2.scale(-1, 1); }
+          if (cr) g2.drawImage(src, Math.round(iw * cr.x), Math.round(ih * cr.y), ciw, cih, 0, 0, ciw, cih); else g2.drawImage(src, 0, 0, iw, ih);
+          g2.restore(); src = c2;
+        }
         if (NFX && (o.blend || o.mask || o.chroma)) { NFX.drawFx(ctx, src, R, (o.mask && o.kf && NA && NA.maskAt) ? Object.assign({}, o, { mask: NA.maskAt(o.mask, o.kf, tMs - o.startMs) }) : o); continue; }
         ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, R.opacity)); ctx.translate(R.cx, R.cy); ctx.rotate(R.rot * Math.PI / 180);
         ctx.drawImage(src, -R.w / 2, -R.h / 2, R.w, R.h); ctx.restore();
