@@ -294,7 +294,7 @@ function buildCodes(p){
     try { drawMarkerFlags(ruler); } catch (e) {}
     u.inner.appendChild(ruler);
     p.tracks.forEach(function (tr){
-      var row = mk('div', 'ed-row k-' + tr.role + (tr.hidden ? ' off' : '') + (tr.locked ? ' locked' : '')); row.style.height = rowH(tr) + 'px'; row.dataset.track = tr.id;
+      var row = mk('div', 'ed-row k-' + tr.role + (tr.hidden ? ' off' : '') + (tr.locked ? ' locked' : '')); row.style.height = rowH(tr) + 'px'; row.dataset.track = tr.id; if (soundMerged(tr)) row.style.display = 'none';   // Naki:merged-sound
       tr.clips.forEach(function (c){ row.appendChild(clipEl(tr, c)); });
       if (tr.role === 'movie' && E.hooks && E.hooks.pickVideo){   // CapCut style: a + after the last picture clip adds a video there
         var endT = 0; tr.clips.forEach(function (c){ endT = Math.max(endT, c.start + c.dur); });
@@ -307,6 +307,9 @@ function buildCodes(p){
     u.head = mk('div', 'ed-head'); u.inner.appendChild(u.head);
     layoutFixed(); placeHead(); renderLabels(); renderMix(); renderSelected(); updateButtons(); stickRuler();
   }
+  // Naki:merged-sound: the Movie sound row is hidden while every sound clip on it is still attached to its picture.
+  function soundMerged(tr){ return !!(tr && tr.role === 'movieSound' && tr.clips.every(function (c){ return !!c.link; })); }
+  function mergedSoundOf(tr){ var t = E.proj && E.proj.tracks.filter(function (x){ return soundMerged(x); })[0]; return tr && tr.role === 'movie' ? (t || null) : null; }
   function clipKind(tr, c){ return tr.kind === 'text' ? 'k-text' : tr.kind === 'video' ? (c.type === 'freeze' ? 'k-freeze' : 'k-video') : 'k-' + tr.role; }
     // ----- thumbnails and waveforms on the clips, hide / lock / mute on the rows -----
   var TS = null, PS = null, repaintRaf = 0;
@@ -349,6 +352,14 @@ function buildCodes(p){
     tlStores();
     if ((tr.kind === 'video' || tr.kind === 'overlay') && TS && !c.gen){ var cv = mk('canvas', 'ed-thumbcv'); cv._tr = tr; cv._c = c; e.insertBefore(cv, e.firstChild); paintClipThumbs(cv); }
     else if (tr.kind === 'audio' && PS){ var wv = mk('canvas', 'ed-wavecv'); wv._c = c; e.appendChild(wv); paintClipWave(wv); }
+    if (tr.role === 'movie' && PS && c.link){   // Naki:merged-sound: the attached sound's wave sits in the bottom of the picture clip
+      var pc = P.linkedClips(E.proj, c.id).filter(function (x){ return x && x.track.role === 'movieSound'; })[0];
+      if (pc && pc.clip.dur > 0){
+        var mw = mk('canvas', 'ed-wavecv'); mw._c = pc.clip;
+        mw.style.cssText = 'position:absolute;left:0;bottom:0;width:100%;height:38%;pointer-events:none;background:rgba(0,0,0,.38);' + (pc.track.muted ? 'opacity:.35;' : '');
+        e.appendChild(mw); paintClipWave(mw);
+      }
+    }
   }
   // While a clip is dragged and one of its edges lands on another clip, the playhead or a beat, a white line shows where, and the phone gives a tiny tap.
     // ----- dragging a clip to another row -----
@@ -466,6 +477,14 @@ function zoomToSel(){
           if (stuck){ commit(P.setTrackProps(E.hist.cur, tr.id, { locked: false, hidden: false })); return; }
           commit(P.setTrackProps(E.hist.cur, tr.id, { muted: !tr.muted }));
         };
+      }
+      if (soundMerged(tr)) l.style.display = 'none';   // Naki:merged-sound
+      var msT = mergedSoundOf(tr);
+      if (msT && msT.clips.length){   // the picture row's icon mutes its attached sound
+        l.classList.add('tap'); l.setAttribute('role', 'button'); l.title = msT.muted ? 'Unmute clip sound' : 'Mute clip sound';
+        l.setAttribute('aria-label', l.title); l.setAttribute('aria-pressed', String(!!msT.muted)); ic.innerHTML = msT.muted ? LB.mute : LB.sound;
+        l.addEventListener('pointerdown', function (ev){ ev.stopPropagation(); });
+        l.onclick = function (ev){ ev.stopPropagation(); commit(P.setTrackProps(E.hist.cur, msT.id, { muted: !msT.muted })); };
       }
       u.labels.appendChild(l);
     });
