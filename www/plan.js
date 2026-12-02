@@ -175,7 +175,7 @@ var NakiPlan = (function () {
     layouts.sort(function (a, b) { return a.startMs - b.startMs; });
     if (fx.length) plan.fx = fx;
     if (layouts.length) plan.layouts = layouts;
-    if (p.format && p.format.ratio) plan.format = { ratio: p.format.ratio, bg: p.format.bg ? { type: p.format.bg.type, color: p.format.bg.color } : { type: 'navy' } };
+    if (p.format && p.format.ratio) plan.format = { ratio: p.format.ratio, bg: p.format.bg ? (p.format.bg.type === 'image' && p.format.bg.img ? { type: 'image', color: p.format.bg.color, img: p.format.bg.img } : { type: p.format.bg.type, color: p.format.bg.color }) : { type: 'navy' } };   // Naki:bg-image
     return plan;
   }
   var TEXT_POS = { top: 0.07, center: 0.40, bottom: 0.76 };

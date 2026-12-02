@@ -940,7 +940,10 @@ function h(tag, props){
 
 /* ---------- Naki:file-links: keep a link to the original file instead of a copy (browsers that have the file picker API) ---------- */
 var LINK = (function(){
-  var who = new WeakMap(), ok = typeof window.showOpenFilePicker === 'function', told = false;
+  var who = new WeakMap(), told = false;
+  // Naki:phone-picker: phones and tablets use the normal picker (gallery apps, no permission questions, no copying into memory); links are for computers
+  var phone = false; try { phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && window.matchMedia && matchMedia('(pointer: coarse)').matches); } catch (e) {}
+  var ok = typeof window.showOpenFilePicker === 'function' && !phone;
   var VID = { 'video/*': ['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi'] };
   function pick(kind){
     var accept = kind === 'overlay' ? { 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif'], 'video/*': VID['video/*'] } : VID;
@@ -2199,6 +2202,10 @@ $('bExport').onclick = function(){
   if (plan.overlays && plan.overlays.some(function(o){ return !o.gen && !ovFiles[o.asset]; })){
     plan.overlays = plan.overlays.filter(function(o){ return o.gen || ovFiles[o.asset]; }); if (!plan.overlays.length) delete plan.overlays;
     toast('An overlay file is missing, so it was left out. Open Edit, Overlay and add it again.', 9000);
+  }
+  if (plan.format && plan.format.bg && plan.format.bg.type === 'image') {   // Naki:bg-image
+    var bgf = S.overlays[plan.format.bg.img];
+    if (bgf && bgf.file) ovFiles[plan.format.bg.img] = bgf.file; else { plan.format.bg = { type: 'navy' }; ffmpegOpts.bg = webcodecsOpts.bg = plan.format.bg; toast('The background photo is missing, so the dark background is used.'); }
   }
   ffmpegOpts.overlayFiles = webcodecsOpts.overlayFiles = ovFiles;
   // The sound files behind the effects. An effect whose file is missing is left out, and you are told.

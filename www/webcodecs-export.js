@@ -455,7 +455,9 @@ var WebCodecsExport = (function () {
     });
 
     // the background of each frame: navy for the original shape; for other shapes the chosen colour or a blurred copy of the picture
-    var paintBg = FM ? FM.makeBackgroundPainter(makeCanvas, W, H, vertical ? opts.bg || { type: 'navy' } : null) : function (g) { g.fillStyle = NAVY; g.fillRect(0, 0, W, H); };
+    var bgBmp = null;   // Naki:bg-image
+    try { if (vertical && opts.bg && opts.bg.type === 'image' && opts.overlayFiles && opts.overlayFiles[opts.bg.img]) bgBmp = await createImageBitmap(opts.overlayFiles[opts.bg.img]); } catch (e) { bgBmp = null; }
+    var paintBg = FM ? FM.makeBackgroundPainter(makeCanvas, W, H, vertical ? opts.bg || { type: 'navy' } : null, bgBmp) : function (g) { g.fillStyle = NAVY; g.fillRect(0, 0, W, H); };
     // paints the picture part: the background, then the picture with its flip / turn / zoom / opacity / look
     var keyTmp = null, cutTmp = null, cutMattes = {}, curSrcMs = 0;   // Naki:cut-main
     function paintLayer(img, iw, ih, sp) {

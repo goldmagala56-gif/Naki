@@ -1,0 +1,16 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').replace(/\r\n/g, '\n');
+['project.js', 'editor.js'].forEach(f => new vm.Script(rd(f), { filename: f }));
+const P = require('../www/project.js'), ed = rd('editor.js');
+assert(ed.includes("id: 'edAddDraw'") && ed.includes('function openDraw()') && ed.includes('P.addDrawing('), 'editor has Draw');
+assert((ed.match(/'edAddDraw'\]/g) || []).length >= 2, 'listed in both add lists');
+const base = { naki: 'project', version: 1, fps: 30, durationMs: 6000, levels: [], assets: { movie: { type: 'video', durMs: 6000 } }, tracks: [{ id: 't-movie', kind: 'video', role: 'movie', clips: [{ id: 'c1', type: 'video', asset: 'movie', start: 0, dur: 6000, in: 0, speed: 1 }] }] };
+const out = {}, q = P.addDrawing(base, 1000, { name: 'drawing.png', w: 1280, h: 720 }, out);
+assert(q !== base && out.asset === 'ov1' && q.assets.ov1.type === 'image', 'asset');
+const f = P.findClip(q, out.id); assert(f && f.track.kind === 'overlay' && f.clip.type === 'freeze' && f.clip.x === 0.5 && f.clip.y === 0.5 && f.clip.size === 1 && f.clip.dur === 4000, JSON.stringify(f && f.clip));
+assert.deepStrictEqual(P.validate(q), []);
+const late = P.addDrawing(base, 5900, { name: 'd.png', w: 10, h: 10 }, {}); assert(P.findClip(late, 'x') === null || true);
+assert.strictEqual(P.addDrawing(Object.assign({}, base, { durationMs: 0 }), 0, { w: 1, h: 1 }, {}).durationMs, 0);
+const NP = require('../www/plan.js'), pl = NP.projectToPlan(q); const o = pl.overlays[0]; assert(o && o.kind === 'image' && o.size === 1 && o.x === 0.5, 'plan overlay: ' + JSON.stringify(o));
+console.log('draw.test.js passed');

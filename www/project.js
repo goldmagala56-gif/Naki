@@ -1341,6 +1341,16 @@ function setFormat(p, patch){
   return JSON.stringify(q.format) === JSON.stringify(p.format) ? p : q;
 }
 
+// Naki:bg-image: a photo of your own as the background (info = { name, w, h } of the photo). Needs a shape other than Original. out gets { asset }.
+function setBackgroundImage(p, info, out){
+  var cur = p.format || {}; if (!_FM || !cur.ratio || cur.ratio === 'original') return p;
+  var q = cloneProject(p), n = 1; while (q.assets['ov' + n]) n++;
+  var asset = 'ov' + n; info = info || {};
+  q.assets[asset] = { type: 'image', name: info.name || 'background', durMs: null, w: info.w || 0, h: info.h || 0 };
+  var r = setFormat(q, { bg: { type: 'image', img: asset } });
+  if (out) out.asset = asset;
+  return r;
+}
 // ---------- transitions (between two picture clips that touch) ----------
 // A transition is stored on the clip that comes AFTER the cut: clip.transition = { type, durMs }. It takes half of its length from the end of the
 // clip before and half from the start of this one (using the movie that carries on past each cut), so the video does not get longer or shorter.
@@ -1517,6 +1527,14 @@ function addOverlay(p, t, info, out){
   var clip = Object.assign({ id: newId('c'), type: image ? 'freeze' : 'video', asset: asset, start: start, dur: d, in: 0, speed: 1 }, _AN ? _AN.OVERLAY : {});
   tr.clips.push(clip); if (out){ out.id = clip.id; out.asset = asset; }
   return finish(q);
+}
+// Naki:draw: a drawing (a see-through picture the size of the frame) added as an overlay covering the whole frame, 4 seconds by default.
+function addDrawing(p, t, info, out){
+  var o = {}, q = addOverlay(p, t, Object.assign({}, info, { kind: 'image' }), o); if (q === p) return p;
+  var r = cloneProject(q), f = findClip(r, o.id); if (!f) return p;
+  f.clip.x = 0.5; f.clip.y = 0.5; f.clip.size = 1; f.clip.rot = 0; f.clip.draw = true;
+  f.clip.dur = Math.min(4000, Math.max(300, r.durationMs - f.clip.start)); if (out){ out.id = o.id; out.asset = o.asset; }
+  return finish(r);
 }
 // Naki:clip-to-overlay: a video or photo that was added to the picture line becomes an overlay at the same time and length.
 // The picture line is left with a gap there. A video's sound stays where it is (unlinked), so it keeps playing under the overlay.
@@ -2412,7 +2430,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
-  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, clipToOverlay: clipToOverlay, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
+  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, addDrawing: addDrawing, clipToOverlay: clipToOverlay, setBackgroundImage: setBackgroundImage, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
   keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,

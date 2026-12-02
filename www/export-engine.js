@@ -115,6 +115,7 @@ function planToJobs(plan, movieInfo, opts) {
   }
   var padHex = _FMT && bg.type === 'color' ? _FMT.ffmpegHex(bg.color) : '0x111b24', bgYUV = _FMT && bg.type === 'color' ? _FMT.yuv(bg.color) : [37, 133, 123];
   var blur = vertical && bg.type === 'blur' && !!_FMT;
+  var bgImgFile = (vertical && !!_FMT && bg.type === 'image' && bg.img && opts.overlayFiles && opts.overlayFiles[bg.img]) ? bg.img + '.in' : null;   // Naki:bg-image
   var wm = opts.hasLogo ? watermarkFilter(width, opts.logoCorner) : null;
   var R = function (ms) { return Math.round(ms * FPS / 1000); };
   var Sm = function (ms) { return Math.round(ms * SR / 1000); };
@@ -366,6 +367,7 @@ function planToJobs(plan, movieInfo, opts) {
   }
   // How a picture is fitted to the frame: a filter chain (text), or for a blurred background a graph (an object with .graph(in, out)).
   function pictureFit(sp) {
+    if (bgImgFile) return { graph: function (a, b) { return _FMT.imageGraph(a, b, width, height, transformPre(sp), bgImgFile, FPS); } };   // Naki:bg-image
     return blur ? { graph: function (a, b) { return _FMT.blurGraph(a, b, width, height, transformPre(sp)); } } : transformFit(sp);
   }
   function freezeFilterArgs(sp) {

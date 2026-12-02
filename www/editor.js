@@ -1019,7 +1019,7 @@ function zoomToSel(){
     },
     overlay: function (){   // Naki:clip-to-overlay: nothing selected = ways to add; an overlay selected = the tools that edit it
       var all = ROWS.overlayAll(), f = E.sel && P.findClip(E.proj, E.sel), isO = !!(f && f.track.kind === 'overlay');
-      var ADD = ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame'], isAdd = function (it){ return ADD.indexOf(it.id) >= 0; };
+      var ADD = ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddDraw'], isAdd = function (it){ return ADD.indexOf(it.id) >= 0; };
       if (!isO) return all.filter(isAdd).concat([{ id: 'edOverlayFromMain', label: 'From picture line', icon: G.pip, run: makeOverlayFromSel, disabled: !canMakeOverlay(targetVideo()) }]);
       var ORDER = ['edOverlaySplit', 'edOverlayVolume', 'edOverlaySpeed', 'edOverlayOpacity', 'edOverlayAnim', 'edOverlayAdjust', 'edOverlayCrop', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayMask', 'edOverlayFx', 'edOverlayMotion', 'edOverlayMblur', 'edOverlayTrack', 'edOverlayLayers', 'edOverlayTurn', 'edOverlayFlip', 'edOverlayReverse', 'edOverlayFreeze', 'edOverlayStab', 'edOverlayReplace', 'edOverlayMain', 'edOverlayPip', 'edOverlayEdit', 'edOverlayDup', 'edOverlayDel'];   // Naki:overlay-parity: CapCut's order
       var rest = all.filter(function (it){ return !isAdd(it); }), by = {}; rest.forEach(function (it){ by[it.id] = it; });
@@ -1034,6 +1034,7 @@ function zoomToSel(){
         { id: 'edAddArrow', label: 'Arrows', icon: G.arrow, run: function (){ openPanel('arrowpick'); } },
         { id: 'edAddSpot', label: 'Spotlight', icon: G.spot, run: function (){ openPanel('spotpick'); } },
         { id: 'edAddFrame', label: 'Frames', icon: G.frame, run: function (){ openPanel('framepick'); } },
+        { id: 'edAddDraw', label: 'Draw', icon: G.pencil, run: function (){ openDraw(); } },   // Naki:draw
         { id: 'edOverlayPip', label: 'PiP', icon: G.pip, run: function (){ openPanel('pip'); }, disabled: !isO || !!selGen() },
         { id: 'edOverlayEdit', label: 'Edit', icon: G.pencil, run: function (){ openPanel(selGen() ? 'genedit' : 'overlayedit'); }, disabled: !isO },
         { id: 'edOverlayMask', label: 'Mask', icon: G.shape, run: function (){ openPanel('maskonly'); }, disabled: !isO },
@@ -1624,7 +1625,8 @@ crop: { title: 'Crop', build: function (body){
         body.appendChild(actions([{ id: 'edBgShape', label: 'Choose aspect ratio', run: function (){ openPanel('format'); } }]));
         return;
       }
-      body.appendChild(chips([{ key: 'navy', label: 'Dark' }, { key: 'color', label: 'Colour' }, { key: 'blur', label: 'Blur' }], bg.type, function (k){ set({ bg: { type: k } }); }));
+      body.appendChild(chips([{ key: 'navy', label: 'Dark' }, { key: 'color', label: 'Colour' }, { key: 'blur', label: 'Blur' }, { key: 'image', label: 'Image' }], bg.type, function (k){ if (k === 'image'){ pickBackgroundImage(); return; } set({ bg: { type: k } }); }));   // Naki:bg-image
+      if (bg.type === 'image') body.appendChild(actions([{ id: 'edBgChange', label: 'Change photo', run: pickBackgroundImage }]));
       if (bg.type === 'color'){
         body.appendChild(chips(NF.SWATCHES, bg.color, function (k){ set({ bg: { type: 'color', color: k } }); }));
         var ci = mk('input'); ci.type = 'color'; ci.value = bg.color; ci.setAttribute('aria-label', 'Background colour');
@@ -1634,6 +1636,7 @@ crop: { title: 'Crop', build: function (body){
       }
       body.appendChild(mk('div', 'ed-hint', bg.type === 'blur'
         ? 'A soft, blurred copy of the picture fills the space around it. The preview plays the movie twice, so it can be slower on a small phone. The export is not affected.'
+        : bg.type === 'image' ? 'Your photo fills the space around the picture (cropped to fit the frame).'
         : 'The whole picture stays visible, with this filling the space around it. Zoom still works inside the picture.'));
     } },
     proxy: { title: 'Smooth editing', build: function (body){
@@ -2790,11 +2793,23 @@ crop: { title: 'Crop', build: function (body){
     }
     return 'translate(' + L.panX + 'px,' + L.panY + 'px) scale(' + L.zoom + ') rotate(' + L.rot + 'deg)' + (L.flip ? ' scaleX(-1)' : '');
   }
+  // Naki:bg-image
+  function pickBackgroundImage(){
+    if (!E.hooks.pickOverlay || !E.hooks.setOverlayFile){ toast('Choosing a photo is not available here.'); return; }
+    Promise.resolve(E.hooks.pickOverlay()).then(function (info){
+      if (!info) return;
+      if (info.kind !== 'image'){ toast('Choose a photo (JPG or PNG), not a video.', 5000); return; }
+      var out = {}, q = P.setBackgroundImage(E.hist.cur, info, out);
+      if (q === E.hist.cur){ toast('Pick a shape in Aspect ratio first.'); return; }
+      E.hooks.setOverlayFile(out.asset, info.file); commit(q); layoutPicture(); toast('Background photo set.');
+    });
+  }
   // Frame colour, the blurred copy behind the picture, and the picture's place: after the shape or the window size changed.
   function layoutPicture(){
     var u = E.ui, m = E.hooks && E.hooks.movie, f = E.proj && E.proj.format; if (!u.picbox || !m) return;
     var bg = (frameAspect() && NF) ? NF.normalizeBg(f.bg) : null;
-    u.picframe.style.background = bg ? NF.fillColor(bg) : '#111b24';
+    var bgUrl = (bg && bg.type === 'image' && E.hooks.overlayUrl) ? E.hooks.overlayUrl(bg.img) : '';   // Naki:bg-image
+    u.picframe.style.background = bgUrl ? ('#111b24 center / cover no-repeat url("' + bgUrl + '")') : (bg ? NF.fillColor(bg) : '#111b24');
     E.bgOn = !!(bg && bg.type === 'blur');
     u.bgvid.style.display = E.bgOn ? 'block' : 'none';
     if (!E.bgOn){ try { u.bgvid.pause(); } catch (e) {} }
@@ -3081,6 +3096,56 @@ crop: { title: 'Crop', build: function (body){
     if (d.seeking){ var fn = function (){ d.removeEventListener('seeked', fn); go(); }; d.addEventListener('seeked', fn); } else go();
   }
   function cropClip(cr){ return 'inset(' + (cr.y * 100) + '% ' + ((1 - cr.x - cr.w) * 100) + '% ' + ((1 - cr.y - cr.h) * 100) + '% ' + (cr.x * 100) + '%)'; }
+  // Naki:draw: a full-screen drawing sheet. The picture behind is only a guide; the saved drawing is see-through.
+  function openDraw(){
+    if (!E.proj || !E.hooks.setOverlayFile){ toast('Drawing is not available here.'); return; }
+    pause();
+    var lay = E.ui.overlaylayer, rc = lay ? lay.getBoundingClientRect() : null, ar = rc && rc.width > 0 && rc.height > 0 ? rc.width / rc.height : 16 / 9;
+    var CW = ar >= 1 ? 1280 : Math.round(1280 * ar), CH = ar >= 1 ? Math.round(1280 / ar) : 1280;
+    var wrap = mk('div', 'ed-drawsheet'); wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0b0f14;display:flex;flex-direction:column;align-items:center;padding:8px;box-sizing:border-box;gap:8px;touch-action:none;color:#fff;font:14px system-ui,sans-serif';
+    var box = mk('div'); box.style.cssText = 'position:relative;flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center';
+    var holder = mk('div'); holder.style.cssText = 'position:relative;max-width:100%;max-height:100%;aspect-ratio:' + CW + '/' + CH + ';height:100%;background:#111b24;border-radius:6px;overflow:hidden';
+    var back = mk('canvas'), cv = mk('canvas'); [back, cv].forEach(function (c){ c.width = CW; c.height = CH; c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none'; });
+    try { var m = E.hooks.movie; if (m && m.videoWidth) { var bg = back.getContext('2d'), s = Math.min(CW / m.videoWidth, CH / m.videoHeight), w = m.videoWidth * s, h = m.videoHeight * s; bg.drawImage(m, (CW - w) / 2, (CH - h) / 2, w, h); } } catch (e) {}
+    holder.appendChild(back); holder.appendChild(cv); box.appendChild(holder); wrap.appendChild(box);
+    var g = cv.getContext('2d'), strokes = [], cur = null, color = '#ff3b30', size = 8, erase = false;
+    function paint(st){
+      g.save(); g.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over'; g.strokeStyle = st.color; g.fillStyle = st.color; g.lineWidth = st.size * CW / 700; g.lineCap = 'round'; g.lineJoin = 'round';
+      var p = st.pts; if (p.length === 1){ g.beginPath(); g.arc(p[0][0], p[0][1], g.lineWidth / 2, 0, Math.PI * 2); g.fill(); }
+      else { g.beginPath(); g.moveTo(p[0][0], p[0][1]); for (var i = 1; i < p.length; i++) g.lineTo(p[i][0], p[i][1]); g.stroke(); }
+      g.restore();
+    }
+    function redraw(){ g.clearRect(0, 0, CW, CH); strokes.forEach(paint); }
+    function pt(ev){ var r = cv.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * CW, (ev.clientY - r.top) / r.height * CH]; }
+    cv.addEventListener('pointerdown', function (ev){ ev.preventDefault(); try { cv.setPointerCapture(ev.pointerId); } catch (e) {} cur = { color: color, size: size, erase: erase, pts: [pt(ev)] }; strokes.push(cur); paint(cur); });
+    cv.addEventListener('pointermove', function (ev){ if (!cur) return; ev.preventDefault(); cur.pts.push(pt(ev)); redraw(); });
+    function up(){ cur = null; } cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    var bar = mk('div'); bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;width:100%';
+    function btn(txt, fn, strong){ var b = mk('button', null, txt); b.type = 'button'; b.style.cssText = 'padding:10px 14px;border-radius:10px;border:0;font:inherit;color:#fff;background:' + (strong ? '#2f7cf6' : '#26313d'); b.onclick = fn; return b; }
+    var sw = [];
+    ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff', '#ffffff', '#000000', '#ff2d92', '#af52de'].forEach(function (c){
+      var b = mk('button'); b.type = 'button'; b.setAttribute('aria-label', 'Colour ' + c); b.style.cssText = 'width:34px;height:34px;border-radius:50%;border:3px solid ' + (c === color ? '#fff' : '#3a4654') + ';background:' + c;
+      b.onclick = function (){ color = c; erase = false; eb.style.background = '#26313d'; sw.forEach(function (x){ x.style.borderColor = '#3a4654'; }); b.style.borderColor = '#fff'; }; sw.push(b); bar.appendChild(b);
+    });
+    var eb = btn('Eraser', function (){ erase = !erase; eb.style.background = erase ? '#2f7cf6' : '#26313d'; });
+    var rg = mk('input'); rg.type = 'range'; rg.min = 2; rg.max = 40; rg.value = size; rg.style.cssText = 'width:120px'; rg.oninput = function (){ size = +rg.value; };
+    var bar2 = mk('div'); bar2.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;width:100%';
+    function close(){ if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }
+    bar.appendChild(eb); bar.appendChild(rg);
+    bar2.appendChild(btn('Undo', function (){ strokes.pop(); redraw(); }));
+    bar2.appendChild(btn('Clear', function (){ strokes.length = 0; redraw(); }));
+    bar2.appendChild(btn('Cancel', close));
+    bar2.appendChild(btn('Done', function (){
+      if (!strokes.length){ close(); return; }
+      cv.toBlob(function (blob){
+        if (!blob){ toast('The drawing could not be saved.'); return; }
+        var file = new File([blob], 'drawing.png', { type: 'image/png' }), out = {}, q = P.addDrawing(E.hist.cur, Math.round(E.t), { file: file, name: 'drawing.png', w: CW, h: CH }, out);
+        if (q === E.hist.cur){ toast('There is no room for a drawing at the playhead.'); return; }
+        E.hooks.setOverlayFile(out.asset, file); close(); E.sel = out.id; commit(q); openPanel('overlayedit', 'overlay');
+      }, 'image/png');
+    }, true));
+    wrap.appendChild(bar); wrap.appendChild(bar2); document.body.appendChild(wrap);
+  }
   function addOverlayFromFile(){
     if (!E.hooks.pickOverlay || !E.hooks.setOverlayFile){ toast('Overlays are not available here.'); return; }
     pause();
@@ -4476,7 +4541,7 @@ crop: { title: 'Crop', build: function (body){
   }
   // When a clip is selected, its own tools come first and the "add something" tools go to the end, so Edit is never hidden off to the right.
   (function (){
-    var CREATE = { overlay: ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame'], sticker: ['edAddSticker'], fx: ['edAddFx'], text: ['edAddText', 'edTextTpl', 'edCaptions'] };
+    var CREATE = { overlay: ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddDraw'], sticker: ['edAddSticker'], fx: ['edAddFx'], text: ['edAddText', 'edTextTpl', 'edCaptions'] };
     var WHICH = { overlay: function (){ return selOverlay(); }, sticker: function (){ return selSticker(); }, fx: function (){ return selFx(); }, text: function (){ return selText(); } };
     Object.keys(CREATE).forEach(function (k){
       var orig = ROWS[k];

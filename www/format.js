@@ -20,7 +20,9 @@ var NakiFormat = (function () {
   // { type: 'navy' | 'color' | 'blur', color: '#rrggbb' }  (anything else becomes the dark navy)
   function normalizeBg(bg) {
     bg = bg || {};
-    return { type: bg.type === 'color' || bg.type === 'blur' ? bg.type : 'navy', color: hex(bg.color) || '#000000' };
+    var t = bg.type === 'color' || bg.type === 'blur' ? bg.type : (bg.type === 'image' && typeof bg.img === 'string' && bg.img ? 'image' : 'navy'), o = { type: t, color: hex(bg.color) || '#000000' };
+    if (t === 'image') o.img = bg.img;   // Naki:bg-image: the id of the photo kept with the project
+    return o;
   }
   // The flat colour behind the picture (or in gaps): the chosen colour, otherwise the dark navy.
   function fillColor(bg) { bg = normalizeBg(bg); return bg.type === 'color' ? bg.color : NAVY; }
@@ -55,12 +57,25 @@ var NakiFormat = (function () {
       '[bgb][fgb]overlay=(W-w)/2:(H-h)/2' + outLabel;
   }
 
+  // Naki:bg-image: ffmpeg graph: the picture fitted inside W x H over a photo that fills the frame (cropped to fit). The photo is read inside the graph (movie=),
+  // so it needs no extra input. fps is the frame rate of the video.
+  function imageGraph(inLabel, outLabel, W, H, pre, file, fps) {
+    return inLabel + (pre ? pre + ',' : '') + 'scale=' + W + ':' + H + ':force_original_aspect_ratio=decrease:flags=bicubic[fgb];' +
+      'movie=' + file + ',scale=' + W + ':' + H + ':force_original_aspect_ratio=increase:flags=bicubic,crop=' + W + ':' + H + ',loop=loop=-1:size=1:start=0,setpts=N/(' + (fps || 30) + '*TB),fps=' + (fps || 30) + '[bgb];' +
+      '[bgb][fgb]overlay=(W-w)/2:(H-h)/2:shortest=1' + outLabel;
+  }
+
   // Canvas (fast engine). Returns a function (g, img, iw, ih) that paints the background of one frame onto g: the flat colour, or for
   // "blur" a blurred copy of the picture (drawn tiny, then stretched with smoothing). `bg` null means the plain navy of the original shape.
-  function makeBackgroundPainter(makeCanvas, W, H, bg) {
+  function makeBackgroundPainter(makeCanvas, W, H, bg, bitmap) {
     var spec = bg ? normalizeBg(bg) : null, flat = spec ? fillColor(spec) : NAVY, tiny = null, tg = null;
     var sw = Math.max(8, Math.round(W / 24)), sh = Math.max(8, Math.round(H / 24));
     return function (g, img, iw, ih) {
+      if (spec && spec.type === 'image' && bitmap && bitmap.width > 0) {   // Naki:bg-image: the photo, covering the frame
+        var k = Math.max(W / bitmap.width, H / bitmap.height), bw = bitmap.width * k, bh = bitmap.height * k;
+        g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(bitmap, (W - bw) / 2, (H - bh) / 2, bw, bh); g.restore();
+        return;
+      }
       if (spec && spec.type === 'blur' && img && iw > 0 && ih > 0) {
         if (!tiny) { tiny = makeCanvas(sw, sh); tg = tiny.getContext('2d'); }
         var s = Math.max(sw / iw, sh / ih), dw = iw * s, dh = ih * s;
@@ -85,7 +100,7 @@ var NakiFormat = (function () {
   }
 
   var api = { NAVY: NAVY, RATIOS: RATIOS, SWATCHES: SWATCHES, ratioValue: ratioValue, isRatio: isRatio, normalizeBg: normalizeBg, fillColor: fillColor,
-    ffmpegHex: ffmpegHex, frameSize: frameSize, yuv: yuv, blurGraph: blurGraph, makeBackgroundPainter: makeBackgroundPainter, containLayout: containLayout };
+    ffmpegHex: ffmpegHex, frameSize: frameSize, yuv: yuv, blurGraph: blurGraph, imageGraph: imageGraph, makeBackgroundPainter: makeBackgroundPainter, containLayout: containLayout };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiFormat = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['format.js'] = 'format-bg'; }
   return api;
