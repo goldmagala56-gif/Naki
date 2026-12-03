@@ -1546,6 +1546,15 @@ function clipToOverlay(p, id, out){
   var asset = 'ov' + n; q.assets[asset] = { type: image ? 'image' : 'video', name: a.name || 'overlay', durMs: image ? null : (a.durMs || null), w: a.w || 0, h: a.h || 0 };
   var from = findClip(q, id), start = c.start, d = c.dur;
   from.track.clips = from.track.clips.filter(function (x){ return x.id !== id; });
+  var sndVol = null;   // Naki:overlay-keeps-sound: the clip's sound goes up with it (the overlay plays its own sound), instead of staying behind
+  if (!image) q.tracks.forEach(function (tr0){
+    if (tr0.role !== 'movieSound') return;
+    tr0.clips = tr0.clips.filter(function (x){
+      var mine = c.link ? x.link === c.link : (x.asset === (c.asset || 'movie') && x.start === c.start && x.dur === c.dur);
+      if (mine){ sndVol = tr0.muted ? 0 : (x.volume != null ? x.volume : 1); }
+      return !mine;
+    });
+  });
   if (c.link) q.tracks.forEach(function (tr){ tr.clips.forEach(function (x){ if (x.link === c.link) delete x.link; }); });
   var rows = q.tracks.filter(function (x){ return x.kind === 'overlay'; }), tr = null;
   for (var i = 0; i < rows.length && !tr; i++) if (!rows[i].clips.some(function (x){ return start < clipEnd(x) && start + d > x.start; })) tr = rows[i];
@@ -1554,6 +1563,7 @@ function clipToOverlay(p, id, out){
     tr = { id: 't-ov' + k, kind: 'overlay', role: 'overlay', muted: false, hidden: false, volume: 1, locked: false, clips: [] }; q.tracks.push(tr);
   }
   var clip = Object.assign({ id: newId('c'), type: image ? 'freeze' : 'video', asset: asset, start: start, dur: d, in: image ? 0 : (c.in || 0), speed: c.speed || 1 }, _AN ? _AN.OVERLAY : {});
+  if (!image && sndVol != null) clip.vol = sndVol;
   tr.clips.push(clip); if (out){ out.id = clip.id; out.asset = asset; out.from = c.asset; }
   return finish(q);
 }

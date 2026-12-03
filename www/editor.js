@@ -206,7 +206,8 @@ function buildCodes(p){
       commit(P.toggleKeyframes(E.hist.cur, c.id, relNow(c)));
     };
     
-    add(bar, u.play, u.time, u.scrub, u.kfBtn, u.undo, u.redo);
+    u.kfslot = mk('div', 'ed-kfslot'); u.kfslot.style.cssText = 'display:flex;align-items:center;flex:none';   // Naki:kf-one-place: the keyframe buttons live here
+    add(bar, u.play, u.time, u.scrub, u.kfslot, u.undo, u.redo);
 
     u.note = mk('div', 'ed-note');
     var tl = mk('div', 'ed-tl'); u.tl = tl; u.labels = mk('div', 'ed-labels'); u.scroll = mk('div', 'ed-scroll'); u.inner = mk('div', 'ed-inner');
@@ -874,7 +875,7 @@ function zoomToSel(){
     u.bSplit = u.bCut = u.bDel = null;
     d.textContent = '';
     if (E.meter){ d.appendChild(meterPanel()); if (E.isOpen) layoutTextLayer(); return; }
-    var kb = kfBar(); if (kb) d.appendChild(kb);
+    var kb = kfBar(), ks0 = u.kfslot; if (ks0){ ks0.textContent = ''; if (kb){ kb.style.cssText = 'padding:0;border:0;background:none;gap:2px;justify-content:flex-end'; ks0.appendChild(kb); } }   // Naki:kf-one-place
     var sb = selBar(); if (sb) d.appendChild(sb);
     if (E.panel && PANELS[E.panel]) d.appendChild(panelShell(PANELS[E.panel]));
     else if (E.tool && ROWS[E.tool]){
@@ -1109,6 +1110,7 @@ function zoomToSel(){
       items.push({ id: 'edClipAudio', label: 'Clip', icon: G.clip, run: function (){ openPanel('clipaudio'); } });
       items.push({ id: 'edAudioFx', label: 'Sound FX', icon: G.mix, run: function (){ openPanel('audiofx'); } });
       if (has) items.push({ id: 'edRemoveMusic', label: 'Remove music', icon: G.trash, run: function (){ if (E.hooks.setMusicFile) E.hooks.setMusicFile(null); commit(P.removeMusic(E.hist.cur)); } });
+      items.push({ id: 'edAudioDelete', label: 'Delete', icon: G.trash, run: deleteSel, disabled: !E.sel });   // Naki:kf-one-place
       return items;
     },
     text: function (){
@@ -4583,7 +4585,7 @@ crop: { title: 'Crop', build: function (body){
   function kfBar(){
     var st = kfState(); if (!st){ E.ui.kfparts = null; return null; }
     var bar = mk('div', 'ed-kfbar'), prev = iconBtn('edKfPrev', G.back, 'Previous keyframe', 'ed-ibtn ed-kfb'), nxt = iconBtn('edKfNext', G.fwd, 'Next keyframe', 'ed-ibtn ed-kfb'),
-      dia = iconBtn('edKfDiamond', KFD_OFF, 'Add keyframe', 'ed-ibtn ed-kfb ed-kfd'), ez = iconBtn('edKfEase', G.curve, 'Easing', 'ed-ibtn ed-kfb'), lab = mk('span', 'ed-kfn');
+      dia = iconBtn('edKfDiamond', KFD_OFF, 'Add keyframe', 'ed-ibtn ed-kfb ed-kfd'), ez = iconBtn('edKfEase', G.curve, 'Graphs (keyframe easing)', 'ed-ibtn ed-kfb'), lab = mk('span', 'ed-kfn');
     prev.onclick = function (){ var s = kfState(); if (s && s.pt != null) seek(s.c.start + s.pt); };
     nxt.onclick = function (){ var s = kfState(); if (s && s.nt != null) seek(s.c.start + s.nt); };
     dia.onclick = function (){ var s = kfState(); if (s && !s.out) commit(P.toggleKeyframes(E.hist.cur, s.c.id, s.rel)); };
