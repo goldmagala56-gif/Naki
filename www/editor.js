@@ -2193,6 +2193,74 @@ crop: { title: 'Crop', build: function (body){
       ruler.appendChild(f);
     });
   }
+  // Naki:flat-edit: the Edit row, CapCut style: the tools used most in one row, the rest in the More sheet. (The old tab version stays above, unused.)
+  var FLAT_MAIN = ['edSplit', 'edSpeed', 'edAnimate', 'edVolume', 'edAdjust', 'edFilters', 'edEffects', 'edOpacity', 'edCrop', 'edRotate', 'edFlip', 'edReverse', 'edFreeze', 'edReplace', 'edDuplicate', 'edToOverlay', 'edDelete'];
+  E.flatEdit = true;
+  ROWS.edit = function (){
+    var by = {}; ROWS.editAll().forEach(function (it){ by[it.id] = it; });
+    var row = FLAT_MAIN.map(function (id){ return by[id]; }).filter(Boolean);
+    row.push({ id: 'edMoreTools', label: 'More', icon: G.style, run: function (){ openPanel('editmore'); } });
+    return row;
+  };
+  PANELS.editmore = { title: 'More tools', build: function (body){
+    var by = {}, all = ROWS.editAll(), used = {}; all.forEach(function (it){ by[it.id] = it; }); FLAT_MAIN.forEach(function (id){ used[id] = 1; });
+    var NAMES = { cut: 'Cut & arrange', look: 'Look', motion: 'Motion', add: 'Add', smart: 'Smart', more: 'Other' };
+    function section(title, items){
+      items = items.filter(function (it){ return it && !used[it.id]; }); if (!items.length) return;
+      items.forEach(function (it){ used[it.id] = 1; });
+      var hd = mk('div', 'ed-hint', title); hd.style.cssText = 'font-weight:600;margin:6px 0 2px'; body.appendChild(hd);
+      var w = mk('div'); w.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px';
+      items.forEach(function (it){
+        var b = btn(it.id || null, null, 'ed-tbtn' + (it.on ? ' on' : ''), it.label); b.innerHTML = it.icon + '<span>' + it.label + '</span>';
+        b.disabled = !!it.disabled; b.onclick = function (){ closePanel(); it.run(); }; w.appendChild(b);
+      });
+      body.appendChild(w);
+    }
+    EDIT_GROUPS.forEach(function (g){ if (g.quick) return; section(NAMES[g.key] || g.label, g.ids.map(function (id){ return by[id]; })); });
+    section('Clipboard', [
+      { id: 'edZoomSel', label: 'Zoom to clip', icon: G.zoom, run: zoomToSel },
+      { id: 'edXCopy', label: 'Copy', icon: G.dup, run: copySel },
+      { id: 'edXPaste', label: 'Paste', icon: G.paste, run: pasteHere, disabled: !CB },
+      { id: 'edXCopyLook', label: 'Copy look', icon: G.style, run: copyLook },
+      { id: 'edXPasteLook', label: 'Paste look', icon: G.style, run: pasteLookHere, disabled: !LOOKCB }]);
+    section('Other', all);   // anything that is in no group above is still reachable
+  } };
+  // Naki:flat-rows: Audio, Text, Sticker and Overlay rows, CapCut style (see the notes at the top of tools/apply-flat-rows.js)
+  E.flatRows = { audio: 1, text: 1, sticker: 1, overlay: 1 };
+  function flatRow(k, pick){
+    var orig = ROWS[k]; if (!orig) return;
+    ROWS[k] = function (){
+      var all = orig(), by = {}; all.forEach(function (it){ by[it.id] = it; });
+      var ea = ROWS.editAll(); ea.forEach(function (it){ if ((it.id === 'edSplit' || it.id === 'edDuplicate') && !by[it.id]) by[it.id] = it; });
+      var f = E.sel && P.findClip(E.proj, E.sel), ids = pick(f, by), used = {}, row = [];
+      ids.forEach(function (id){ if (by[id] && !used[id]){ used[id] = 1; row.push(by[id]); } });
+      var rest = all.filter(function (it){ return !used[it.id]; });
+      rest.push({ id: 'edXCopy_' + k, label: 'Copy', icon: G.dup, run: copySel }, { id: 'edXPaste_' + k, label: 'Paste', icon: G.paste, run: pasteHere, disabled: !CB },
+        { id: 'edXCopyLook_' + k, label: 'Copy look', icon: G.style, run: copyLook }, { id: 'edXPasteLook_' + k, label: 'Paste look', icon: G.style, run: pasteLookHere, disabled: !LOOKCB });
+      row.push({ id: 'edMoreTools_' + k, label: 'More', icon: G.style, run: function (){ E.moreItems = rest; openPanel('rowmore'); } });
+      return row;
+    };
+  }
+  PANELS.rowmore = { title: 'More tools', build: function (body){
+    var items = E.moreItems || [], w = mk('div'); w.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px';
+    items.forEach(function (it){
+      var b = btn(it.id || null, null, 'ed-tbtn' + (it.on ? ' on' : ''), it.label); b.innerHTML = it.icon + '<span>' + it.label + '</span>';
+      b.disabled = !!it.disabled; b.onclick = function (){ closePanel(); it.run(); }; w.appendChild(b);
+    });
+    body.appendChild(w);
+  } };
+  flatRow('text', function (f, by){ return (f && f.track.kind === 'text')
+    ? ['edTextEdit', 'edTextStyle', 'edTextAnim', 'edTextFx', 'edTextTrack', 'edTextSpeak', 'edTextDup', 'edTextDel']
+    : ['edAddText', 'edTextTpl', 'edCaptions', 'edPieces', 'edTextList']; });
+  flatRow('sticker', function (f){ return (f && f.track.kind === 'sticker')
+    ? ['edStickerEdit', 'edStickerAnim', 'edStickerTrack', 'edStickerDup', 'edStickerDel']
+    : ['edAddSticker']; });
+  flatRow('audio', function (f){ return (f && f.track.kind === 'audio')
+    ? ['edSplit', 'edClipAudio', 'edMix', 'edVoiceFx', 'edDenoise', 'edAudioFx', 'edIsolate', 'edDuplicate', 'edAudioDelete']
+    : ['edAddMusic', 'edSfx', 'edVoiceOver', 'edTts', 'edBeatsA', 'edDuck', 'edSilence']; });
+  flatRow('overlay', function (f){ return (f && f.track.kind === 'overlay')
+    ? ['edOverlayAddMore', 'edOverlaySplit', 'edOverlayVolume', 'edOverlaySpeed', 'edOverlayAnim', 'edOverlayAdjust', 'edOverlayOpacity', 'edOverlayCrop', 'edOverlayMask', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayDup', 'edOverlayDel']
+    : ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddDraw', 'edOverlayFromMain']; });
   ROWS.marker = function (){
     var has = !!(NMK && NMK.list(E.hist.cur).length), cm = curMarker();
     return [
@@ -4111,10 +4179,16 @@ crop: { title: 'Crop', build: function (body){
     if (E.hooks && E.hooks.proxy) items.push({ id: 'edMore_proxy', label: 'Smooth editing', icon: G.speed, run: function (){ openPanel('proxy', 'more'); } });
     return items;
   };
+  // Naki:flat-rows-2: Effects and Layout rows (they are defined above, after the first flat rows, so they are set up here)
+  E.flatRows.fx = 1; E.flatRows.layout = 1;
+  flatRow('fx', function (f){ return (f && f.track.kind === 'fx') ? ['edFxEdit', 'edFxDup', 'edFxDel'] : ['edAddFx']; });
+  flatRow('layout', function (){ return selLayout() ? ['edLayoutEdit', 'edLayoutDup', 'edLayoutDel'] : ['edAddLayout']; });
   // Copy / Paste / Copy look / Paste look are also at the end of the other tool rows, so they are in reach when a clip is tapped.
   ['edit', 'audio', 'text', 'sticker', 'overlay', 'fx', 'layout'].forEach(function (k){
     var orig = ROWS[k]; if (!orig) return;
     ROWS[k] = function (){
+      if (E.flatRows && E.flatRows[k]) return orig();   // Naki:flat-rows: Copy / Paste are in the More sheet
+      if (k === 'edit' && E.flatEdit) return orig();   // Naki:flat-edit: Copy / Paste are in the More sheet
       if (k === 'edit' && (E.editGroup || 'clip') !== 'clip') return orig();   // Naki:tidy: Copy / Paste / Paste look only on the Clip tab
       return orig().concat((k === 'edit' ? [{ id: 'edZoomSel', label: 'Zoom to clip', icon: G.zoom, run: zoomToSel }] : []).concat([
         { id: 'edXCopy', label: 'Copy', icon: G.dup, run: copySel },

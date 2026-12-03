@@ -20,7 +20,8 @@ NakiEditor.init({ movie, voice: media(), music: media(), ensureAudio() {}, getCt
 NakiEditor.open(sess, {});
 
 const $ = (s) => document.querySelector(s), $$ = (s) => [].slice.call(document.querySelectorAll(s));
-const click = (sel) => { const e = typeof sel === 'string' ? $(sel) : sel; assert(e, 'no such button: ' + sel); e.click(); };
+const click = (sel) => { let e = typeof sel === 'string' ? $(sel) : sel; if (!e && typeof sel === 'string' && $('[id^="edMoreTools"]')) { $('[id^="edMoreTools"]').click(); e = $(sel); }   // Naki:flat-test: a tool that is not in the row is in the More sheet
+  assert(e, 'no such button: ' + sel); e.click(); };
 const cur = () => NakiEditor.project();
 const pics = () => cur().tracks[0].clips, playClip = () => pics().find(c => c.start === 4000);
 const slide = (rng, v) => { rng.value = String(v); rng.dispatchEvent(new window.Event('input')); rng.dispatchEvent(new window.Event('change')); };
@@ -28,8 +29,8 @@ const chip = (label) => $$('.ed-chip').find(c => c.textContent === label);
 const key = (k) => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true }));
 const ids = () => $$('.ed-tbtn').map(b => b.id);
 // Naki:edit-groups-test: the Edit row is in groups now, so a test opens the group first
-const grp = (k) => click('#edGrp_' + k);
-const allEditIds = () => { const out = []; ['cut', 'look', 'motion', 'add', 'smart', 'more'].forEach(k => { grp(k); ids().forEach(i => out.push(i)); }); grp('cut'); return out; };
+const grp = () => {};   // there are no group tabs any more
+const allEditIds = () => { const out = ids(); click('#edMoreTools'); ids().forEach(i => out.push(i)); click('#edPanelDone'); return out; };
 const mouse = (el, type) => el.dispatchEvent(new window.MouseEvent(type, { bubbles: true, clientX: 100 }));
 
 ok('it opens on the main toolbar, and there is no sheet anywhere', () => {
@@ -50,7 +51,7 @@ ok('a tool with settings turns the row into a small panel, and the tick brings t
   click('#edBack');
 });
 ok('a tap on a clip brings up the tools for it by itself; Escape puts the toolbar back', () => {
-  NakiEditor.select(playClip().id); assert($('.ed-trow') && ids().includes('edGrp_cut'), 'a picture clip gives the edit tools');
+  NakiEditor.select(playClip().id); assert($('.ed-trow') && ids().includes('edSplit') && ids().includes('edDelete'), 'a picture clip gives the edit tools');
   assert($('.ed-clip.sel')); key('Escape'); assert($('.ed-toolbar') && !$('.ed-trow') && !$('.ed-clip.sel'));
   const voice = cur().tracks.find(t => t.role === 'voice').clips[0];
   NakiEditor.select(voice.id); assert(ids().includes('edMix') && ids().includes('edClipAudio'), 'a sound clip gives the audio tools'); key('Escape');
@@ -97,7 +98,7 @@ ok('Audio: the volume panel has a chip per track and a mute button', () => {
   click('#edMute'); assert.strictEqual(cur().tracks.find(t => t.role === 'voice').muted, true); click('#edMute'); click('#edPanelDone'); click('#edBack');
 });
 ok('Text: Add text opens its text box at once, Style has one setting at a time', () => {
-  NakiEditor.seek(20000); click('#edTool_text'); assert($('#edTextEdit').disabled, 'nothing to edit yet'); click('#edAddText');
+  NakiEditor.seek(20000); click('#edTool_text'); assert(!$('#edTextEdit'), 'nothing to edit yet: the edit tools only show once a text is tapped'); click('#edAddText');
   assert.strictEqual($('.ed-ptitle').textContent, 'Text'); const ti = $('.ed-textin'); ti.value = 'Hello'; ti.dispatchEvent(new window.Event('change'));
   assert.strictEqual(cur().tracks.find(t => t.kind === 'text').clips[0].text, 'Hello'); click('#edPanelDone');
   assert(!$('#edTextStyle').disabled); click('#edTextStyle'); slide($('.ed-panel input[type=range]'), 12); assert.strictEqual(cur().tracks.find(t => t.kind === 'text').clips[0].size, 12);
