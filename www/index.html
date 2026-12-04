@@ -2370,6 +2370,22 @@ function setMusicFile(f, noStore){
   }
 }
 // ---------- overlays: the files behind the overlay clips (kept on this device with the session) ----------
+// Naki:one-clip: saving a big video or photo on this device happens one file at a time, after a short pause, and only when there is room.
+// (Saving several big copies at once while the editor is also working is what made phones run out of memory and reload.)
+(function(){
+  var orig = DB.put, chain = Promise.resolve();
+  function room(size){
+    try { if (navigator.storage && navigator.storage.estimate) return navigator.storage.estimate().then(function(e){ return !(e && e.quota) || (e.quota - (e.usage || 0)) > size * 1.3; }, function(){ return true; }); } catch (e) {}
+    return Promise.resolve(true);
+  }
+  DB.put = function(store, val){
+    var self = this, big = val && val.blob && val.blob.size > 8 * 1024 * 1024;
+    if (!big) return orig.call(self, store, val);
+    var run = chain.then(function(){ return new Promise(function(r){ setTimeout(r, 700); }); }).then(function(){ return room(val.blob.size); }).then(function(ok){ if (!ok) throw new Error('no room'); return orig.call(self, store, val); });
+    chain = run.catch(function(){});
+    return run;
+  };
+})();
 S.overlays = {};
 function overlayUrl(id){ var o = S.overlays[id]; return o ? o.url : ''; }
 function setOverlayFile(id, file){

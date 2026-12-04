@@ -324,8 +324,14 @@ var WebCodecsExport = (function () {
 
     var assetSinks = {};   // the sound of each video added to the picture line
     Object.keys(sources.assetAudio || {}).forEach(function (k) { if (sources.assetAudio[k]) assetSinks[k] = new M.AudioBufferSink(sources.assetAudio[k]); });
+    var ovSinks = {};   // Naki:one-clip: the sound of a video overlay is read from its file piece by piece (a whole video is never decoded into memory)
+    for (var oq = 0; oq < clips.length; oq++) {
+      var oc = clips[oq]; if (!oc.ov || !oc.file || ovSinks[oc.file] !== undefined) continue;
+      ovSinks[oc.file] = null;
+      try { var ovf = (sources.sfxFiles || {})[oc.file]; if (ovf) { var ovin = new M.Input({ source: new M.BlobSource(ovf), formats: M.ALL_FORMATS }), ovat = await ovin.getPrimaryAudioTrack(); if (ovat) ovSinks[oc.file] = new M.AudioBufferSink(ovat); } } catch (e) { ovSinks[oc.file] = null; }
+    }
     var sfxBufs = {}, sfxNames = Object.keys(sources.sfxFiles || {});   // the sound effects, decoded once
-    for (var si = 0; si < sfxNames.length; si++) { try { sfxBufs[sfxNames[si]] = await decodeWhole(sources.sfxFiles[sfxNames[si]]); } catch (e) {} }
+    for (var si = 0; si < sfxNames.length; si++) { if (ovSinks[sfxNames[si]] !== undefined) continue; try { sfxBufs[sfxNames[si]] = await decodeWhole(sources.sfxFiles[sfxNames[si]]); } catch (e) {} }
     var totalSamples = Math.round(plan.durationMs / 1000 * AUDIO_SR);
     var stepSamples = WINDOW_S * AUDIO_SR;
     for (var pos = 0; pos < totalSamples; pos += stepSamples) {
@@ -349,7 +355,14 @@ var WebCodecsExport = (function () {
 
         var inStartSec = (c.inMs + (oStart - c.startMs)) / 1000;
         var spanSec = (oEnd - oStart) / 1000;
-        if (c.file) {   // a sound effect: its own file
+        if (c.ov && c.file) {   // Naki:one-clip: the sound of a video overlay
+          if (!ovSinks[c.file]) continue;
+          for await (var ow of ovSinks[c.file].buffers(inStartSec, inStartSec + spanSec)) {
+            var ocut = Math.max(0, inStartSec - ow.timestamp), osess = c.startMs / 1000 + (ow.timestamp - c.inMs / 1000) + ocut, owhen = osess - winStartMs / 1000, olen = Math.min(ow.buffer.duration - ocut, oEnd / 1000 - osess);
+            if (olen <= 0 || owhen < 0) continue;
+            var osrc = ctx.createBufferSource(); osrc.buffer = ow.buffer; osrc.connect(gainNode); osrc.start(owhen, ocut, olen);
+          }
+        } else if (c.file) {   // a sound effect: its own file
           var fbuf = sfxBufs[c.file];
           if (!fbuf || inStartSec >= fbuf.duration) continue;
           var fsrc = ctx.createBufferSource();

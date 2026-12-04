@@ -256,7 +256,25 @@ function clipGainAt(tr, c, t){
   var g = (tr.volume != null ? tr.volume : 1) * vol * gainAt(c.gain, rel);
   if (c.fadeIn > 0){ var xi = rel + (c.fadeInOff || 0); if (xi < c.fadeIn) g *= xi / c.fadeIn; }
   if (c.fadeOut > 0){ var xo = c.dur + (c.fadeOutOff || 0) - rel; if (xo < c.fadeOut) g *= Math.max(0, xo / c.fadeOut); }
+  if (tr.role === 'movieSound') g *= jointRamp(tr, c, rel);   // Naki:one-clip: no pop where one clip meets another
   return g;
+}
+// Naki:one-clip: the first and last 40 ms of a movie sound clip are faded, unless the next/previous clip is the same recording carrying straight on.
+var JOINT_MS = 40;
+function jointTouches(tr, c, side){
+  var sp = c.speed || 1;
+  for (var i = 0; i < tr.clips.length; i++){
+    var x = tr.clips[i]; if (x === c || x.id === c.id || (x.asset || 'movie') !== (c.asset || 'movie') || x.reverse || c.reverse) continue;
+    var xs = x.speed || 1;
+    if (side < 0 ? (Math.abs(x.start + x.dur - c.start) <= 2 && Math.abs(x.in + x.dur * xs - c.in) <= 60) : (Math.abs(c.start + c.dur - x.start) <= 2 && Math.abs(c.in + c.dur * sp - x.in) <= 60)) return true;
+  }
+  return false;
+}
+function jointRamp(tr, c, rel){
+  var r = 1, left = c.dur - rel;
+  if (rel < JOINT_MS && !(c.fadeIn > 0) && !jointTouches(tr, c, -1)) r = Math.min(r, Math.max(0, rel) / JOINT_MS);
+  if (left < JOINT_MS && !(c.fadeOut > 0) && !jointTouches(tr, c, 1)) r = Math.min(r, Math.max(0, left) / JOINT_MS);
+  return r;
 }
 // What is on screen and what is audible at timeline time t.
 function sourceAt(p, t){
@@ -1191,9 +1209,35 @@ function setAudioFx(p, id, patch, all){
 function detachAudio(p, id){
   var ids = linkedIds(p, id); if (ids.length < 2) return p;
   var q = cloneProject(p);
-  ids.forEach(function (cid){ delete findClip(q, cid).clip.link; });
+  ids.forEach(function (cid){ var dc = findClip(q, cid).clip; delete dc.link; dc.detached = true; });   // Naki:one-clip: detached on purpose, never re-attached
   return finish(q);
 }
+// Naki:one-clip: a movie clip and its sound are one clip. Older edits could leave a sound clip unattached (for example after "To overlay"),
+// which kept a separate Movie sound row on screen. This attaches every loose sound clip to the picture clip it sits under (same file, same start and
+// length). Clips detached on purpose (detached: true) are left alone. Returns p itself when nothing needed attaching.
+function healLinks(p){
+  var lanes = p.tracks.filter(function (t){ return t.role === 'movie'; }), snds = p.tracks.filter(function (t){ return t.role === 'movieSound'; });
+  if (!lanes.length || !snds.length) return p;
+  function near(a, b){ return Math.abs(a - b) <= 2; }
+  function pass(proj){
+    var n = 0, pics = [], sounds = [];
+    proj.tracks.forEach(function (t){ if (t.role === 'movie') t.clips.forEach(function (c){ if (c.type === 'video') pics.push(c); }); if (t.role === 'movieSound') t.clips.forEach(function (c){ sounds.push(c); }); });
+    sounds.forEach(function (s){
+      if (s.link || s.detached) return;
+      for (var i = 0; i < pics.length; i++){
+        var c = pics[i];
+        if ((c.asset || 'movie') !== (s.asset || 'movie') || !near(c.start, s.start) || !near(c.dur, s.dur)) continue;
+        if (c.link && sounds.some(function (x){ return x !== s && x.link === c.link; })) continue;
+        if (!c.link) c.link = newId('l');
+        s.link = c.link; n++; return;
+      }
+    });
+    return n;
+  }
+  var q = cloneProject(p);
+  return pass(q) ? q : p;
+}
+
 
 // ---------- voice timing ----------
 // Moves the voice track by deltaMs (positive = later) without touching anything else, so the "Voice timing"
@@ -1553,6 +1597,7 @@ function addOverlay(p, t, info, out){
     tr = { id: 't-ov' + k, kind: 'overlay', role: 'overlay', muted: false, hidden: false, volume: 1, locked: false, clips: [] }; q.tracks.push(tr);
   }
   var clip = Object.assign({ id: newId('c'), type: image ? 'freeze' : 'video', asset: asset, start: start, dur: d, in: 0, speed: 1 }, _AN ? _AN.OVERLAY : {});
+  if (!image) clip.vol = 1;   // Naki:one-clip: a video overlay brings its own sound (Volume in the overlay row changes it)
   tr.clips.push(clip); if (out){ out.id = clip.id; out.asset = asset; }
   return finish(q);
 }
@@ -2464,7 +2509,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   insertFreeze: insertFreeze, ensureMusic: ensureMusic, removeMusic: removeMusic,
   setOpacity: setOpacity, setTransform: setTransform, duplicateClip: duplicateClip, shiftVoice: shiftVoice, movieNeeded: movieNeeded, setMovieAsset: setMovieAsset, setReverse: setReverse, linkedClips: linkedClips, setKeyframeSeries: setKeyframeSeries, setDenoise: setDenoise, setMotionBlur: setMotionBlur, addPiece: addPiece, addCountdown: addCountdown, PIECES: PIECE_LIST.map(function (d){ return { key: d.key, label: d.label, numbered: !!d.numbered }; }), groupIds: groupIds, groupClips: groupClips, ungroupClips: ungroupClips, copyGroup: copyGroup, pasteGroup: pasteGroup, setSmooth: setSmooth, setCrop: setCrop, cropRect: cropRect, cleanCrop: cleanCrop, setAssetSync: setAssetSync, angleList: angleList, switchAngle: switchAngle, setAssetTts: setAssetTts, ttsOf: ttsOf, replaceSpeech: replaceSpeech, setStabilize: setStabilize, setGrade: setGrade, setGradeKf: setGradeKf, delGradeKf: delGradeKf, clearGradeKf: clearGradeKf, setAudioFx: setAudioFx, cleanAfx: cleanAfx, setOverlayPlace: setOverlayPlace, pipPlacement: pipPlacement, PIP_PRESETS: PIP_PRESETS, PIP_SIZES: PIP_SIZES, autoCutClip: autoCutClip, reframeClip: reframeClip,
   addCaptions: addCaptions, lyricLines: lyricLines, lyricsSpread: lyricsSpread, lyricsFromTaps: lyricsFromTaps, parseLrc: parseLrc, addCaptionLine: addCaptionLine, captionList: captionList, setCaptionStyle: setCaptionStyle, removeCaptions: removeCaptions,
-  parseSrt: parseSrt, toSrt: toSrt, detachAudio: detachAudio, captionTrackOf: captionTrackOf,
+  parseSrt: parseSrt, toSrt: toSrt, detachAudio: detachAudio, healLinks: healLinks, captionTrackOf: captionTrackOf,
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,

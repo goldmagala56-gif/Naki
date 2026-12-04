@@ -71,6 +71,7 @@ ok('cutting out a section moves everything after it earlier, exactly', () => {
     assert.strictEqual(q.durationMs, 100000 - gap);
     for (let i = 0; i < 25; i++) {
       const t = Math.floor(rnd() * q.durationMs), orig = t < a ? t : t + gap;
+      if (t >= a - 40 && t < a + 40) continue;   // Naki:one-clip: the sound is faded 40 ms either side of a cut, on purpose
       same(view(base, orig), view(q, t), 'cut ' + a + '-' + b + ' at ' + t);
     }
   }

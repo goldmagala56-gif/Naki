@@ -296,7 +296,7 @@ function buildCodes(p){
     u.inner.appendChild(ruler);
     p.tracks.forEach(function (tr){
       var row = mk('div', 'ed-row k-' + tr.role + (tr.hidden ? ' off' : '') + (tr.locked ? ' locked' : '')); row.style.height = rowH(tr) + 'px'; row.dataset.track = tr.id; if (soundMerged(tr)) row.style.display = 'none';   // Naki:merged-sound
-      tr.clips.forEach(function (c){ row.appendChild(clipEl(tr, c)); });
+      tr.clips.forEach(function (c){ var ce0 = clipEl(tr, c); if (tr.role === 'movieSound' && soundHasPicture(c)) ce0.style.display = 'none'; row.appendChild(ce0); });   // Naki:one-clip: attached sound lives inside its picture clip
       if (tr.role === 'movie' && E.hooks && E.hooks.pickVideo){   // CapCut style: a + after the last picture clip adds a video there
         var endT = 0; tr.clips.forEach(function (c){ endT = Math.max(endT, c.start + c.dur); });
         var plus = mk('button', 'ed-add', '+'); plus.type = 'button'; plus.setAttribute('aria-label', 'Add a video after this');
@@ -309,7 +309,8 @@ function buildCodes(p){
     layoutFixed(); placeHead(); renderLabels(); renderMix(); renderSelected(); updateButtons(); stickRuler();
   }
   // Naki:merged-sound: the Movie sound row is hidden while every sound clip on it is still attached to its picture.
-  function soundMerged(tr){ return !!(tr && tr.role === 'movieSound' && tr.clips.every(function (c){ return !!c.link; })); }
+  function soundHasPicture(c){ return !!(c && c.link && E.proj && P.linkedClips(E.proj, c.id).some(function (x){ return x && x.track.role === 'movie'; })); }   // Naki:one-clip
+  function soundMerged(tr){ return !!(tr && tr.role === 'movieSound' && tr.clips.every(soundHasPicture)); }
   function mergedSoundOf(tr){ var t = E.proj && E.proj.tracks.filter(function (x){ return soundMerged(x); })[0]; return tr && tr.role === 'movie' ? (t || null) : null; }
   function clipKind(tr, c){ return tr.kind === 'text' ? 'k-text' : tr.kind === 'video' ? (c.type === 'freeze' ? 'k-freeze' : 'k-video') : 'k-' + tr.role; }
     // ----- thumbnails and waveforms on the clips, hide / lock / mute on the rows -----
@@ -5417,7 +5418,7 @@ crop: { title: 'Crop', build: function (body){
         armTrim(E.drag);
       }, 300);
       
-      renderSelectionOnly();
+      renderSelectionOnly(true);   // Naki:one-clip: the preview layers are refreshed right after the tap, not inside it
     } else {
       if (ev.pointerType === 'touch' && (E.fixed || !(tg.closest && tg.closest('.ed-ruler')))) E.drag = { mode: 'tap', x0: ev.clientX, y0: ev.clientY, t: xToT(ev.clientX) };
 else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
@@ -5591,10 +5592,11 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       updateBigBtns();
     }, function (){ toast('Full screen was refused here. The big preview is on instead.'); });
   }
-  function renderSelectionOnly(){
+  function renderSelectionOnly(later){
     var els = E.ui.inner.querySelectorAll('.ed-clip');
     for (var i = 0; i < els.length; i++){ els[i].classList.toggle('sel', els[i].dataset.id === E.sel); els[i].classList.toggle('multi', !!(E.multi && E.multi[els[i].dataset.id])); }
-    renderSelected(); updateButtons(); syncDock(); try { syncOverlays(); } catch (e) {}
+    renderSelected(); updateButtons(); syncDock();
+    if (later) setTimeout(function (){ try { syncOverlays(); } catch (e) {} }, 0); else { try { syncOverlays(); } catch (e) {} }   // Naki:one-clip
   }
   function snapped(t){ var s = P.snapTime(E.proj, t, snapTh(), snapPts()); return s === t ? gridSnap(t) : s; }
   function onMove(ev){
@@ -5722,6 +5724,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     if (!E.root) build();
     opts = opts || {};
     var c = cacheFor(sess, opts);
+    try { var healed = P.healLinks ? P.healLinks(c.hist.cur) : c.hist.cur; if (healed !== c.hist.cur) c.hist.commit(healed); } catch (e) {}   // Naki:one-clip: loose sound clips are attached to their picture
     E.hist = c.hist; E.proj = c.hist.cur; E.sess = sess; E.sel = null; E.t = 0; E.playing = false; E.quiet = null; E.voiceDurMs = opts.voiceDurMs || null;
     E.quietDb = -42; (sess.events || []).forEach(function (e){ if (e.type === 'duck' && typeof e.thresholdDb === 'number') E.quietDb = e.thresholdDb; });
     var m = E.hooks.movie; E.home = m.parentNode ? { parent: m.parentNode, next: m.nextSibling } : null;
