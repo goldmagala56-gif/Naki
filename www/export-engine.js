@@ -366,6 +366,23 @@ function planToJobs(plan, movieInfo, opts) {
     return parts.join(',');
   }
   // How a picture is fitted to the frame: a filter chain (text), or for a blurred background a graph (an object with .graph(in, out)).
+  // Naki:cut-main-ffmpeg: the person of a picture-line video over a colour, a blurred copy of the picture, or navy (the Format colour when there is one).
+  function cutPicture(sp, id, speed, spanSec) {
+    var a = assetOf(sp), srcH = (a && a.height) || movieInfo.height || 720, cb = sp.cut.bg, cbt = cb && cb.type, t0 = clampFor(sp, sp.movieStart).toFixed(3), len = (spanSec * speed + 1.5).toFixed(3);
+    var file = 'cut' + id + '.ts', fc = [];
+    fc.push('[1:v]format=gray[cm0]', '[0:v]format=rgba,split=2[cs0][cs1]', '[cm0][cs0]scale2ref[cms][cb0]', '[cb0][cms]alphamerge[cper]');
+    if (cbt === 'blur') {
+      var lr = Math.max(1, Math.round((srcH * 0.012 + (cb.amount == null ? 50 : cb.amount) / 100 * srcH * 0.04) / 8));
+      fc.push('[cs1]scale=trunc(iw/16)*2:trunc(ih/16)*2,boxblur=' + lr + ':2[bgs]');
+    } else {
+      var hexc = (cbt === 'color' && _FMT) ? _FMT.ffmpegHex(cb.color || '#000000') : (bg.type === 'color' ? padHex : '0x111b24');
+      fc.push('[cs1]drawbox=x=0:y=0:w=iw:h=ih:color=' + hexc + ':t=fill[bgs]');
+    }
+    fc.push('[bgs][cper]scale2ref[bgx][pp]', '[bgx][pp]overlay=shortest=1:format=auto,format=yuv420p[o]');
+    return { file: file, job: { label: 'cut-out ' + id, produces: file, args: ['-ss', t0, '-t', len, '-i', fileOf(sp),
+      '-ss', t0, '-t', len, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', sp.cut.mw + 'x' + sp.cut.mh, '-framerate', String(sp.cut.fps), '-i', sp.cut.raw,
+      '-filter_complex', fc.join(';'), '-map', '[o]', '-an', '-c:v', 'libx264', '-preset', preset, '-crf', '18', '-pix_fmt', 'yuv420p', '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', file] } };
+  }
   function pictureFit(sp) {
     if (bgImgFile) return { graph: function (a, b) { return _FMT.imageGraph(a, b, width, height, transformPre(sp), bgImgFile, FPS); } };   // Naki:bg-image
     return blur ? { graph: function (a, b) { return _FMT.blurGraph(a, b, width, height, transformPre(sp)); } } : transformFit(sp);
@@ -507,8 +524,12 @@ function planToJobs(plan, movieInfo, opts) {
         rv.jobs.forEach(function (j) { jobs.push(j); });
         jobs.push({ label: 'picture ' + (i + 1), produces: vfile, files: rv.files, cleanup: rv.chunks,
           args: pictureArgs(rv.sourceArgs, 'null', nFrames, vfile, sp, spanSec, 1, 1, 0, sp.movieStart >= 100) });
-      } else jobs.push({ label: 'picture ' + (i + 1), produces: vfile,
-        args: pictureArgs(['-ss', clampFor(sp, sp.movieStart).toFixed(3), '-i', fileOf(sp)], pictureFit(sp), nFrames, vfile, sp, spanSec, speed, Math.ceil(spanSec + 1)) });
+      } else {
+        var srcArgs = ['-ss', clampFor(sp, sp.movieStart).toFixed(3), '-i', fileOf(sp)];
+        if (sp.cut && sp.cut.raw && sp.cut.mw) { var cpj = cutPicture(sp, id, speed, spanSec); jobs.push(cpj.job); srcArgs = ['-i', cpj.file]; }   // Naki:cut-main-ffmpeg
+        jobs.push({ label: 'picture ' + (i + 1), produces: vfile,
+          args: pictureArgs(srcArgs, pictureFit(sp), nFrames, vfile, sp, spanSec, speed, Math.ceil(spanSec + 1)) });
+      }
     } else if (sp.type === 'freeze' && sp.image) {   // a photo: the picture file is looped, so zoom / pan keyframes (Ken Burns) move frame by frame
       jobs.push({ label: 'photo ' + (i + 1), produces: vfile,
         args: pictureArgs(['-loop', '1', '-framerate', String(FPS), '-t', (spanSec + 1).toFixed(3), '-i', fileOf(sp)], pictureFit(sp), nFrames, vfile, sp, spanSec, 1, 0) });
@@ -769,6 +790,18 @@ var NakiExport = (function () {
     for (var oi = 0; oi < ovIds.length; oi++) { say('Loading your overlay...'); ffmpeg.writeFile(ovIds[oi] + '.in', await fetchFile(opts.overlayFiles[ovIds[oi]])); extra.push(ovIds[oi] + '.in'); }
     if (_MT) { var cuti = 0; for (var cj = 0; cj < (plan.overlays || []).length; cj++) { var co = plan.overlays[cj]; if (!co.cut || !opts.overlayFiles || !opts.overlayFiles[co.cut.m]) { delete co.cut; continue; }   // Naki:video-cutout: the cut-out, as a raw grey video for alphamerge
       try { say('Preparing the cut-out...'); var cm = await _MT.fromFile(opts.overlayFiles[co.cut.m]), rn = 'cut' + (cuti++) + '.raw'; ffmpeg.writeFile(rn, _MT.rawGray(cm, co.cut)); extra.push(rn); co.cut.raw = rn; co.cut.mw = cm.w; co.cut.mh = cm.h; co.cut.fps = cm.fps; } catch (ce) { delete co.cut; } } }
+    if (_MT) {   // Naki:cut-main-ffmpeg: the same for videos on the picture line
+      var cvCache = {}, cvN = 0;
+      for (var cv = 0; cv < (plan.video || []).length; cv++) {
+        var svp = plan.video[cv]; if (!svp.cut) continue;
+        if (!opts.overlayFiles || !opts.overlayFiles[svp.cut.m] || svp.reverse) { delete svp.cut; continue; }
+        var cvKey = JSON.stringify(svp.cut);
+        try {
+          if (!cvCache[cvKey]) { say('Preparing the cut-out...'); var cvm = await _MT.fromFile(opts.overlayFiles[svp.cut.m]), cvName = 'cutv' + (cvN++) + '.raw'; ffmpeg.writeFile(cvName, _MT.rawGray(cvm, svp.cut)); extra.push(cvName); cvCache[cvKey] = { raw: cvName, mw: cvm.w, mh: cvm.h, fps: cvm.fps }; }
+          var cvc = cvCache[cvKey]; svp.cut.raw = cvc.raw; svp.cut.mw = cvc.mw; svp.cut.mh = cvc.mh; svp.cut.fps = cvc.fps;
+        } catch (cve) { delete svp.cut; }
+      }
+    }
     var sfxNames = Object.keys(opts.sfxFiles || {});
     for (var si = 0; si < sfxNames.length; si++) { say('Loading your sound effects...'); ffmpeg.writeFile(sfxNames[si], await fetchFile(opts.sfxFiles[sfxNames[si]])); extra.push(sfxNames[si]); }
 

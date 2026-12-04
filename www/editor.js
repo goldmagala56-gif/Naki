@@ -411,6 +411,9 @@ else if (wpx >= 16) e.appendChild(mk('span', 'ed-cl ed-code', code));
 if (wpx < 44) e.classList.add('tiny');
     if (tr.role === 'voice'){ var cv = mk('canvas'); e.appendChild(cv); drawWave(cv, c); } else { try { decorateClip(e, tr, c); } catch (err){ console.warn('clip picture/waveform failed', err); } }
     if (c.kf){ var kts = {}; Object.keys(c.kf).forEach(function (k){ c.kf[k].forEach(function (pt){ kts[pt[0]] = 1; }); }); Object.keys(kts).forEach(function (t0){ var kd = mk('i', 'ed-kf'); kd.style.left = (t0 * E.ppm) + 'px'; kd.dataset.t = t0; e.appendChild(kd); }); }
+    if (tr.role === 'movie' && c.link){   // Naki:pic-volume-kf: the keyframes of the attached sound show on the picture clip
+      P.linkedClips(E.proj, c.id).forEach(function (lf){ if (!lf || lf.track.role !== 'movieSound' || !lf.clip.kf || !lf.clip.kf.volume) return; lf.clip.kf.volume.forEach(function (pt){ var kd = mk('i', 'ed-kf'); kd.style.left = (pt[0] * E.ppm) + 'px'; kd.dataset.t = pt[0]; e.appendChild(kd); }); });
+    }
     add(e, mk('i', 'ed-h ed-hl'), mk('i', 'ed-h ed-hr'));
     return e;
   }
@@ -1119,6 +1122,7 @@ function zoomToSel(){
         { id: 'edAddText', label: 'Add text', icon: G.addText, run: addText },
         { id: 'edTextTpl', label: 'Templates', icon: G.style, run: function (){ openPanel('templates'); } },
         { id: 'edCaptions', label: 'Captions', icon: G.captions, run: function (){ openPanel('captions'); } },
+        { id: 'edLyrics', label: 'Auto lyrics', icon: G.music, run: function (){ openPanel('lyrics'); } },   // Naki:auto-lyrics
         { id: 'edPieces', label: 'Intro / outro', icon: G.piece, run: function (){ openPanel('pieces'); } },
         { id: 'edTextEdit', label: 'Edit', icon: G.pencil, run: function (){ openPanel('textedit'); }, disabled: !isText },
         { id: 'edTextStyle', label: 'Style', icon: G.style, run: function (){ openPanel('textstyle'); }, disabled: !isText },
@@ -1335,8 +1339,12 @@ function zoomToSel(){
       var c = needPicture(body); if (!c) return;
       var snd = P.linkedClips(E.hist.cur, c.id).filter(function (f){ return f.track.kind === 'audio'; }).map(function (f){ return f.clip.id; });
       if (!snd.length){ body.appendChild(mk('div', 'ed-hint', 'A paused picture has no movie sound.')); return; }
-      var first = P.findClip(E.hist.cur, snd[0]).clip, setVol = function (x){ var q = E.hist.cur; snd.forEach(function (id){ q = P.setClipProps(q, id, { volume: x / 100 }); }); return q; };
-      body.appendChild(sliderRow('Movie sound', 0, 200, 5, Math.round((first.volume != null ? first.volume : 1) * 100), pct, function (x){ live(setVol(x)); }, function (x){ commit(setVol(x)); }));
+      var first = P.findClip(E.hist.cur, snd[0]).clip;   // Naki:pic-volume-kf
+      var kfOn = function (q, id){ var k = P.findClip(q, id).clip.kf; return !!(k && k.volume && k.volume.length); };
+      var setVol = function (x){ var q = E.hist.cur; snd.forEach(function (id){ q = kfOn(q, id) ? P.setAnimated(q, id, 'volume', x / 100, relNow(P.findClip(q, id).clip)) : P.setClipProps(q, id, { volume: x / 100 }); }); return q; };
+      body.appendChild(sliderRow('Movie sound', 0, 200, 5, Math.round((NANIM ? NANIM.valueOf(first, 'audio', 'volume', relNow(first)) : (first.volume != null ? first.volume : 1)) * 100), pct, function (x){ live(setVol(x)); }, function (x){ commit(setVol(x)); }));
+      body.appendChild(keyframeActions(first, 'volume'));
+      body.appendChild(mk('div', 'ed-hint', 'Move the playhead, tap Add keyframe, then change the volume. The sound glides between keyframes, so you can lower it for a line and bring it back.'));
     } },
     frame: { title: 'Zoom', build: function (body){
       var c = needPicture(body); if (!c) return;
@@ -2128,6 +2136,26 @@ crop: { title: 'Crop', build: function (body){
       }));
       body.appendChild(mk('div', 'ed-hint', 'The word being spoken lights up in this colour, on every caption. Each word gets its share of the line by its length, so check the timing against your voice. Not used on captions that have a text animation.'));
     } },
+    lyrics: { title: 'Auto lyrics', build: function (body){   // Naki:auto-lyrics
+      var ly = E.lyr, tap = !!(ly && ly.active);
+      if (tap){
+        var cur = ly.lines[ly.taps.length], nxt = ly.lines[ly.taps.length + 1];
+        var big = mk('div'); big.style.cssText = 'font-size:20px;font-weight:700;text-align:center;margin:8px 0;min-height:52px'; big.textContent = cur != null ? cur : 'Done';
+        var nx = mk('div', 'ed-hint'); nx.textContent = nxt != null ? 'Next: ' + nxt : '';
+        var cnt = mk('div', 'ed-hint'); cnt.textContent = 'Line ' + Math.min(ly.taps.length + 1, ly.lines.length) + ' of ' + ly.lines.length + '. Tap the button the moment each line starts.';
+        ly.view = { big: big, nx: nx, cnt: cnt }; body.appendChild(big); body.appendChild(nx); body.appendChild(cnt);
+        body.appendChild(actions([{ id: 'edLyricTap', label: 'Next line \u25b6', run: lyricTap }, { id: 'edLyricUndo', label: 'Undo tap', run: lyricUndoTap }, { id: 'edLyricStop', label: 'Cancel', run: lyricStop }]));
+        return;
+      }
+      var ta = mk('textarea', 'ed-textin'); ta.rows = 6; ta.value = (ly && ly.text) || ''; ta.placeholder = 'Paste the lyrics here, one line per caption';
+      ta.setAttribute('aria-label', 'Lyrics'); ta.style.cssText = 'width:100%;box-sizing:border-box;margin:6px 0'; ta.oninput = function (){ E.lyr = Object.assign(E.lyr || {}, { text: ta.value }); };
+      body.appendChild(ta);
+      body.appendChild(actions([
+        { id: 'edLyricTapStart', label: 'Tap along', run: function (){ lyricStart(ta.value); } },
+        { id: 'edLyricSpread', label: 'Spread over music', run: function (){ lyricSpread(ta.value); } },
+        { id: 'edLyricLrc', label: 'Import .lrc', run: lyricImportLrc }]));
+      body.appendChild(mk('div', 'ed-hint', 'Naki does not listen to the song. You give the words and Naki times them. Tap along: the music plays and you tap as each line starts (most exact). Spread over music: a quick first draft by line length. Import .lrc: a lyrics file that already has times. The lines become Captions, so you can style and fix them there.'));
+    } },
     captions: { title: 'Captions', build: function (body){
       var list = P.captionList(E.hist.cur);
       body.appendChild(actions([{ id: 'edCapAdd', label: 'Add line here', run: addCaptionHere }, { id: 'edCapImport', label: 'Import .srt / .vtt', run: importSrtFile }, { id: 'edCapExport', label: 'Save .srt', run: exportSrtFile }, { id: 'edCapExportVtt', label: 'Save .vtt', run: exportVttFile }]));
@@ -2251,7 +2279,7 @@ crop: { title: 'Crop', build: function (body){
   } };
   flatRow('text', function (f, by){ return (f && f.track.kind === 'text')
     ? ['edTextEdit', 'edTextStyle', 'edTextAnim', 'edTextFx', 'edTextTrack', 'edTextSpeak', 'edTextDup', 'edTextDel']
-    : ['edAddText', 'edTextTpl', 'edCaptions', 'edPieces', 'edTextList']; });
+    : ['edAddText', 'edTextTpl', 'edCaptions', 'edLyrics', 'edPieces', 'edTextList']; });
   flatRow('sticker', function (f){ return (f && f.track.kind === 'sticker')
     ? ['edStickerEdit', 'edStickerAnim', 'edStickerTrack', 'edStickerDup', 'edStickerDel']
     : ['edAddSticker']; });
@@ -4636,7 +4664,7 @@ crop: { title: 'Crop', build: function (body){
   }
   // When a clip is selected, its own tools come first and the "add something" tools go to the end, so Edit is never hidden off to the right.
   (function (){
-    var CREATE = { overlay: ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddDraw'], sticker: ['edAddSticker'], fx: ['edAddFx'], text: ['edAddText', 'edTextTpl', 'edCaptions'] };
+    var CREATE = { overlay: ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddDraw'], sticker: ['edAddSticker'], fx: ['edAddFx'], text: ['edAddText', 'edTextTpl', 'edCaptions', 'edLyrics'] };
     var WHICH = { overlay: function (){ return selOverlay(); }, sticker: function (){ return selSticker(); }, fx: function (){ return selFx(); }, text: function (){ return selText(); } };
     Object.keys(CREATE).forEach(function (k){
       var orig = ROWS[k];
@@ -4783,6 +4811,50 @@ crop: { title: 'Crop', build: function (body){
     if (q === E.hist.cur && !out.added){ toast('None of the lines fit the video.'); renderDock(); return; }
     commit(q); openPanel('captions', 'text');
     toast(out.added + ' caption line' + (out.added === 1 ? '' : 's') + ' added. Check them, speech recognition makes mistakes.', 8000);
+  }
+  // Naki:auto-lyrics: where the music is (the selected sound clip, else the first music clip, else the whole video).
+  function lyricSpan(){
+    var f = E.sel && P.findClip(E.proj, E.sel), c = f && f.track.kind === 'audio' && f.track.role === 'music' ? f.clip : null;
+    if (!c){ var mt = E.proj.tracks.filter(function (t){ return t.role === 'music' && t.clips.length; })[0]; c = mt && mt.clips[0]; }
+    return c ? { start: c.start, end: c.start + c.dur, music: true } : { start: 0, end: E.proj.durationMs, music: false };
+  }
+  function lyricApply(items, how){
+    if (!items.length){ toast('No lyric lines were found.'); return false; }
+    var had = P.captionList(E.hist.cur).length;
+    if (had && !confirm('Replace your ' + had + ' caption lines with the ' + items.length + ' lyric lines?')) return false;
+    var out = {}, q = P.addCaptions(E.hist.cur, items, { replace: true }, out);
+    if (q === E.hist.cur && !out.added){ toast('None of the lines fit the video.'); return false; }
+    commit(q); openPanel('captions', 'text');
+    toast(out.added + ' lyric line' + (out.added === 1 ? '' : 's') + ' added as captions' + (out.skipped ? ' (' + out.skipped + ' did not fit)' : '') + '. ' + how, 8000);
+    return true;
+  }
+  function lyricSpread(text){
+    var lines = P.lyricLines(text); if (!lines.length){ toast('Paste the lyrics first.'); return; }
+    var sp = lyricSpan(); lyricApply(P.lyricsSpread(lines, sp.start, sp.end), sp.music ? 'Spread over your music. Use Tap along for exact timing.' : 'No music was found, so they are spread over the whole video.');
+  }
+  function lyricStart(text){
+    var lines = P.lyricLines(text); if (!lines.length){ toast('Paste the lyrics first.'); return; }
+    var sp = lyricSpan(); E.lyr = { text: text, lines: lines, taps: [], active: true, span: sp };
+    seek(sp.start); play(); openPanel('lyrics', 'text');
+  }
+  function lyricTap(){
+    var ly = E.lyr; if (!ly || !ly.active) return;
+    ly.taps.push(E.t);
+    if (ly.taps.length >= ly.lines.length){ var items = P.lyricsFromTaps(ly.lines, ly.taps, 3000); pause(); ly.active = false; ly.taps = []; if (!lyricApply(items, 'Timed from your taps.')) openPanel('lyrics', 'text'); return; }
+    if (ly.view){ ly.view.big.textContent = ly.lines[ly.taps.length]; ly.view.nx.textContent = ly.lines[ly.taps.length + 1] != null ? 'Next: ' + ly.lines[ly.taps.length + 1] : ''; ly.view.cnt.textContent = 'Line ' + (ly.taps.length + 1) + ' of ' + ly.lines.length + '. Tap the button the moment each line starts.'; }
+  }
+  function lyricUndoTap(){ var ly = E.lyr; if (!ly || !ly.active || !ly.taps.length) return; ly.taps.pop(); openPanel('lyrics', 'text'); }
+  function lyricStop(){ var ly = E.lyr; if (ly){ ly.active = false; ly.taps = []; } pause(); openPanel('lyrics', 'text'); }
+  function lyricImportLrc(){
+    var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.lrc,text/plain';
+    inp.onchange = function (){
+      var f = inp.files && inp.files[0]; if (!f) return;
+      (f.text ? f.text() : new Promise(function (res){ var r = new FileReader(); r.onload = function (){ res(r.result); }; r.readAsText(f); })).then(function (t){
+        var items = P.parseLrc(t); if (!items.length){ toast('No timed lines were found. An .lrc file has lines like [01:23.45] words.'); return; }
+        lyricApply(items, 'Times come from the .lrc file.');
+      });
+    };
+    inp.click();
   }
   // Works for any language: a caption slot for every stretch where you were talking. You type the words.
   function markSpeech(){

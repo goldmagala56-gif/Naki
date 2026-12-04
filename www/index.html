@@ -2115,7 +2115,7 @@ function runExport(plan, ffmpegOpts, webcodecsOpts, movieFile, voiceBlob, callba
   // cannot, so a project that uses any of those goes straight to ffmpeg, or those edits would vanish.
   function viaFfmpeg(why){
     console.warn('using the compatible export engine:', why);
-    if ((plan.video || []).some(function(s){ return s.cut; })) toast('This export method cannot cut out the background of a video on the picture line, so that video shows uncut. Overlays are cut out. A phone or computer with the fast export shows it cut.', 12000);   // Naki:tidy
+    if ((plan.video || []).some(function(s){ return s.cut && s.reverse; })) toast('This export method cannot cut out the background of a REVERSED video on the picture line, so that video shows uncut. A phone or computer with the fast export shows it cut.', 12000);   // Naki:cut-main-ffmpeg   // Naki:tidy
     S.lastExport.engine = 'compatible'; S.lastExport.why = why;
     toast('Using the compatible export engine so all your edits are included. This can take longer.', 6000);
     return loadExportEngine().then(function(){ return NakiExport.run(movieFile, voiceBlob, plan, ffmpegOpts, callbacks); }).catch(function(err){ if (typeof NakiExport === 'undefined') throw err;

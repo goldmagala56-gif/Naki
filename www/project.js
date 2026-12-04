@@ -1075,6 +1075,34 @@ function addCaptions(p, items, opts, out){
   if (!added && !opts.replace) return p;
   return finish(q);
 }
+// Naki:auto-lyrics: lyrics text -> lines (blank lines and [Chorus] style markers dropped).
+function lyricLines(text){
+  return String(text == null ? '' : text).split(/\r?\n/).map(function (l){ return l.trim(); }).filter(function (l){ return l && !/^\[[^\]0-9][^\]]*\]$/.test(l) && !/^\([^)]*\)$/.test(l); });
+}
+// Lines spread over startMs..endMs, each line getting time in proportion to its length (a short line still gets a fair share).
+function lyricsSpread(lines, startMs, endMs){
+  var n = lines.length; if (!n || !(endMs > startMs)) return [];
+  var w = lines.map(function (l){ return Math.max(10, l.length); }), tot = w.reduce(function (a, b){ return a + b; }, 0), t = startMs, out = [];
+  lines.forEach(function (l, i){ var d = (endMs - startMs) * w[i] / tot; out.push({ startMs: Math.round(t), endMs: Math.round(t + d), text: l }); t += d; });
+  return out;
+}
+// Tap times (one per line, ms) -> captions: each line lasts until the next tap; the last one lasts lastMs (default 3 s).
+function lyricsFromTaps(lines, taps, lastMs){
+  var out = []; for (var i = 0; i < lines.length && i < taps.length; i++) out.push({ startMs: Math.round(taps[i]), endMs: Math.round(i + 1 < taps.length ? taps[i + 1] : taps[i] + (lastMs || 3000)), text: lines[i] });
+  return out;
+}
+// .lrc text -> captions. [mm:ss.xx] or [mm:ss] before a line (several stamps = the line repeats), [offset:ms] is honoured, other [ar:...] tags are ignored.
+function parseLrc(text){
+  var off = 0, rows = [];
+  String(text == null ? '' : text).split(/\r?\n/).forEach(function (raw){
+    var line = raw.trim(), om = /^\[offset:\s*([+-]?\d+)\s*\]/i.exec(line); if (om){ off = +om[1]; return; }
+    var stamps = [], re = /^\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/, m;
+    while ((m = re.exec(line))){ var frac = m[3] ? +(m[3] + '00').slice(0, 3) : 0; stamps.push((+m[1]) * 60000 + (+m[2]) * 1000 + frac); line = line.slice(m[0].length).trim(); }
+    if (stamps.length && line) stamps.forEach(function (t0){ rows.push({ t: t0, text: line }); });
+  });
+  rows.sort(function (a, b){ return a.t - b.t; });
+  return rows.map(function (r, i){ var s0 = Math.max(0, r.t - off); return { startMs: s0, endMs: i + 1 < rows.length ? Math.max(s0 + 300, rows[i + 1].t - off) : s0 + 3000, text: r.text }; });
+}
 // One caption line at time t (it moves past a caption that is already there, and stops where the next one starts).
 function addCaptionLine(p, t, dur, out){
   t = Math.round(t); dur = Math.round(dur || 2500);
@@ -2435,7 +2463,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   addTextClip: addTextClip, setTextProps: setTextProps, textsAt: textsAt, setClipSpeed: setClipSpeed, setVFade: setVFade, setFilter: setFilter,
   insertFreeze: insertFreeze, ensureMusic: ensureMusic, removeMusic: removeMusic,
   setOpacity: setOpacity, setTransform: setTransform, duplicateClip: duplicateClip, shiftVoice: shiftVoice, movieNeeded: movieNeeded, setMovieAsset: setMovieAsset, setReverse: setReverse, linkedClips: linkedClips, setKeyframeSeries: setKeyframeSeries, setDenoise: setDenoise, setMotionBlur: setMotionBlur, addPiece: addPiece, addCountdown: addCountdown, PIECES: PIECE_LIST.map(function (d){ return { key: d.key, label: d.label, numbered: !!d.numbered }; }), groupIds: groupIds, groupClips: groupClips, ungroupClips: ungroupClips, copyGroup: copyGroup, pasteGroup: pasteGroup, setSmooth: setSmooth, setCrop: setCrop, cropRect: cropRect, cleanCrop: cleanCrop, setAssetSync: setAssetSync, angleList: angleList, switchAngle: switchAngle, setAssetTts: setAssetTts, ttsOf: ttsOf, replaceSpeech: replaceSpeech, setStabilize: setStabilize, setGrade: setGrade, setGradeKf: setGradeKf, delGradeKf: delGradeKf, clearGradeKf: clearGradeKf, setAudioFx: setAudioFx, cleanAfx: cleanAfx, setOverlayPlace: setOverlayPlace, pipPlacement: pipPlacement, PIP_PRESETS: PIP_PRESETS, PIP_SIZES: PIP_SIZES, autoCutClip: autoCutClip, reframeClip: reframeClip,
-  addCaptions: addCaptions, addCaptionLine: addCaptionLine, captionList: captionList, setCaptionStyle: setCaptionStyle, removeCaptions: removeCaptions,
+  addCaptions: addCaptions, lyricLines: lyricLines, lyricsSpread: lyricsSpread, lyricsFromTaps: lyricsFromTaps, parseLrc: parseLrc, addCaptionLine: addCaptionLine, captionList: captionList, setCaptionStyle: setCaptionStyle, removeCaptions: removeCaptions,
   parseSrt: parseSrt, toSrt: toSrt, detachAudio: detachAudio, captionTrackOf: captionTrackOf,
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,

@@ -1,0 +1,21 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const ed = fs.readFileSync(path.join(__dirname, '..', 'www', 'editor.js'), 'utf8').replace(/\r\n/g, '\n'); new vm.Script(ed, { filename: 'editor.js' });
+['edLyrics', 'edLyricTap', 'edLyricTapStart', 'edLyricSpread', 'edLyricLrc'].forEach(id => assert(ed.includes("id: '" + id + "'"), id));
+assert(ed.includes("'edCaptions', 'edLyrics', 'edPieces'"), 'in the Text row');
+const P = require('../www/project.js');
+assert.deepStrictEqual(P.lyricLines('[Chorus]\n  Hello world \n\n(x2)\nSecond line\n'), ['Hello world', 'Second line'], 'blank lines and [markers] dropped');
+const sp = P.lyricsSpread(['aaaa aaaa a', 'bbbbbbbbbbbbbbbbbbbbbbbbb'], 1000, 11000);
+assert.strictEqual(sp.length, 2); assert.strictEqual(sp[0].startMs, 1000); assert.strictEqual(sp[1].endMs, 11000); assert.strictEqual(sp[0].endMs, sp[1].startMs); assert(sp[1].endMs - sp[1].startMs > sp[0].endMs - sp[0].startMs, 'longer line gets more time');
+assert.deepStrictEqual(P.lyricsSpread([], 0, 1000), []); assert.deepStrictEqual(P.lyricsSpread(['a'], 500, 500), []);
+const tp = P.lyricsFromTaps(['one', 'two', 'three'], [1000, 4000, 9000], 2000);
+assert.deepStrictEqual(tp.map(x => [x.startMs, x.endMs, x.text]), [[1000, 4000, 'one'], [4000, 9000, 'two'], [9000, 11000, 'three']]);
+const lrc = P.parseLrc('[ar:Someone]\n[offset:+500]\n[00:10.50] First\n[01:00] Second\n[00:05.5][00:30.00] Repeat\n');
+assert.deepStrictEqual(lrc.map(x => [x.startMs, x.text]), [[5000, 'Repeat'], [10000, 'First'], [29500, 'Repeat'], [59500, 'Second']], JSON.stringify(lrc));
+assert.strictEqual(lrc[0].endMs, 10000); assert.strictEqual(lrc[3].endMs, 62500);
+assert.deepStrictEqual(P.parseLrc('just words\nno stamps'), []);
+// they become real captions
+const base = { naki: 'project', version: 1, fps: 30, durationMs: 20000, levels: [], assets: { movie: { type: 'video', durMs: 20000 } }, tracks: [{ id: 't-movie', kind: 'video', role: 'movie', clips: [{ id: 'c1', type: 'video', asset: 'movie', start: 0, dur: 20000, in: 0, speed: 1 }] }] };
+const out = {}, q = P.addCaptions(base, P.lyricsSpread(['la la la', 'na na na', 'oh oh oh'], 2000, 14000), { replace: true }, out);
+assert.strictEqual(out.added, 3); assert.deepStrictEqual(P.captionList(q).map(c => c.text), ['la la la', 'na na na', 'oh oh oh']); assert.deepStrictEqual(P.validate(q), []);
+console.log('auto-lyrics.test.js passed');
