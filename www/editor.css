@@ -426,3 +426,54 @@ svg[aria-label="Colour curve"] circle{stroke-width:2.5}
 /* Naki:tidy: the keyframe bar is just the diamond (with arrows and easing only when there is something to step through), at the right, with no line under it */
 .ed-kfbar{justify-content:flex-end;gap:6px;padding:2px 10px;border-bottom:0}
 .ed-kfbar .ed-kfb{width:32px;height:32px}
+
+/* Naki:curves-ui — one tidy look for the three graphs (speed curve, colour curve, keyframe easing), modelled on CapCut.
+   Doubled class names are on purpose: they beat the older copies of these rules inside index.html. */
+.ed-pbody:has(> svg.ed-curve)::before,.ed-pbody:has(> svg[aria-label="Colour curve"])::before,.ed-easebox::before{display:none!important;content:none!important}
+
+/* preset tiles (speed and colour curves) */
+.ed-cgal{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 4px}
+.ed-cgal::-webkit-scrollbar{display:none}
+.ed-sw>.ed-cgal{width:100%}
+.ed-cgt{flex:0 0 68px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 4px 5px;border:1.5px solid transparent;border-radius:10px;background:var(--panel-2);color:var(--cc,#ffab2e);font:inherit;cursor:pointer;touch-action:manipulation}
+.ed-cgt:active{transform:scale(.97)}
+.ed-cgt svg{width:56px;height:34px;display:block}
+.ed-cgt span{font-size:10.5px;font-weight:650;color:var(--dim);white-space:nowrap}
+.ed-cgt.on{border-color:var(--cc,#ffab2e);background:rgba(255,255,255,.07)}
+.ed-cgt.on span{color:var(--chalk)}
+.ed-cgal.tone .ed-cgt{color:var(--cc,#fff)}
+
+/* speed curve graph */
+.ed-pbody > svg.ed-curve.ed-curve{width:100%;height:auto;max-height:none;aspect-ratio:300/150;background:#0a0e13;border:1px solid var(--line);border-radius:12px}
+svg.ed-curve.ed-curve .ed-cg{stroke:rgba(255,255,255,.08);stroke-width:1}
+svg.ed-curve.ed-curve .ed-cg.one{stroke:rgba(255,255,255,.5);stroke-dasharray:4 4}
+svg.ed-curve.ed-curve .ed-ct{fill:#8b95a1;font-size:9px;font-weight:600}
+svg.ed-curve.ed-curve .ed-carea.fast{fill:rgba(255,171,46,.16);stroke:none}
+svg.ed-curve.ed-curve .ed-carea.slow{fill:rgba(77,163,255,.16);stroke:none}
+svg.ed-curve.ed-curve .ed-cnote{font-size:8.5px;font-weight:700;letter-spacing:.02em}
+svg.ed-curve.ed-curve .ed-cnote.fast{fill:rgba(255,171,46,.75)}
+svg.ed-curve.ed-curve .ed-cnote.slow{fill:rgba(77,163,255,.8)}
+svg.ed-curve.ed-curve .ed-cpath{fill:none;stroke:#fff;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;filter:none}
+svg.ed-curve.ed-curve .ed-cnow{stroke:rgba(255,255,255,.55);stroke-width:1}
+svg.ed-curve.ed-curve .ed-cnowdot{fill:var(--mango);stroke:#0a0e13;stroke-width:1.5}
+svg.ed-curve.ed-curve .ed-cdot{fill:#fff;stroke:#0a0e13;stroke-width:2;cursor:grab}
+svg.ed-curve.ed-curve .ed-cdot.sel{fill:var(--mango);stroke:#fff}
+.ed-pbody > .ed-cread,.ed-pbody > .ed-hint:not(.ed-cfoot):not(.ed-ezfoot){font-size:12.5px;color:var(--chalk);text-align:center;font-variant-numeric:tabular-nums}
+.ed-cfoot,.ed-ezfoot{font-size:11.5px;color:var(--dim);text-align:center}
+
+/* keyframe graphs: tiles on top, the graph beside its readout and a moving ball */
+.ed-easebox{display:grid;gap:8px;margin-top:2px}
+.ed-ezgal{gap:8px}
+.ed-ezt{flex:0 0 68px;border:1.5px solid transparent;color:#a78bfa;padding:7px 4px 5px;gap:4px}
+.ed-ezt svg{width:56px;height:34px}
+.ed-ezt span{font-size:10.5px}
+.ed-ezt.on{background:rgba(167,139,250,.14);border-color:#a78bfa;color:#a78bfa}
+.ed-ezt.on span{color:var(--chalk)}
+.ed-ezrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+.ed-easebox .ed-ezrow svg.ed-ease{width:100%;height:auto;max-width:none;aspect-ratio:200/170;background:#0a0e13;border:1px solid var(--line);border-radius:12px}
+.ed-ezside{display:grid;gap:10px;align-content:start;min-width:0}
+.ed-ezread{white-space:pre-line;font-size:12.5px;line-height:1.45;color:var(--dim);font-variant-numeric:tabular-nums}
+.ed-ezread::first-line{color:var(--chalk);font-weight:700;font-size:14px}
+.ed-ezside .ed-ezprev{height:22px;border-radius:11px}
+.ed-ezside .ed-ezprev i{top:3px;width:16px;height:16px}
+.ed-ezside .ed-actions .ed-btn{min-height:34px;font-size:12.5px;padding:0 10px}

@@ -1998,13 +1998,13 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(sliderRow('Shadow', 0, 100, 1, shad, pct, function (v){ live(fx({ chroma: { blend: v / 100 * 0.5 } })); }, function (v){ commit(fx({ chroma: { blend: v / 100 * 0.5 } })); }));
       body.appendChild(mk('div', 'ed-hint', 'Drag the circle over the colour to remove. Intensity: how far from that colour is still removed (raise it until the screen is gone). Shadow: how soft the edge is, so soft shadows and hair stay (lower it for a sharp cut). The exported video can differ slightly from this preview.'));
     } },
-    keyease: { title: 'Keyframe easing', build: function (body){
+    keyease: { title: 'Graphs', build: function (body){
       var f = E.sel && P.findClip(E.proj, E.sel);
       if (!f || !P.keyframesHere){ body.appendChild(mk('div', 'ed-hint', 'Tap a clip with keyframes first.')); return; }
       var c = f.clip, here = P.keyframesHere(E.hist.cur, c.id, relNow(c)), ez = here.length ? easeBlock(c, here[0], true) : null;
       if (!ez){ body.appendChild(mk('div', 'ed-hint', here.length ? 'This is the last keyframe, so there is nothing after it to ease into.' : 'Move the playhead onto a keyframe (a diamond on the clip) first.')); return; }
       body.appendChild(ez);
-      body.appendChild(mk('div', 'ed-hint', 'The same easing is used for everything that moves at this keyframe (position, size, turn, opacity).'));
+      body.appendChild(mk('div', 'ed-hint ed-ezfoot', 'Used for everything that moves at this keyframe.'));
     } },
     overlayfx: { title: 'Blend & mask', build: function (body){
       var c = selOverlay(); if (!c || !NFX){ body.appendChild(mk('div', 'ed-hint', 'Tap an overlay on the timeline or the picture first.')); return; }
@@ -2084,7 +2084,7 @@ crop: { title: 'Crop', build: function (body){
         if (nw){ svg0.appendChild(node('line', { x1: cvX(nw.u), x2: cvX(nw.u), y1: CVG.y0, y2: CVG.y1, 'class': 'ed-cnow' })); svg0.appendChild(node('circle', { cx: cvX(nw.u), cy: cvY(Math.max(0.25, Math.min(4, nw.speed))), r: 4, 'class': 'ed-cnowdot' })); }
         cv.pts.forEach(function (p, i){ svg0.appendChild(node('circle', { cx: cvX(p[0]), cy: cvY(p[1]), r: i === cv.sel ? 8 : 6, 'class': 'ed-cdot' + (i === cv.sel ? ' sel' : '') })); });
         var sp = curveSpan(c), pt = cv.sel >= 0 ? cv.pts[cv.sel] : null, nw2 = speedNow(c);
-        out.textContent = (pt ? 'Point: ' + pt[1].toFixed(2) + '\u00d7 at ' + Math.round(pt[0] * 100) + '% of the clip.  ' : 'Tap a dot to read its speed.  ') + (nw2 ? 'Playhead: ' + nw2.speed.toFixed(2) + '\u00d7.  ' : '') + 'Length: ' + fmtP(sp.now) + ' now, ' + fmtP(sp.span * NCV.outputFactor(cv.pts)) + ' with this curve.';
+        out.textContent = (pt ? pt[1].toFixed(2) + '\u00d7 at ' + Math.round(pt[0] * 100) + '%' : 'Tap a dot') + (nw2 ? '  \u00b7  playhead ' + nw2.speed.toFixed(2) + '\u00d7' : '') + '  \u00b7  ' + fmtP(sp.now) + ' \u2192 ' + fmtP(sp.span * NCV.outputFactor(cv.pts));   // Naki:curves-ui
       };
       var drag = -1, where = function (ev){ var r = svg0.getBoundingClientRect(), s = CVG.W / (r.width || CVG.W); return { x: (ev.clientX - r.left) * s, y: (ev.clientY - r.top) * s }; };
       svg0.addEventListener('pointerdown', function (ev){
@@ -2116,7 +2116,7 @@ crop: { title: 'Crop', build: function (body){
           if (cv.sel <= 0 || cv.sel >= cv.pts.length - 1){ toast('Tap a point first (not the first or the last one).'); return; }
           cv.pts.splice(cv.sel, 1); cv.sel = -1; cv.preset = 'custom'; apply();
         } }]));
-      body.appendChild(mk('div', 'ed-hint', 'Drag a dot up to play faster there, down to play slower. Tap a dot to pick it, then Delete point. The movie sound follows the speed; your voice does not. Videos with a speed export with the compatible engine, which takes longer.'));
+      body.appendChild(mk('div', 'ed-hint ed-cfoot', 'Drag a dot up for faster, down for slower. Videos with a speed export with the compatible engine.'));   // Naki:curves-ui
     } },
     texts: { title: 'Your texts', build: function (body){
       var list = allTexts();
@@ -3557,6 +3557,7 @@ crop: { title: 'Crop', build: function (body){
     var g = base ? '<path d="M' + pad + ' ' + y(0).toFixed(1) + 'H' + (W - pad) + 'M' + pad + ' ' + y(1).toFixed(1) + 'H' + (W - pad) + '" stroke="currentColor" stroke-opacity=".25" stroke-width="1" fill="none"/>' : '';
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" fill="none">' + g + '<path d="' + d + '" stroke="currentColor" stroke-width="' + (base ? 2.4 : 2.6) + '" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
   }
+  function lblOf(name){ var l = name === 'custom' ? 'Custom' : String(name); NANIM.EASES.forEach(function (x){ if (x.key === name) l = x.label; }); return l; }   // Naki:curves-ui
   function ezGroupOf(name){ var g = 'Basic'; NANIM.EASES.forEach(function (x){ if (x.key === name) g = x.group; }); return g; }
   // ----- the easing graph (CapCut style): a gallery of curves, a graph you can drag, and a ball that shows how it moves -----
   function easeBlock(c, prop, all){
@@ -3568,7 +3569,6 @@ crop: { title: 'Crop', build: function (body){
     var handles = !(stored === 'hold' || typeof stored === 'string');
     var liveE = function (){ return dragged ? bz : stored; };
     var gk = NANIM.EASE_GROUPS.map(function (g){ return { key: g, label: g }; }), grp = chipKey('easegroup', gk, ezGroupOf(name));
-    box.appendChild(mk('div', 'ed-hint', 'How it moves from this keyframe to the next:'));
     box.appendChild(chips(gk, grp, pickChip('easegroup')));
     var gal = mk('div', 'ed-ezgal');
     NANIM.EASES.filter(function (x){ return x.group === grp; }).forEach(function (x){
@@ -3598,7 +3598,7 @@ crop: { title: 'Crop', build: function (body){
       var d = '', e = liveE(); for (var i = 0; i <= 60; i++){ var f = i / 60; d += (i ? 'L' : 'M') + px(f).toFixed(1) + ' ' + ezY(NANIM.easeProgress(e, f)).toFixed(1); }
       svg0.appendChild(node('path', { d: d, 'class': 'ed-ezpath' }));
       if (handles){ svg0.appendChild(node('circle', { cx: px(bz[0]), cy: ezY(bz[1]), r: 8, 'class': 'ed-ezdot' })); svg0.appendChild(node('circle', { cx: px(bz[2]), cy: ezY(bz[3]), r: 8, 'class': 'ed-ezdot' })); }
-      if (ezr) ezr.textContent = handles ? 'Handles:  ' + bz.map(function (v){ return v.toFixed(2); }).join('  ·  ') + (dragged ? '' : '   (' + name + ')') : 'Preset: ' + name + '. This one has no handles.';
+      if (ezr) ezr.textContent = lblOf(name) + (handles ? '\n' + bz.map(function (v){ return v.toFixed(2); }).join('  ') : '\nno handles');
     };
     var drag = -1, where = function (ev){ var r = svg0.getBoundingClientRect(), s = EZ.W / (r.width || EZ.W); return { x: (ev.clientX - r.left) * s, y: (ev.clientY - r.top) * s }; };
     svg0.addEventListener('pointerdown', function (ev){
@@ -3614,9 +3614,9 @@ crop: { title: 'Crop', build: function (body){
     });
     var letGo = function (){ if (drag < 0) return; drag = -1; set(bz.slice()); };
     svg0.addEventListener('pointerup', letGo); svg0.addEventListener('pointercancel', letGo);
-    var ezr = mk('div', 'ed-hint ed-cread'); draw(); box.appendChild(svg0); box.appendChild(ezr); draw();
+    var ezr = mk('div', 'ed-ezread'), erow = mk('div', 'ed-ezrow'), side = mk('div', 'ed-ezside'); draw(); erow.appendChild(svg0); side.appendChild(ezr); erow.appendChild(side); box.appendChild(erow); draw();   // Naki:curves-ui
     // a ball that travels the way the value will: pause, move, pause, again
-    var strip = mk('div', 'ed-ezprev'), ball = mk('i'); strip.appendChild(ball); box.appendChild(strip);
+    var strip = mk('div', 'ed-ezprev'), ball = mk('i'); strip.appendChild(ball); side.appendChild(strip);
     var t0 = performance.now();
     (function tick(now){
       if (!strip.isConnected) return;
@@ -3624,21 +3624,20 @@ crop: { title: 'Crop', build: function (body){
       ball.style.left = Math.max(0, w * 0.22 + NANIM.easeProgress(liveE(), ph) * w * 0.45 - 8) + 'px';
       requestAnimationFrame(tick);
     })(t0);
-    box.appendChild(actions([{ id: 'edEzAll', label: 'Apply to all keyframes', run: function (){
+    side.appendChild(actions([{ id: 'edEzAll', label: 'Apply to all keyframes', run: function (){
       var e = dragged ? bz.slice() : stored, q = E.hist.cur;
       P.keyframeTimes(q, c.id).forEach(function (t){ q = P.setKeyframeEaseAll(q, c.id, t, e); });
       if (q === E.hist.cur) renderDock(); else commit(q);
       toast('Every move on this clip now uses this curve.'); } }]));
-    box.appendChild(mk('div', 'ed-hint', handles ? 'Pick a curve, or drag the two dots (they can go past the box for a bounce or pop). Back, Bounce and Elastic overshoot. Opacity, size, zoom and volume stay in their limits.' : 'Bounce, Elastic and Hold have no handles. Pick Custom to draw your own curve.'));
+    box.appendChild(mk('div', 'ed-hint ed-ezfoot', handles ? 'Drag the two dots. Back, Bounce and Elastic can overshoot.' : 'Pick Custom to get handles.'));
     return box;
   }
   function keyframeActions(c, prop){
     var has = P.hasKeyframe(E.hist.cur, c.id, prop, relNow(c)), any = !!(c.kf && c.kf[prop]);
     var list = [{ id: 'edKeyframe', label: has ? '\u25c6 Remove keyframe' : '\u25c7 Add keyframe', on: has, run: function (){ commit(P.toggleKeyframe(E.hist.cur, c.id, prop, relNow(c))); } }];
     if (any) list.push({ id: 'edKeyframeClear', label: 'Clear keyframes', run: function (){ commit(P.clearKeyframes(E.hist.cur, c.id, prop, relNow(c))); } });
-    var acts = actions(list), ez = easeBlock(c, prop);
-    if (!ez) return acts;
-    var wrap = mk('div'); wrap.appendChild(acts); wrap.appendChild(ez); return wrap;
+    if (any && P.keyframesHere && P.keyframesHere(E.hist.cur, c.id, relNow(c)).length) list.push({ id: 'edKfGraphs', label: 'Graphs', run: function (){ openPanel('keyease'); } });   // Naki:curves-ui: the graphs live in one sheet, not under every panel
+    return actions(list);
   }
     // ----- shapes, arrows, spotlights and frames (they live on the overlay rows) -----
   G.crop = svg('<path d="M6 2v14a2 2 0 002 2h14M2 6h14a2 2 0 012 2v14"/>');
@@ -4995,7 +4994,7 @@ crop: { title: 'Crop', build: function (body){
     var hit = null; P.curvePieces(E.hist.cur, info.g).forEach(function (p){ if (E.t >= p.start && E.t < p.start + p.dur) hit = p; });
     return hit ? { u: (hit.curve.u0 + hit.curve.u1) / 2, speed: hit.speed || 1 } : null;
   }
-  var CVG = { W: 300, H: 130, x0: 14, x1: 286, y0: 12, y1: 116 };
+  var CVG = { W: 300, H: 150, x0: 32, x1: 290, y0: 12, y1: 136 };   // Naki:curves-ui: room on the left for the 0.25x / 1x / 4x labels
   function cvX(u){ return CVG.x0 + u * (CVG.x1 - CVG.x0); }
   function cvY(v){ return CVG.y1 - Math.log(v / 0.25) / Math.log(16) * (CVG.y1 - CVG.y0); }
   function cvU(x){ return clamp((x - CVG.x0) / (CVG.x1 - CVG.x0), 0, 1); }
