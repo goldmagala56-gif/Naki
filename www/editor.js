@@ -510,7 +510,7 @@ function zoomToSel(){
     if (E.meter) drawGrid();
   }
   function readout(){
-    E.ui.time.textContent = fmtP(E.t) + ' / ' + fmtP(E.proj.durationMs); updateKfBar(); if (E.cvLive) E.cvLive();
+    E.ui.time.textContent = fmtP(E.t) + ' / ' + fmtP(E.proj.durationMs); updateKfBar(); if (E.cvLive) E.cvLive(); if (E.ezLive) E.ezLive();
     if (E.meter && E.ui.meterRead) E.ui.meterRead.textContent = precTime(E.t);
     if (E.proj.durationMs) E.ui.scrub.value = String(Math.round(E.t / E.proj.durationMs * 1000));
   }
@@ -2001,8 +2001,14 @@ crop: { title: 'Crop', build: function (body){
     keyease: { title: 'Graphs', build: function (body){
       var f = E.sel && P.findClip(E.proj, E.sel);
       if (!f || !P.keyframesHere){ body.appendChild(mk('div', 'ed-hint', 'Tap a clip with keyframes first.')); return; }
-      var c = f.clip, here = P.keyframesHere(E.hist.cur, c.id, relNow(c)), ez = here.length ? easeBlock(c, here[0], true) : null;
-      if (!ez){ body.appendChild(mk('div', 'ed-hint', here.length ? 'This is the last keyframe, so there is nothing after it to ease into.' : 'Move the playhead onto a keyframe (a diamond on the clip) first.')); return; }
+      var c = f.clip, seg = P.keyframeSegment ? P.keyframeSegment(E.hist.cur, c.id, relNow(c)) : null, ez = seg ? easeBlock(c, null, true, seg) : null;
+      if (!ez){ body.appendChild(mk('div', 'ed-hint', 'Graphs work between two keyframes. Add two diamonds on the clip, then put the playhead between them.')); return; }
+      body.appendChild(mk('div', 'ed-ezseg', 'Keyframe ' + (seg.index + 1) + ' \u2192 ' + (seg.index + 2) + '  \u00b7  ' + fmtP(c.start + seg.startMs) + ' \u2013 ' + fmtP(c.start + seg.endMs)));
+      E.ezLive = function (){   // Naki:kf-graphs: moving the playhead into another stretch shows that stretch's graph
+        if (E.panel !== 'keyease' || !body.isConnected){ E.ezLive = null; return; }
+        var s2 = P.keyframeSegment(E.hist.cur, c.id, relNow(c));
+        if (!s2 || s2.startMs !== seg.startMs || s2.endMs !== seg.endMs){ E.ezLive = null; renderDock(); }
+      };
       body.appendChild(ez);
       body.appendChild(mk('div', 'ed-hint ed-ezfoot', 'Used for everything that moves at this keyframe.'));
     } },
@@ -3560,11 +3566,11 @@ crop: { title: 'Crop', build: function (body){
   function lblOf(name){ var l = name === 'custom' ? 'Custom' : String(name); NANIM.EASES.forEach(function (x){ if (x.key === name) l = x.label; }); return l; }   // Naki:curves-ui
   function ezGroupOf(name){ var g = 'Basic'; NANIM.EASES.forEach(function (x){ if (x.key === name) g = x.group; }); return g; }
   // ----- the easing graph (CapCut style): a gallery of curves, a graph you can drag, and a ball that shows how it moves -----
-  function easeBlock(c, prop, all){
-    var info = NANIM && P.keyframeEase(E.hist.cur, c.id, prop, relNow(c)); if (!info) return null;
+  function easeBlock(c, prop, all, seg){   // Naki:kf-graphs: seg = the stretch between two keyframes being edited
+    var info = NANIM && (seg ? (function (){ var se0 = P.segmentEase(E.hist.cur, c.id, seg.startMs); return se0.found ? { ease: se0.ease, hasNext: true } : null; })() : P.keyframeEase(E.hist.cur, c.id, prop, relNow(c))); if (!info) return null;
     var box = mk('div', 'ed-easebox');
     if (!info.hasNext){ box.appendChild(mk('div', 'ed-hint', 'This is the last keyframe, so there is nothing after it to ease into.')); return box; }
-    var set = function (e){ var q = all ? P.setKeyframeEaseAll(E.hist.cur, c.id, relNow(c), e) : P.setKeyframeEase(E.hist.cur, c.id, prop, relNow(c), e); if (q === E.hist.cur) renderDock(); else commit(q); };
+    var set = function (e){ var q = seg ? P.setSegmentEase(E.hist.cur, c.id, seg.startMs, e) : all ? P.setKeyframeEaseAll(E.hist.cur, c.id, relNow(c), e) : P.setKeyframeEase(E.hist.cur, c.id, prop, relNow(c), e); if (q === E.hist.cur) renderDock(); else commit(q); };
     var stored = NANIM.cleanEase(info.ease), name = NANIM.easeName(stored), bz = NANIM.bezierOf(stored).slice(), dragged = false;
     var handles = !(stored === 'hold' || typeof stored === 'string');
     var liveE = function (){ return dragged ? bz : stored; };
@@ -3636,7 +3642,7 @@ crop: { title: 'Crop', build: function (body){
     var has = P.hasKeyframe(E.hist.cur, c.id, prop, relNow(c)), any = !!(c.kf && c.kf[prop]);
     var list = [{ id: 'edKeyframe', label: has ? '\u25c6 Remove keyframe' : '\u25c7 Add keyframe', on: has, run: function (){ commit(P.toggleKeyframe(E.hist.cur, c.id, prop, relNow(c))); } }];
     if (any) list.push({ id: 'edKeyframeClear', label: 'Clear keyframes', run: function (){ commit(P.clearKeyframes(E.hist.cur, c.id, prop, relNow(c))); } });
-    if (any && P.keyframesHere && P.keyframesHere(E.hist.cur, c.id, relNow(c)).length) list.push({ id: 'edKfGraphs', label: 'Graphs', run: function (){ openPanel('keyease'); } });   // Naki:curves-ui: the graphs live in one sheet, not under every panel
+    if (any && P.keyframeSegment && P.keyframeSegment(E.hist.cur, c.id, relNow(c))) list.push({ id: 'edKfGraphs', label: 'Graphs', run: function (){ openPanel('keyease'); } });   // Naki:curves-ui: the graphs live in one sheet, not under every panel
     return actions(list);
   }
     // ----- shapes, arrows, spotlights and frames (they live on the overlay rows) -----
@@ -4681,7 +4687,8 @@ crop: { title: 'Crop', build: function (body){
     var f = E.sel && E.proj && P.findClip(E.proj, E.sel); if (!f || !P.keyframeProps) return null;
     var c = f.clip, props = P.keyframeProps(E.proj, c.id); if (!props.length) return null;
     var rel = relNow(c), times = P.keyframeTimes(E.proj, c.id), out = E.t < c.start || E.t > c.start + c.dur;
-    return { c: c, rel: rel, out: out, n: times.length, here: !out && P.keyframesHere(E.proj, c.id, rel).length > 0,
+    return { c: c, rel: rel, out: out, n: times.length, here: !out && P.keyframesHere(E.proj, c.id, rel).length > 0, seg: out ? null : P.keyframeSegment(E.proj, c.id, rel),   // Naki:kf-graphs
+     
       pt: P.neighbourKeyframe(E.proj, c.id, out ? (E.t < c.start ? -1 : c.dur + 1) : rel, -1), nt: P.neighbourKeyframe(E.proj, c.id, out ? (E.t < c.start ? -1 : c.dur + 1) : rel, 1) };
   }
   function kfBar(){
@@ -4701,13 +4708,13 @@ crop: { title: 'Crop', build: function (body){
   function updateKfBar(){
     var k = E.ui.kfparts; if (!k || !k.bar.parentNode) return;
     var st = kfState(); if (!st) return;
-    k.prev.disabled = st.pt == null; k.nxt.disabled = st.nt == null; k.dia.disabled = st.out; k.ez.disabled = !st.here;
-    k.prev.style.display = k.nxt.style.display = st.n ? '' : 'none'; k.ez.style.display = st.here ? '' : 'none';   // Naki:tidy: arrows and easing only when they have something to do
+    k.prev.disabled = st.pt == null; k.nxt.disabled = st.nt == null; k.dia.disabled = st.out; k.ez.disabled = !st.seg;
+    k.prev.style.display = k.nxt.style.display = st.n ? '' : 'none'; k.ez.style.display = st.seg ? '' : 'none';   // Naki:tidy (Naki:kf-graphs: the Graphs button shows between two keyframes): arrows and easing only when they have something to do
     if (k.here !== st.here){ k.here = st.here; k.dia.classList.toggle('on', st.here); k.dia.innerHTML = st.here ? KFD_ON : KFD_OFF; k.dia.setAttribute('aria-label', st.here ? 'Remove keyframe' : 'Add keyframe'); }
     var ezk = '';
-    if (st.here){
-      var hk = P.keyframesHere(E.proj, st.c.id, st.rel), ke = hk.length ? P.keyframeEase(E.proj, st.c.id, hk[0], st.rel) : null;
-      if (ke && ke.hasNext) ezk = JSON.stringify(ke.ease == null ? 'linear' : ke.ease);
+    if (st.seg){
+      var ke = P.segmentEase(E.proj, st.c.id, st.seg.startMs);
+      if (ke.found) ezk = JSON.stringify(ke.ease == null ? 'linear' : ke.ease);
       if (k.ezKey !== ezk){ k.ezKey = ezk; k.ez.innerHTML = ezk ? curveSvg(ke.ease, 24, 24, 3, false) : G.curve; }
     } else if (k.ezKey){ k.ezKey = ''; k.ez.innerHTML = G.curve; }
     var text = st.out ? 'Move the playhead onto this clip' : st.n ? st.n + ' keyframe' + (st.n === 1 ? '' : 's') + (st.here ? ' \u00b7 on one now' : '') : 'Tap the diamond to add a keyframe';

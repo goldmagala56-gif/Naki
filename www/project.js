@@ -2264,6 +2264,35 @@ function keyframesHere(p, id, relMs){
   var f = findClip(p, id); if (!f || !f.clip.kf) return [];
   return keyframeProps(p, id).filter(function (k){ return f.clip.kf[k] && kfAt(f.clip.kf[k], Math.round(relMs)) >= 0; });
 }
+// Naki:kf-graphs: the stretch between two keyframes that the playhead is in (CapCut's Graphs work on this). It starts at the keyframe at or before the
+// playhead and ends at the next one; on or after the last keyframe it is the last stretch. Null with fewer than two keyframes or before the first one.
+function keyframeSegment(p, id, relMs){
+  var times = keyframeTimes(p, id); if (times.length < 2) return null;
+  var r = Math.round(relMs), i = -1;
+  for (var k = 0; k < times.length; k++) if (times[k] <= r + 33) i = k;
+  if (i < 0) return null;
+  if (i >= times.length - 1) i = times.length - 2;
+  return { index: i, count: times.length - 1, startMs: times[i], endMs: times[i + 1] };
+}
+// The ease stored for the move that starts at startMs (taken from the first property that has a keyframe there), and whether there is one.
+function segmentEase(p, id, startMs){
+  var f = findClip(p, id), ease = null, found = false; if (!f || !f.clip.kf) return { ease: null, found: false };
+  keyframeProps(p, id).forEach(function (k){
+    var pts = f.clip.kf[k]; if (!pts) return; var i = kfAt(pts, Math.round(startMs));
+    if (i >= 0 && i < pts.length - 1){ if (!found) ease = pts[i][2] == null ? null : pts[i][2]; found = true; }
+  });
+  return { ease: ease, found: found };
+}
+// The same ease for the move that starts at startMs, on every property that has a keyframe there.
+function setSegmentEase(p, id, startMs, ease){
+  var q = p;
+  keyframeProps(p, id).forEach(function (k){
+    var f = findClip(q, id), pts = f && f.clip.kf && f.clip.kf[k]; if (!pts) return;
+    var i = kfAt(pts, Math.round(startMs)); if (i < 0 || i >= pts.length - 1) return;
+    q = setKeyframeEase(q, id, k, pts[i][0], ease);
+  });
+  return q;
+}
 // The nearest keyframe time before (dir -1) or after (dir 1) relMs, or null.
 function neighbourKeyframe(p, id, relMs, dir){
   var r = Math.round(relMs), best = null;
@@ -2515,7 +2544,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
   setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, addDrawing: addDrawing, clipToOverlay: clipToOverlay, setBackgroundImage: setBackgroundImage, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
-  keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, rowFamily: rowFamily,
+  keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, keyframeSegment: keyframeSegment, segmentEase: segmentEase, setSegmentEase: setSegmentEase, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,
   addFx: addFx, setFxProps: setFxProps, fxAt: fxAt, addGen: addGen, setGenProps: setGenProps, setVoiceEnhance: setVoiceEnhance, voiceFloorDb: voiceFloorDb,
   duckPoints: duckPoints, autoDuckMusic: autoDuckMusic, silenceRanges: silenceRanges, removeSilences: removeSilences, addLayout: addLayout, setLayoutProps: setLayoutProps, layoutsAt: layoutsAt,
