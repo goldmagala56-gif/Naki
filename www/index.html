@@ -1139,12 +1139,14 @@ function ensureAudio(){
     var g = ctx.createGain();
     src.connect(g); g.connect(ctx.destination);
     S.audio.gain = g;
+    try { el.movie.volume = 1; } catch (e) {} S.audio.last = -1;   // Naki:movie-volume: Web Audio sets the loudness now; the element must be at full volume or it stays silent
   }
 }
 function applyGain(v){
   if (Math.abs(v - S.audio.last) < 0.004) return;
   S.audio.last = v;
   if (SIMPLE || !S.audio.gain){ el.movie.volume = Math.max(0, Math.min(1, v)); return; }
+  if (el.movie.volume !== 1) { try { el.movie.volume = 1; } catch (e) {} }   // Naki:movie-volume
   S.audio.gain.gain.setTargetAtTime(v, S.audio.ctx.currentTime, 0.02);
 }
 function openMic(){
