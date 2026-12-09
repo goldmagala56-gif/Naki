@@ -5359,6 +5359,21 @@ crop: { title: 'Crop', build: function (body){
     var ac0 = h.getCtx && h.getCtx();   // Naki:sound-resume: wake Web Audio up if the phone put it to sleep (an overlay with sound can do that)
     if (E.playing && ac0 && ac0.state && ac0.state !== 'running' && ac0.resume && !E.resuming){ E.resuming = true; try { var rp0 = ac0.resume(); if (rp0 && rp0.then) rp0.then(function (){ E.resuming = false; }, function (){ E.resuming = false; }); else E.resuming = false; } catch (e) { E.resuming = false; } }
     applyVoiceFx();
+    // Naki:sound-probe: say why the main sound is silent
+    if (!E.playing) E.probeT = 0;
+    else if (s.video && s.video.type === 'video' && !s.video.clip.reverse){
+      if (!E.probeT) E.probeT = performance.now();
+      else if (!E.probed && performance.now() - E.probeT > 1500){
+        E.probed = true;
+        var pc0 = h.getCtx && h.getCtx(), why0 = [], mt0 = E.proj.tracks.filter(function (x){ return x.role === 'movieSound'; })[0];
+        if (!ms) why0.push('no sound clip under the playhead'); else if (ms.gain <= 0.001) why0.push('sound clip volume is 0' + (mt0 && mt0.muted ? ' (the clip sound is muted)' : ''));
+        if (pc0 && pc0.state !== 'running') why0.push('Web Audio is ' + pc0.state);
+        if (m.muted) why0.push('the video element is muted'); if (m.paused) why0.push('the video element is paused'); if (m.volume === 0 && !h.getCtx) why0.push('video volume 0');
+        if (m.webkitAudioDecodedByteCount === 0 && m.currentTime > 1) why0.push('the browser decoded no sound from this video file');
+        try { console.log('[naki-sound]', { gain: ms && ms.gain, ctx: pc0 && pc0.state, trackMuted: mt0 && mt0.muted, muted: m.muted, paused: m.paused, vol: m.volume, ready: m.readyState, decoded: m.webkitAudioDecodedByteCount, t: m.currentTime }); } catch (e) {}
+        if (why0.length) toast('Movie sound is off: ' + why0.join('; ') + '.');
+      }
+    }
     if (E.playing && vo){
       if (v.paused){ v.currentTime = vo.sourceMs / 1000; var pv = v.play(); if (pv && pv.catch) pv.catch(function (){}); }
       else if (Math.abs(v.currentTime * 1000 - vo.sourceMs) > 250) v.currentTime = vo.sourceMs / 1000;
@@ -5381,6 +5396,7 @@ crop: { title: 'Crop', build: function (body){
     E.hooks.ensureAudio(); gainSetup('voiceGain', E.hooks.voice); gainSetup('musicGain', E.hooks.music);
     var ctx = E.hooks.getCtx && E.hooks.getCtx(); if (ctx && ctx.resume) ctx.resume();
     if (E.t >= E.proj.durationMs - 50) E.t = 0;
+    E.probed = false; E.probeT = 0;   // Naki:sound-probe
     E.playing = true; E.wall = performance.now(); E.wallT = E.t; updateButtons(); loop();
   }
   function pause(){
