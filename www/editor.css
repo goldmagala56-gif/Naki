@@ -480,3 +480,9 @@ svg.ed-curve.ed-curve .ed-cdot.sel{fill:var(--mango);stroke:#fff}
 
 /* Naki:kf-graphs: which stretch the graph is for */
 .ed-ezseg{text-align:center;font-size:12.5px;font-weight:650;color:var(--chalk);padding:6px 10px;border-radius:999px;background:rgba(167,139,250,.14);border:1px solid rgba(167,139,250,.35);justify-self:center;font-variant-numeric:tabular-nums}
+
+/* Naki:kf-plusminus */
+.ed-kfd.ed-kfd{position:relative}
+.ed-kfd .ed-kfpm{position:absolute;left:1px;top:1px;width:14px;height:14px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 12px/1 system-ui,sans-serif;pointer-events:none;background:var(--accent,#2ee6c8);color:#06201c}
+.ed-kfd .ed-kfpm.minus{background:#ff5d6c;color:#fff}
+.ed-kfd:disabled .ed-kfpm{opacity:.4}

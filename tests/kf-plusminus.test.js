@@ -1,0 +1,10 @@
+'use strict';
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ed = fs.readFileSync('www/editor.js', 'utf8'); new vm.Script(ed);
+assert(ed.includes('add(bar, dia, ez);'), 'no arrows in the bar');
+assert(!/add\(bar, prev/.test(ed), 'arrows not added');
+assert(ed.includes('ed-kfpm ') && ed.includes('Remove keyframe') && ed.includes('Add keyframe'));
+assert(ed.includes('function emptySound(tr)') && ed.includes("if (emptySound(tr)) row.style.display = 'none'") && ed.includes("if (emptySound(tr)) l.style.display = 'none'"));
+assert(!ed.includes('ic.innerHTML = msT.muted ? LB.mute : LB.sound'), 'video icon kept');
+assert(fs.readFileSync('www/editor.css', 'utf8').includes('ed-kfpm'));
+console.log('kf-plusminus: ok');

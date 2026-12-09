@@ -296,6 +296,7 @@ function buildCodes(p){
     u.inner.appendChild(ruler);
     p.tracks.forEach(function (tr){
       var row = mk('div', 'ed-row k-' + tr.role + (tr.hidden ? ' off' : '') + (tr.locked ? ' locked' : '')); row.style.height = rowH(tr) + 'px'; row.dataset.track = tr.id; if (soundMerged(tr)) row.style.display = 'none';   // Naki:merged-sound
+      if (emptySound(tr)) row.style.display = 'none';   // Naki:kf-plusminus: an empty sound row is not shown
       tr.clips.forEach(function (c){ var ce0 = clipEl(tr, c); if (tr.role === 'movieSound' && soundHasPicture(c)) ce0.style.display = 'none'; row.appendChild(ce0); });   // Naki:one-clip: attached sound lives inside its picture clip
       if (tr.role === 'movie' && E.hooks && E.hooks.pickVideo){   // CapCut style: a + after the last picture clip adds a video there
         var endT = 0; tr.clips.forEach(function (c){ endT = Math.max(endT, c.start + c.dur); });
@@ -310,6 +311,7 @@ function buildCodes(p){
   }
   // Naki:merged-sound: the Movie sound row is hidden while every sound clip on it is still attached to its picture.
   function soundHasPicture(c){ return !!(c && c.link && E.proj && P.linkedClips(E.proj, c.id).some(function (x){ return x && x.track.role === 'movie'; })); }   // Naki:one-clip
+  function emptySound(tr){ return !!(tr && tr.kind === 'audio' && tr.role !== 'movieSound' && !tr.clips.length); }   // Naki:kf-plusminus
   function soundMerged(tr){ return !!(tr && tr.role === 'movieSound' && tr.clips.every(soundHasPicture)); }
   function mergedSoundOf(tr){ var t = E.proj && E.proj.tracks.filter(function (x){ return soundMerged(x); })[0]; return tr && tr.role === 'movie' ? (t || null) : null; }
   function clipKind(tr, c){ return tr.kind === 'text' ? 'k-text' : tr.kind === 'video' ? (c.type === 'freeze' ? 'k-freeze' : 'k-video') : 'k-' + tr.role; }
@@ -484,10 +486,11 @@ function zoomToSel(){
         };
       }
       if (soundMerged(tr)) l.style.display = 'none';   // Naki:merged-sound
+      if (emptySound(tr)) l.style.display = 'none';   // Naki:kf-plusminus
       var msT = mergedSoundOf(tr);
       if (msT && msT.clips.length){   // the picture row's icon mutes its attached sound
         l.classList.add('tap'); l.setAttribute('role', 'button'); l.title = msT.muted ? 'Unmute clip sound' : 'Mute clip sound';
-        l.setAttribute('aria-label', l.title); l.setAttribute('aria-pressed', String(!!msT.muted)); ic.innerHTML = msT.muted ? LB.mute : LB.sound;
+        l.setAttribute('aria-label', l.title); l.setAttribute('aria-pressed', String(!!msT.muted)); l.classList.toggle('muted', !!msT.muted);   // Naki:kf-plusminus: the picture row keeps its video icon
         l.addEventListener('pointerdown', function (ev){ ev.stopPropagation(); });
         l.onclick = function (ev){ ev.stopPropagation(); commit(P.setTrackProps(E.hist.cur, msT.id, { muted: !msT.muted })); };
       }
@@ -4694,12 +4697,12 @@ crop: { title: 'Crop', build: function (body){
   function kfBar(){
     var st = kfState(); if (!st){ E.ui.kfparts = null; return null; }
     var bar = mk('div', 'ed-kfbar'), prev = iconBtn('edKfPrev', G.back, 'Previous keyframe', 'ed-ibtn ed-kfb'), nxt = iconBtn('edKfNext', G.fwd, 'Next keyframe', 'ed-ibtn ed-kfb'),
-      dia = iconBtn('edKfDiamond', KFD_OFF, 'Add keyframe', 'ed-ibtn ed-kfb ed-kfd'), ez = iconBtn('edKfEase', G.curve, 'Graphs (keyframe easing)', 'ed-ibtn ed-kfb'), lab = mk('span', 'ed-kfn');
+      dia = iconBtn('edKfDiamond', KFD_OFF + '<span class="ed-kfpm plus">+</span>', 'Add keyframe', 'ed-ibtn ed-kfb ed-kfd'), ez = iconBtn('edKfEase', G.curve, 'Graphs (keyframe easing)', 'ed-ibtn ed-kfb'), lab = mk('span', 'ed-kfn');
     prev.onclick = function (){ var s = kfState(); if (s && s.pt != null) seek(s.c.start + s.pt); };
     nxt.onclick = function (){ var s = kfState(); if (s && s.nt != null) seek(s.c.start + s.nt); };
     dia.onclick = function (){ var s = kfState(); if (s && !s.out) commit(P.toggleKeyframes(E.hist.cur, s.c.id, s.rel)); };
     ez.onclick = function (){ openPanel('keyease'); };
-    add(bar, prev, dia, nxt, ez);   // Naki:tidy: no wording
+    add(bar, dia, ez);   // Naki:kf-plusminus: no arrows, just the diamond (+ / -) and Graphs
     E.ui.kfparts = { bar: bar, prev: prev, nxt: nxt, dia: dia, ez: ez, lab: lab, here: null, text: '' };
     updateKfBar();
     return bar;
@@ -4710,7 +4713,7 @@ crop: { title: 'Crop', build: function (body){
     var st = kfState(); if (!st) return;
     k.prev.disabled = st.pt == null; k.nxt.disabled = st.nt == null; k.dia.disabled = st.out; k.ez.disabled = !st.seg;
     k.prev.style.display = k.nxt.style.display = st.n ? '' : 'none'; k.ez.style.display = st.seg ? '' : 'none';   // Naki:tidy (Naki:kf-graphs: the Graphs button shows between two keyframes): arrows and easing only when they have something to do
-    if (k.here !== st.here){ k.here = st.here; k.dia.classList.toggle('on', st.here); k.dia.innerHTML = st.here ? KFD_ON : KFD_OFF; k.dia.setAttribute('aria-label', st.here ? 'Remove keyframe' : 'Add keyframe'); }
+    if (k.here !== st.here){ k.here = st.here; k.dia.classList.toggle('on', st.here); k.dia.innerHTML = (st.here ? KFD_ON : KFD_OFF) + '<span class="ed-kfpm ' + (st.here ? 'minus' : 'plus') + '">' + (st.here ? '\u2212' : '+') + '</span>'; k.dia.setAttribute('aria-label', st.here ? 'Remove keyframe' : 'Add keyframe'); k.dia.title = st.here ? 'Remove keyframe' : 'Add keyframe'; }   // Naki:kf-plusminus
     var ezk = '';
     if (st.seg){
       var ke = P.segmentEase(E.proj, st.c.id, st.seg.startMs);
