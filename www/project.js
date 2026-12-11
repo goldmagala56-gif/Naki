@@ -2511,6 +2511,41 @@ function setPhotoDuration(p, id, ms){
   return validate(q).length ? p : finish(q);
 }
 
+// ---------- Naki:capcut-rembg: Remove BG on a photo, without losing the original ----------
+// clip.rbg = { orig: the original picture's asset, cut 5..95, soft 1..45, inv, strokes: [{ erase, r, pts: [[x, y]...] }] }.
+// The clip's own asset becomes a new picture (the cut-out, kept by the page). Turning it off points the clip back at the original.
+function cleanRbg(r){
+  r = r || {};
+  var cut = Math.round(Math.max(5, Math.min(95, isNaN(+r.cut) ? 50 : +r.cut))), soft = Math.round(Math.max(1, Math.min(45, isNaN(+r.soft) ? 12 : +r.soft)));
+  var strokes = (Array.isArray(r.strokes) ? r.strokes : []).slice(-80).map(function (s){
+    var pts = (s && Array.isArray(s.pts) ? s.pts : []).slice(0, 500).map(function (pt){ return [r4(Math.max(-0.5, Math.min(1.5, +pt[0] || 0))), r4(Math.max(-0.5, Math.min(1.5, +pt[1] || 0)))]; });
+    return { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts };
+  }).filter(function (s){ return s.pts.length; });
+  var o = { cut: cut, soft: soft }; if (r.inv) o.inv = true; if (strokes.length) o.strokes = strokes;
+  return o;
+}
+// info = { name, w, h } of the cut-out picture. out.asset = the asset the page must put the cut-out file under.
+function setPhotoRbg(p, id, info, settings, out){
+  out = out || {};
+  var f = findClip(p, id); if (!f || f.track.locked || f.clip.type !== 'freeze' || f.clip.gen) return p;
+  var isOv = f.track.kind === 'overlay', isPic = f.track.role === 'movie'; if (!isOv && !isPic) return p;
+  var c0 = f.clip, orig = c0.rbg ? c0.rbg.orig : c0.asset, oa = orig && p.assets[orig]; if (!oa || oa.type !== 'image') return p;
+  var q = cloneProject(p), c = findClip(q, id).clip, s = cleanRbg(Object.assign({}, c.rbg || {}, settings || {}));
+  if (!c.rbg){
+    var pre = isOv ? 'ov' : 'v', n = 1; while (q.assets[pre + n]) n++;
+    var asset = pre + n; info = info || {};
+    q.assets[asset] = { type: 'image', name: info.name || ((oa.name || 'photo') + ' cut-out'), durMs: null, w: info.w || oa.w || 0, h: info.h || oa.h || 0, cutOf: orig };
+    c.asset = asset;
+  }
+  c.rbg = Object.assign({ orig: orig }, s); out.asset = c.asset;
+  return (JSON.stringify(q.tracks) === JSON.stringify(p.tracks) && JSON.stringify(q.assets) === JSON.stringify(p.assets)) ? p : finish(q);
+}
+function clearPhotoRbg(p, id){
+  var f = findClip(p, id); if (!f || !f.clip.rbg || f.track.locked) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip; c.asset = c.rbg.orig; delete c.rbg;
+  return finish(q);
+}
+
 // ---------- undo / redo ----------
 // Edit functions return new projects, so history only has to remember the earlier ones.
 function EditHistory(limit){ this.limit = limit || 100; this.reset(null); }
@@ -2548,7 +2583,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,
   addFx: addFx, setFxProps: setFxProps, fxAt: fxAt, addGen: addGen, setGenProps: setGenProps, setVoiceEnhance: setVoiceEnhance, voiceFloorDb: voiceFloorDb,
   duckPoints: duckPoints, autoDuckMusic: autoDuckMusic, silenceRanges: silenceRanges, removeSilences: removeSilences, addLayout: addLayout, setLayoutProps: setLayoutProps, layoutsAt: layoutsAt,
-  copyClip: copyClip, pasteClip: pasteClip, captureLook: captureLook, pasteLook: pasteLook, moveClips: moveClips, selectRight: selectRight, deleteClips: deleteClips, addPhotoClip: addPhotoClip, setPhotoDuration: setPhotoDuration, isPhotoAsset: isPhotoAsset, setTrackedPath: setTrackedPath, clearTrackedPath: clearTrackedPath };
+  copyClip: copyClip, pasteClip: pasteClip, captureLook: captureLook, pasteLook: pasteLook, moveClips: moveClips, selectRight: selectRight, deleteClips: deleteClips, addPhotoClip: addPhotoClip, setPhotoDuration: setPhotoDuration, isPhotoAsset: isPhotoAsset, setTrackedPath: setTrackedPath, clearTrackedPath: clearTrackedPath, setPhotoRbg: setPhotoRbg, clearPhotoRbg: clearPhotoRbg, cleanRbg: cleanRbg };
 if (typeof module !== 'undefined' && module.exports) module.exports = _api;
 if (typeof window !== 'undefined') window.NakiProject = _api;
 
