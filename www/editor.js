@@ -283,6 +283,9 @@ function buildCodes(p){
   function renderTimeline(){
     var p = E.proj, u = E.ui;
     E.codes = buildCodes(p);
+    var scr0 = u.scroll; E.scrollSnap = scr0 ? { l: scr0.scrollLeft, w: scr0.clientWidth } : null;   // Naki:timeline-speed: one layout read, before anything is changed
+    E.cvKeep = E.cvNext || {}; E.cvNext = {};
+    Promise.resolve().then(function (){ E.scrollSnap = null; });
     u.inner.textContent = '';
     refreshFixed(); u.inner.style.width = (PAD + p.durationMs * E.ppm + (E.fixed ? PAD : 240)) + 'px';
     var ruler = mk('div', 'ed-ruler'); u.ruler = ruler;
@@ -326,8 +329,10 @@ function buildCodes(p){
     if (repaintRaf || !E.isOpen || typeof requestAnimationFrame !== 'function') return;
     repaintRaf = requestAnimationFrame(function (){
       repaintRaf = 0; if (!E.ui.inner) return;
+      var scr1 = E.ui.scroll; E.scrollSnap = { l: scr1.scrollLeft, w: scr1.clientWidth };   // Naki:timeline-speed
       var list = E.ui.inner.querySelectorAll('canvas.ed-thumbcv, canvas.ed-wavecv');
       for (var i = 0; i < list.length; i++){ var cv = list[i]; if (cv._pending){ try { (cv.className.indexOf('thumbcv') >= 0 ? paintClipThumbs : paintClipWave)(cv); } catch (err){ cv._pending = false; } } }
+      E.scrollSnap = null;
     });
   }
   function clipUrl(tr, c){
@@ -338,9 +343,9 @@ function buildCodes(p){
   function paintClipThumbs(cv){
     var c = cv._c, tr = cv._tr, css = Math.max(1, c.dur * E.ppm), W = Math.min(8000, Math.round(css)), H = rowH(tr) - 4, k = W / css;
     if (cv.width !== W) cv.width = W; if (cv.height !== H) cv.height = H;
-    var sc = E.ui.scroll, left = tx(c.start), asp = (E.frameDims && E.frameDims.h) ? E.frameDims.w / E.frameDims.h : 16 / 9;
+    var sc = E.ui.scroll, sv = E.scrollSnap || { l: sc.scrollLeft, w: sc.clientWidth }, left = tx(c.start), asp = (E.frameDims && E.frameDims.h) ? E.frameDims.w / E.frameDims.h : 16 / 9;
     var miss = NTH.paint(cv.getContext('2d'), W, H, c, E.ppm, { url: clipUrl(tr, c), image: (tr.kind === 'overlay' && c.type === 'freeze') || (tr.kind === 'video' && c.type === 'freeze' && isPhotoClip(c)), store: TS,
-      tileW: Math.max(24, Math.round(H * asp)), k: k, visible: [sc.scrollLeft - sc.clientWidth - left, sc.scrollLeft + 2 * sc.clientWidth - left], bg: tr.kind === 'overlay' ? '#0f5c66' : '#1f4e7d' });
+      tileW: Math.max(24, Math.round(H * asp)), k: k, visible: [sv.l - sv.w - left, sv.l + 2 * sv.w - left], bg: tr.kind === 'overlay' ? '#0f5c66' : '#1f4e7d' });
     cv._pending = miss > 0;
   }
   function paintClipWave(cv){
@@ -351,17 +356,26 @@ function buildCodes(p){
     if (!v){ g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(0, H / 2 - 1, W, 2); cv._pending = false; return; }   // no file, or it cannot be read: a thin line
     g.fillStyle = 'rgba(255,255,255,.65)'; NPK.drawBars(g, v.vals, W, H, v.norm); cv._pending = !v.done;
   }
+  // Naki:timeline-speed: a finished strip / wave is kept and put back when nothing about the clip's picture or sound changed
+  function keepCv(kind, c, key){
+    var m = E.cvKeep && E.cvKeep[kind + c.id];
+    if (!E.cvNext) E.cvNext = {};
+    if (m && m.key === key && !m.cv._pending){ E.cvNext[kind + c.id] = m; return m.cv; }
+    return null;
+  }
+  function holdCv(kind, c, key, cv){ if (!E.cvNext) E.cvNext = {}; E.cvNext[kind + c.id] = { key: key, cv: cv }; }
   function decorateClip(e, tr, c){
     if (c.dur * E.ppm < 6) return;
     tlStores();
-    if ((tr.kind === 'video' || tr.kind === 'overlay') && TS && !c.gen){ var cv = mk('canvas', 'ed-thumbcv'); cv._tr = tr; cv._c = c; e.insertBefore(cv, e.firstChild); paintClipThumbs(cv); }
-    else if (tr.kind === 'audio' && PS){ var wv = mk('canvas', 'ed-wavecv'); wv._c = c; e.appendChild(wv); paintClipWave(wv); }
+    var sb = E.scrollSnap ? Math.round(E.scrollSnap.l / Math.max(1, E.scrollSnap.w / 2)) : 0, ck = [c.asset || '', c.type, c.in, c.dur, c.speed || 1, c.reverse ? 1 : 0, E.ppm, rowH(tr), tr.kind, E.frameDims ? E.frameDims.w : 0, sb].join('|');
+    if ((tr.kind === 'video' || tr.kind === 'overlay') && TS && !c.gen){ var cv = keepCv('t', c, ck); if (cv){ cv._tr = tr; cv._c = c; e.insertBefore(cv, e.firstChild); } else { cv = mk('canvas', 'ed-thumbcv'); cv._tr = tr; cv._c = c; e.insertBefore(cv, e.firstChild); paintClipThumbs(cv); holdCv('t', c, ck, cv); } }
+    else if (tr.kind === 'audio' && PS){ var wv = keepCv('w', c, ck); if (wv){ wv._c = c; e.appendChild(wv); } else { wv = mk('canvas', 'ed-wavecv'); wv._c = c; e.appendChild(wv); paintClipWave(wv); holdCv('w', c, ck, wv); } }
     if (tr.role === 'movie' && PS && c.link){   // Naki:merged-sound: the attached sound's wave sits in the bottom of the picture clip
       var pc = P.linkedClips(E.proj, c.id).filter(function (x){ return x && x.track.role === 'movieSound'; })[0];
       if (pc && pc.clip.dur > 0){
-        var mw = mk('canvas', 'ed-wavecv'); mw._c = pc.clip;
+        var wk = [pc.clip.asset || '', pc.clip.in, pc.clip.dur, pc.clip.speed || 1, pc.clip.reverse ? 1 : 0, E.ppm].join('|'), mw = keepCv('m', c, wk), mwNew = !mw; if (!mw) mw = mk('canvas', 'ed-wavecv'); mw._c = pc.clip;
         mw.style.cssText = 'position:absolute;left:0;bottom:0;width:100%;height:38%;pointer-events:none;background:rgba(0,0,0,.38);' + (pc.track.muted ? 'opacity:.35;' : '');
-        e.appendChild(mw); paintClipWave(mw);
+        e.appendChild(mw); if (mwNew){ paintClipWave(mw); holdCv('m', c, wk, mw); }
       }
     }
   }
