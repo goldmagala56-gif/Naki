@@ -960,7 +960,7 @@ var LINK = (function(){
       return ask && handle.requestPermission ? handle.requestPermission(opt) : st;
     }).then(function(st){ return st === 'granted' ? handle.getFile() : null; }).then(function(f){ if (f) who.set(f, handle); return f; }, function(){ return null; });
   }
-  return { ok: ok, pick: pick, open: open, adopt: function(h, f){ who.set(f, h); }, of: function(f){ return (f && who.get(f)) || null; }, tell: function(){ if (told) return; told = true; toast('Linked to the original file, not copied, so it uses almost no storage. If you move or rename the file you will need to choose it again.', 9000); } };
+  return { ok: ok, pick: pick, open: open, adopt: function(h, f){ who.set(f, h); }, of: function(f){ return (f && who.get(f)) || null; }, tell: function(){ if (told) return; told = true; toast('Saved in Naki on this device, so it will still be here next time, even if you move or rename the original file.', 9000); } };
 })();
 /* ---------- storage (IndexedDB) ---------- */
 var DB = {
@@ -1028,7 +1028,7 @@ function DBB(){
   b.all = function(store){ return DB.all(store).then(function(l){ return Promise.all((l || []).map(mat)); }); };
   return b;
 }
-function movieRec(sid, file){ var h = LINK.of(file); return h ? { sid: sid, name: file.name, size: file.size, link: h } : { sid: sid, name: file.name, size: file.size, blob: file }; }
+function movieRec(sid, file){ var h = LINK.of(file), r = { sid: sid, name: file.name, size: file.size, blob: file }; if (h) r.link = h; return r; }   // Naki:keep-copy: always a real copy; the link is only an extra
 function sessionRecord(s){
   return { id: s.id, name: s.name, created: s.created, status: s.status, movieName: s.movieName, movieSize: s.movieSize,
     movieDurMs: s.movieDurMs, events: s.events, durationMs: s.durationMs, voiceMime: s.voiceMime,
@@ -1806,6 +1806,7 @@ function openSaved(id){
     return DB.get('movies', id).then(function(rec){
       if (rec && rec.link && !rec.blob){   // Naki:file-links: the movie is a link to the file on this device
         return LINK.open(rec.link, true).then(function(file){
+          if (file) { try { DB.put('movies', Object.assign({}, rec, { blob: file })).catch(function(){}); } catch (e) {} }   // Naki:keep-copy: an older link-only project gets its copy now
           if (!file){ toast('Naki could not open the linked movie "' + (rec.name || s.movieName) + '". Choose it again (it may have been moved or renamed, or access was not allowed).', 9000); return preparePreview(s); }
           return loadMovie(file).then(function(){ preparePreview(s); }).catch(function(){ preparePreview(s); });
         });
@@ -2393,7 +2394,7 @@ function overlayUrl(id){ var o = S.overlays[id]; return o ? o.url : ''; }
 function setOverlayFile(id, file){
   var old = S.overlays[id]; if (old && old.url) URL.revokeObjectURL(old.url);
   S.overlays[id] = { file: file, url: URL.createObjectURL(file) };
-  if (DB.ok && S.sess) DB.put('overlays', Object.assign({ sid: S.sess.id, n: +String(id).replace('ov', ''), id: id, name: file.name }, LINK.of(file) ? { link: LINK.of(file) } : { blob: file })).catch(function(){
+  if (DB.ok && S.sess) DB.put('overlays', Object.assign({ sid: S.sess.id, n: +String(id).replace('ov', ''), id: id, name: file.name }, LINK.of(file) ? { link: LINK.of(file), blob: file } : { blob: file })).catch(function(){
     toast('This overlay is too large to remember on this device. You will need to add it again next time.', 8000);
   });
 }
@@ -2405,7 +2406,7 @@ function loadOverlays(s){
   if (!DB.ok) return;
   DB.range('overlays', s.id).then(function(list){
     list.forEach(function(r){
-      if (r && r.link && !r.blob){ LINK.open(r.link, true).then(function(lf){ if (lf) S.overlays[r.id] = { file: lf, url: URL.createObjectURL(lf) }; }); return; }   // Naki:file-links
+      if (r && r.link && !r.blob){ LINK.open(r.link, true).then(function(lf){ if (lf) { try { DB.put('overlays', Object.assign({}, r, { blob: lf })).catch(function(){}); } catch (e) {} } if (lf) S.overlays[r.id] = { file: lf, url: URL.createObjectURL(lf) }; }); return; }   // Naki:file-links
       if (!r || !r.blob) return;
       var f = new File([r.blob], r.name || r.id, { type: r.blob.type });
       S.overlays[r.id] = { file: f, url: URL.createObjectURL(f) };
@@ -2486,7 +2487,7 @@ function videoUrl(id){ var o = S.videos[id]; return o ? o.url : ''; }
 function setVideoFile(id, file){
   var old = S.videos[id]; if (old && old.url) URL.revokeObjectURL(old.url);
   S.videos[id] = { file: file, url: URL.createObjectURL(file) };
-  if (DB.ok && S.sess) DB.put('videos', Object.assign({ sid: S.sess.id, n: +String(id).replace('v', ''), id: id, name: file.name }, LINK.of(file) ? { link: LINK.of(file) } : { blob: file })).catch(function(){
+  if (DB.ok && S.sess) DB.put('videos', Object.assign({ sid: S.sess.id, n: +String(id).replace('v', ''), id: id, name: file.name }, LINK.of(file) ? { link: LINK.of(file), blob: file } : { blob: file })).catch(function(){
     toast('This video is too large to remember on this device. You will need to add it again next time.', 8000);
   });
 }
@@ -2498,7 +2499,7 @@ function loadVideos(s){
   if (!DB.ok) return;
   DB.range('videos', s.id).then(function(list){
     list.forEach(function(r){
-      if (r && r.link && !r.blob){ LINK.open(r.link, true).then(function(lf){ if (lf) S.videos[r.id] = { file: lf, url: URL.createObjectURL(lf) }; }); return; }   // Naki:file-links
+      if (r && r.link && !r.blob){ LINK.open(r.link, true).then(function(lf){ if (lf) { try { DB.put('videos', Object.assign({}, r, { blob: lf })).catch(function(){}); } catch (e) {} } if (lf) S.videos[r.id] = { file: lf, url: URL.createObjectURL(lf) }; }); return; }   // Naki:file-links
       if (!r || !r.blob) return;
       var f = new File([r.blob], r.name || r.id, { type: r.blob.type });
       S.videos[r.id] = { file: f, url: URL.createObjectURL(f) };

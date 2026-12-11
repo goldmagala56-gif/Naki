@@ -1,0 +1,14 @@
+'use strict';
+const fs = require('fs'), assert = require('assert');
+const h = fs.readFileSync('www/index.html', 'utf8');
+const m = h.match(/function movieRec\(sid, file\)\{[^\n]*\n/); assert(m, 'movieRec');
+const LINK = { of: f => f.handle || null };
+const movieRec = new Function('LINK', m[0] + '; return movieRec;')(LINK);
+const f1 = { name: 'a.mp4', size: 5 }, f2 = { name: 'b.mp4', size: 6, handle: { h: 1 } };
+assert.strictEqual(movieRec('s1', f1).blob, f1, 'plain file: copy');
+const r2 = movieRec('s2', f2); assert.strictEqual(r2.blob, f2, 'linked file: copy too'); assert.deepStrictEqual(r2.link, { h: 1 }, 'link kept as an extra');
+assert((h.match(/link: LINK\.of\(file\), blob: file/g) || []).length === 2, 'overlays and added videos keep a copy');
+assert(h.includes("DB.put('movies', Object.assign({}, rec, { blob: file }))"), 'old link-only movie gets a copy');
+assert(h.includes("DB.put('overlays', Object.assign({}, r, { blob: lf }))") && h.includes("DB.put('videos', Object.assign({}, r, { blob: lf }))"));
+assert(!h.includes('not copied, so it uses almost no storage'));
+console.log('keep-movie-copy: ok');
