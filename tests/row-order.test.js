@@ -1,0 +1,10 @@
+'use strict';
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ed = fs.readFileSync('www/editor.js', 'utf8'); new vm.Script(ed);
+const m = ed.match(/function rowRank\(tr\)\{[^\n]*\n/); assert(m, 'rowRank');
+const rank = new Function(m[0] + '; return rowRank;')();
+const order = ['fx', 'layout', 'captions', 'text', 'stickers', 'overlay', 'movie', 'movieSound', 'voice', 'music', 'sfx'];
+for (let i = 1; i < order.length; i++) assert(rank({ role: order[i - 1] }) < rank({ role: order[i] }), order[i - 1] + ' above ' + order[i]);
+assert(ed.includes('row.style.order = rowRank(tr)') && ed.includes('l.style.order = rowRank(tr)'), 'rows and labels use the same order');
+assert(fs.readFileSync('www/editor.css', 'utf8').includes('.ed-inner.ed-inner{display:flex'));
+console.log('row-order: ok');

@@ -88,6 +88,8 @@ function coverTile(tr){
   b.onclick = function (){ close(); E.hooks.onCover(); };
   return b;
 }
+// Naki:row-order: CapCut's order, top to bottom
+function rowRank(tr){ var R = { fx: 0, layout: 1, captions: 2, text: 3, stickers: 4, overlay: 5, movie: 6, movieSound: 7, voice: 8, music: 9, sfx: 10 }; return R[tr.role] != null ? R[tr.role] : 6; }
 function rowH(tr){
   var s = tr.kind === 'video' ? 45 : (tr.kind === 'text' || tr.kind === 'sticker' || tr.kind === 'fx' || tr.kind === 'layout') ? 26 : 32;
   return COARSE ? s + (s < 30 ? 6 : 3) : s;
@@ -298,7 +300,7 @@ function buildCodes(p){
     try { drawMarkerFlags(ruler); } catch (e) {}
     u.inner.appendChild(ruler);
     p.tracks.forEach(function (tr){
-      var row = mk('div', 'ed-row k-' + tr.role + (tr.hidden ? ' off' : '') + (tr.locked ? ' locked' : '')); row.style.height = rowH(tr) + 'px'; row.dataset.track = tr.id; if (soundMerged(tr)) row.style.display = 'none';   // Naki:merged-sound
+      var row = mk('div', 'ed-row k-' + tr.role + (tr.hidden ? ' off' : '') + (tr.locked ? ' locked' : '')); row.style.height = rowH(tr) + 'px'; row.dataset.track = tr.id; row.style.order = rowRank(tr); if (soundMerged(tr)) row.style.display = 'none';   // Naki:merged-sound
       if (emptySound(tr)) row.style.display = 'none';   // Naki:kf-plusminus: an empty sound row is not shown
       tr.clips.forEach(function (c){ var ce0 = clipEl(tr, c); if (tr.role === 'movieSound' && soundHasPicture(c)) ce0.style.display = 'none'; row.appendChild(ce0); });   // Naki:one-clip: attached sound lives inside its picture clip
       if (tr.role === 'movie' && E.hooks && E.hooks.pickVideo){   // CapCut style: a + after the last picture clip adds a video there
@@ -487,7 +489,7 @@ function zoomToSel(){
     E.proj.tracks.forEach(function (tr){
       var nm = ROLE_NAME[tr.role] || tr.role, snd = tr.kind === 'audio', stuck = !!(tr.locked || tr.hidden);
       var l = mk('div', 'ed-label' + (tr.muted ? ' muted' : '') + (tr.hidden ? ' off' : '') + (tr.locked ? ' locked' : '') + (snd || stuck ? ' tap' : ''));
-      l.style.height = rowH(tr) + 'px';
+      l.style.height = rowH(tr) + 'px'; l.style.order = rowRank(tr);   // Naki:row-order
       var ic = mk('span', 'ed-lbicon'); ic.innerHTML = roleIcon(tr.role); l.title = nm; l.setAttribute('role', snd ? 'button' : 'img');
       l.setAttribute('aria-label', snd ? (tr.muted ? 'Unmute ' : 'Mute ') + nm : nm); if (snd) l.setAttribute('aria-pressed', String(!!tr.muted));
       l.appendChild(ic);

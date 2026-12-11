@@ -486,3 +486,11 @@ svg.ed-curve.ed-curve .ed-cdot.sel{fill:var(--mango);stroke:#fff}
 .ed-kfd .ed-kfpm{position:absolute;left:1px;top:1px;width:14px;height:14px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 12px/1 system-ui,sans-serif;pointer-events:none;background:var(--accent,#2ee6c8);color:#06201c}
 .ed-kfd .ed-kfpm.minus{background:#ff5d6c;color:#fff}
 .ed-kfd:disabled .ed-kfpm{opacity:.4}
+
+/* Naki:row-order */
+.ed-inner.ed-inner{display:flex;flex-direction:column}
+.ed-inner>.ed-ruler{order:-1;flex:0 0 auto}
+.ed-inner>.ed-row{flex:0 0 auto}
+.ed-labels.ed-labels{display:flex;flex-direction:column}
+.ed-labels>.ed-spacer{order:-1;flex:0 0 auto}
+.ed-labels>.ed-label{flex:0 0 auto}
