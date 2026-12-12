@@ -2390,10 +2390,11 @@ function setMusicFile(f, noStore){
     return run;
   };
 })();
+function lateRevoke(u){ setTimeout(function(){ try { URL.revokeObjectURL(u); } catch (e) {} }, 6000); }   // Naki:late-revoke
 S.overlays = {};
 function overlayUrl(id){ var o = S.overlays[id]; if (!o) return ''; return pxvUrlFor(o.file) || o.url; }   // Naki:light-copies
 function setOverlayFile(id, file){
-  var old = S.overlays[id]; if (old && old.url) URL.revokeObjectURL(old.url);
+  var old = S.overlays[id]; if (old && old.url) lateRevoke(old.url);
   S.overlays[id] = { file: file, url: URL.createObjectURL(file) };
   if (DB.ok && S.sess) DB.put('overlays', Object.assign({ sid: S.sess.id, n: +String(id).replace('ov', ''), id: id, name: file.name }, LINK.of(file) ? { link: LINK.of(file), blob: file } : { blob: file })).catch(function(){
     toast('This overlay is too large to remember on this device. You will need to add it again next time.', 8000);
@@ -2447,7 +2448,7 @@ function pickOverlay(){
 S.sfx = {};
 function sfxUrl(id){ var o = S.sfx[id]; return o ? o.url : ''; }
 function setSfxFile(id, file){
-  var old = S.sfx[id]; if (old && old.url) URL.revokeObjectURL(old.url);
+  var old = S.sfx[id]; if (old && old.url) lateRevoke(old.url);
   S.sfx[id] = { file: file, url: URL.createObjectURL(file) };
   if (DB.ok && S.sess) DB.put('sfx', { sid: S.sess.id, n: +String(id).replace('fx', ''), id: id, name: file.name, blob: file }).catch(function(){
     toast('This sound is too large to remember on this device. You will need to add it again next time.', 8000);
@@ -2486,7 +2487,7 @@ function getVoiceBlob(){ return S.sess ? S.sess.voiceBlob : null; }
 S.videos = {};
 function videoUrl(id){ var o = S.videos[id]; if (!o) return ''; return pxvUrlFor(o.file) || o.url; }   // Naki:light-copies
 function setVideoFile(id, file){
-  var old = S.videos[id]; if (old && old.url) URL.revokeObjectURL(old.url);
+  var old = S.videos[id]; if (old && old.url) lateRevoke(old.url);
   S.videos[id] = { file: file, url: URL.createObjectURL(file) };
   if (DB.ok && S.sess) DB.put('videos', Object.assign({ sid: S.sess.id, n: +String(id).replace('v', ''), id: id, name: file.name }, LINK.of(file) ? { link: LINK.of(file), blob: file } : { blob: file })).catch(function(){
     toast('This video is too large to remember on this device. You will need to add it again next time.', 8000);

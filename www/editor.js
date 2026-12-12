@@ -371,7 +371,7 @@ function buildCodes(p){
   function decorateClip(e, tr, c){
     if (c.dur * E.ppm < 6) return;
     tlStores();
-    var sb = E.scrollSnap ? Math.round(E.scrollSnap.l / Math.max(1, E.scrollSnap.w / 2)) : 0, ck = [c.asset || '', c.type, c.in, c.dur, c.speed || 1, c.reverse ? 1 : 0, E.ppm, rowH(tr), tr.kind, E.frameDims ? E.frameDims.w : 0, sb].join('|');
+    var sb = E.scrollSnap ? Math.round(E.scrollSnap.l / Math.max(1, E.scrollSnap.w / 2)) : 0, ck = [c.asset || '', c.type, c.in, c.dur, c.speed || 1, c.reverse ? 1 : 0, E.ppm, rowH(tr), tr.kind, E.frameDims ? E.frameDims.w : 0, sb, (E.fileVer && E.fileVer[c.asset]) || 0].join('|');
     if ((tr.kind === 'video' || tr.kind === 'overlay') && TS && !c.gen){ var cv = keepCv('t', c, ck); if (cv){ cv._tr = tr; cv._c = c; e.insertBefore(cv, e.firstChild); } else { cv = mk('canvas', 'ed-thumbcv'); cv._tr = tr; cv._c = c; e.insertBefore(cv, e.firstChild); paintClipThumbs(cv); holdCv('t', c, ck, cv); } }
     else if (tr.kind === 'audio' && PS){ var wv = keepCv('w', c, ck); if (wv){ wv._c = c; e.appendChild(wv); } else { wv = mk('canvas', 'ed-wavecv'); wv._c = c; e.appendChild(wv); paintClipWave(wv); holdCv('w', c, ck, wv); } }
     if (tr.role === 'movie' && PS && c.link){   // Naki:merged-sound: the attached sound's wave sits in the bottom of the picture clip
@@ -5873,6 +5873,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
         var q = P.setPhotoRbg(E.hist.cur, id, { name: nm, w: an.w, h: an.h }, set, out);
         if (!out.asset) throw new Error('this clip cannot have its background removed');
         setF(out.asset, new File([blob], nm, { type: 'image/png' }));
+        E.fileVer = E.fileVer || {}; E.fileVer[out.asset] = (E.fileVer[out.asset] || 0) + 1;   // Naki:rembg-fresh
         var nf = P.findClip(q, id); st.done = JSON.stringify(rbgSet(nf && nf.clip.rbg));
         st.busy = false; rbgSay(st, 'Background removed. Tap Auto removal again to turn it off.');
         if (q !== E.hist.cur) commit(q); else { E.lastTransform = ''; renderTimeline(); syncMedia(); renderDock(); }
