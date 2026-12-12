@@ -12,6 +12,7 @@ const order = [
   'apply-light-copies.js',     // smooth preview of added videos and overlays (the hesitation)
   'fix-loose-sound.js',        // the empty Movie sound row
   'apply-capcut-row-order.js', // main video on top, everything else below
+  'fix-overlay-rank.js',       // overlays right under the main video
   'apply-main-flow.js',        // flexible rows, magnet on, drag clips to reorder
   'fix-preview-page.js'        // preview plays the whole video; Edit video button always on screen
 ];
