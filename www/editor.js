@@ -89,7 +89,7 @@ function coverTile(tr){
   return b;
 }
 // Naki:row-order: CapCut's order, top to bottom
-function rowRank(tr){ var R = { fx: 0, layout: 1, captions: 2, text: 3, stickers: 4, overlay: 5, movie: 6, movieSound: 7, voice: 8, music: 9, sfx: 10 }; return R[tr.role] != null ? R[tr.role] : 6; }
+function rowRank(tr){ return tr.role === 'movie' ? 0 : 1; }   // Naki:row-order: the main video on top, everything else below it in the order it was added
 function rowH(tr){
   var s = tr.kind === 'video' ? 45 : (tr.kind === 'text' || tr.kind === 'sticker' || tr.kind === 'fx' || tr.kind === 'layout') ? 26 : 32;
   return COARSE ? s + (s < 30 ? 6 : 3) : s;
