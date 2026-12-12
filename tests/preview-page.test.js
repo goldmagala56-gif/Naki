@@ -1,0 +1,12 @@
+'use strict';
+const fs = require('fs'), assert = require('assert');
+const h = fs.readFileSync('www/index.html', 'utf8');
+assert(h.split('Naki:preview-page').length >= 5, 'marks in place');
+const a = h.indexOf('function silentWav'), b = h.indexOf('window.NakiSilentWav = silentWav');
+const Blob = function (parts, o) { this.parts = parts; this.size = parts[0].byteLength; this.type = o.type; };
+const f = new Function('Blob', h.slice(a, b) + '; return silentWav;')(Blob);
+const w = f(24); assert.strictEqual(w.size, 44 + 8000 * 24, 'full length'); assert(w.size < 400000, 'small');
+const dv = new DataView(w.parts[0]); assert.strictEqual(dv.getUint16(34, true), 8); assert.strictEqual(dv.getUint32(40, true), 8000 * 24); assert.strictEqual(new Uint8Array(w.parts[0])[100], 128);
+assert(/<div class="pv-editbar"><button id="bEdit"/.test(h), 'edit button in the bar');
+assert(h.indexOf('pv-editbar') < h.indexOf('id="bOpenExport"'), 'bar before the other buttons');
+console.log('preview-page: ok');

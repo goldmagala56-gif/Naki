@@ -11,7 +11,8 @@ const order = [
   'fix-movie-volume.js',       // main sound silent (volume 0)
   'apply-light-copies.js',     // smooth preview of added videos and overlays (the hesitation)
   'fix-loose-sound.js',        // the empty Movie sound row
-  'apply-capcut-row-order.js'  // overlays above the main video, audio below
+  'apply-capcut-row-order.js', // main video on top, everything else below
+  'fix-preview-page.js'        // preview plays the whole video; Edit video button always on screen
 ];
 if (!fs.existsSync('www/editor.js')) { console.error('Run this from the Naki project root (the folder that contains www and tools).'); process.exit(1); }
 const missing = order.filter(f => !fs.existsSync(path.join('tools', f)));
