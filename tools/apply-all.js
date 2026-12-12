@@ -12,6 +12,7 @@ const order = [
   'apply-light-copies.js',     // smooth preview of added videos and overlays (the hesitation)
   'fix-loose-sound.js',        // the empty Movie sound row
   'apply-capcut-row-order.js', // main video on top, everything else below
+  'apply-main-flow.js',        // flexible rows, magnet on, drag clips to reorder
   'fix-preview-page.js'        // preview plays the whole video; Edit video button always on screen
 ];
 if (!fs.existsSync('www/editor.js')) { console.error('Run this from the Naki project root (the folder that contains www and tools).'); process.exit(1); }
