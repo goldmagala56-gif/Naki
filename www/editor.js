@@ -5579,9 +5579,9 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     var u = E.ui, sc = u.scroll, cv = u.gridcv;
     if (!cv || !cv.parentNode){ cv = u.gridcv = mk('canvas', 'ed-gridcv'); u.inner.appendChild(cv); }
     var W = sc.clientWidth, H = Math.max(u.inner.clientHeight, 60);
-    cv.width = W; cv.height = H; cv.style.left = sc.scrollLeft + 'px'; cv.style.width = W + 'px'; cv.style.height = H + 'px'; cv.style.display = 'block';
+    if (cv.width !== W) cv.width = W; if (cv.height !== H) cv.height = H; cv.style.left = sc.scrollLeft + 'px'; cv.style.width = W + 'px'; cv.style.height = H + 'px'; cv.style.display = 'block';
     if (E.meter && u.meterHint) u.meterHint.textContent = 'Lines every ' + gridLabel() + '. Zoom in for finer lines.';
-    var g = cv.getContext('2d'), un = gridUnit(), t0 = Math.max(0, Math.floor((sc.scrollLeft - PAD) / E.ppm / un) * un), t1 = (sc.scrollLeft + W - PAD) / E.ppm;
+    var g = cv.getContext('2d'), un = (g.clearRect(0, 0, W, H), gridUnit()), t0 = Math.max(0, Math.floor((sc.scrollLeft - PAD) / E.ppm / un) * un), t1 = (sc.scrollLeft + W - PAD) / E.ppm;
     for (var t = t0; t <= t1; t += un){
       var x = Math.round(tx(t) - sc.scrollLeft) + 0.5, n = Math.round(t / un), major = n % 10 === 0, mid = n % 5 === 0;
       g.strokeStyle = major ? 'rgba(255,255,255,.45)' : mid ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.14)';
@@ -5718,12 +5718,13 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     if (d.mode === 'trimL' || d.mode === 'trimR') setTimeout(function (){ if (E.drag === d){ drawGrid(); showTip(d.mode === 'trimL' ? d.newStart : d.newEnd, 0); } }, 0);
     if (d.mode === 'trimL'){ d.newStart = clamp(snapped(d.s0 + dt), 0, d.e0 - 100); d.el.style.left = tx(d.newStart) + 'px'; d.el.style.width = Math.max(3, (d.e0 - d.newStart) * E.ppm) + 'px'; }
     else if (d.mode === 'trimR'){ d.newEnd = Math.max(d.s0 + 100, snapped(d.e0 + dt)); d.el.style.width = Math.max(3, (d.newEnd - d.s0) * E.ppm) + 'px'; }
-    else if (d.mode === 'move'){ d.lastX = ev.clientX; d.lastY = ev.clientY; if (!d.timer) d.timer = setInterval(autoScrollTick, 30); moveTo(d); }
+    else if (d.mode === 'move'){ d.lastX = ev.clientX; d.lastY = ev.clientY; if (!d.timer) d.timer = setInterval(autoScrollTick, 30); if (!d.raf) d.raf = requestAnimationFrame(function (){ d.raf = 0; if (E.drag === d) moveTo(d); }); }   // Naki:sound-rejoin: once per frame
   }
   function onUp(){ endDrag(false); }
   function onCancel(){ endDrag(true); }
   function endDrag(cancel){
     var d = E.drag; E.drag = null;
+    if (d && d.raf){ cancelAnimationFrame(d.raf); d.raf = 0; if (d.mode === 'move' && !cancel){ try { E.drag = d; moveTo(d); } catch (e) {} E.drag = null; } }   // Naki:sound-rejoin: land exactly where the finger let go
     if (E.ui.snapline) E.ui.snapline.style.display = 'none';
     hideGrid();
     clearTargets();
@@ -5850,6 +5851,22 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
         if (pic){ var L = 'lk' + x.id; qc.link = L; P.findClip(mq, pic.id).clip.link = L; } else { delete qc.link; qc.detached = true; }
       }); });
       if (mq && !P.validate(mq).length) c.hist.commit(mq);
+    } catch (e) {}
+    try {   // Naki:sound-rejoin: once per project, join loose movie sound back to the picture it sits under
+      var rp = c.hist.cur;
+      if (!rp.rowFix || rp.rowFix < 2){
+        var rq = JSON.parse(JSON.stringify(rp)), rch = 0, rpics = [];
+        rq.tracks.forEach(function (t0){ if (t0.role === 'movie') t0.clips.forEach(function (x){ if (x.type === 'video') rpics.push(x); }); });
+        var hasSnd = function (pic){ return !!pic.link && rq.tracks.some(function (t0){ return t0.role === 'movieSound' && t0.clips.some(function (s0){ return s0.link === pic.link; }); }); };
+        rq.tracks.forEach(function (t0){ if (t0.role !== 'movieSound') return; t0.clips.forEach(function (x){
+          if (x.link && rpics.some(function (y){ return y.link === x.link; })) return;
+          var best = null, bo = 0;
+          rpics.forEach(function (y){ if (hasSnd(y)) return; var o = Math.min(y.start + y.dur, x.start + x.dur) - Math.max(y.start, x.start), r = o / Math.max(1, Math.min(y.dur, x.dur)); if (r >= 0.6 && r > bo){ bo = r; best = y; } });
+          if (best){ var L = 'lk' + x.id; x.link = L; best.link = L; delete x.detached; rch++; }
+        }); });
+        rq.rowFix = 2;
+        if (rch && !P.validate(rq).length) c.hist.commit(rq); else rp.rowFix = 2;
+      }
     } catch (e) {}
     E.hist = c.hist; E.proj = c.hist.cur; E.sess = sess; E.sel = null; E.t = 0; E.playing = false; E.quiet = null; E.voiceDurMs = opts.voiceDurMs || null;
     E.quietDb = -42; (sess.events || []).forEach(function (e){ if (e.type === 'duck' && typeof e.thresholdDb === 'number') E.quietDb = e.thresholdDb; });
