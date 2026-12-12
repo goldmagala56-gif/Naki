@@ -630,7 +630,7 @@ var WebCodecsExport = (function () {
         if (pat) { ctx.save(); ctx.globalAlpha = Math.min(1, r.grain * 0.5); ctx.globalCompositeOperation = 'overlay'; ctx.fillStyle = pat; ctx.fillRect(0, 0, W, H); ctx.restore(); }
       }
     }
-    var maskLayer = null;
+        var maskLayer = null;
     function compose(sp, tMs) {
       ctx.globalAlpha = 1;
       drawLayerFx(tMs);
@@ -639,8 +639,13 @@ var WebCodecsExport = (function () {
         if (!maskLayer) maskLayer = makeCanvas(W, H);
         var mg = maskLayer.getContext('2d'); mg.globalCompositeOperation = 'source-over'; mg.globalAlpha = 1; mg.clearRect(0, 0, W, H); mg.drawImage(canvas, 0, 0);
         mg.globalCompositeOperation = 'destination-in';
-        if (sp.mkf) { var mw0 = Math.max(16, Math.round(W / 3)), mh0 = Math.max(16, Math.round(H / 3)); mg.imageSmoothingEnabled = true; mg.drawImage(NFX.maskCanvas(mk0, mw0, mh0), 0, 0, W, H); }   // an animated mask is made small, so every frame stays quick
-        else mg.drawImage(NFX.maskCanvas(mk0, W, H), 0, 0); mg.globalCompositeOperation = 'source-over';
+        if (sp.mkf && mk0.feather >= 0.04) {   // Naki:mask-ui: only a soft animated mask is made smaller (its soft edge hides it)
+          var mw0 = Math.max(16, Math.round(W / 2)), mh0 = Math.max(16, Math.round(H / 2));
+          mg.imageSmoothingEnabled = true; mg.drawImage(NFX.maskCanvas(mk0, mw0, mh0), 0, 0, W, H);
+        } else {
+          mg.drawImage(NFX.maskCanvas(mk0, W, H), 0, 0);
+        }
+        mg.globalCompositeOperation = 'source-over';
         ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.drawImage(maskLayer, 0, 0);
       }
       var lv = fadeLevel(sp, tMs - sp.sessionStart);

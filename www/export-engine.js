@@ -239,6 +239,12 @@ function planToJobs(plan, movieInfo, opts) {
     if (_L2 && f) _L2.ffmpegAdjust(f).forEach(function (x) { parts.push(x); });
     if (sp.grade && _CL && !(sp.gk && sp.gk.length)) parts.push('format=rgb24,lut3d=file=' + gradeFile(sp.grade) + ':interp=trilinear,format=yuv420p');
     if (sp.mblur && sp.kf) parts.push('tmix=frames=' + Math.round(2 + 3 * sp.mblur));   // motion blur on a zoom / pan: blend the last few frames
+    if (sp.mask && _FX && _FX.maskAlphaExpr) {   // Naki:mask-ui: the picture is cut to its mask; the rest is black (before the fade, like the preview)
+      var mkP = null;
+      if (sp.mkf && _NA) ['x', 'y', 'w', 'h', 'rot', 'feather'].forEach(function (k) { var pts = sp.mkf['mk_' + k]; if (pts && pts.length) { mkP = mkP || {}; mkP[k] = _NA.kfExpr(pts, 0, 1, 'T'); } });
+      var mxe = _FX.maskAlphaExpr(sp.mask, mkP);
+      if (mxe) parts.push("geq=lum='16+(lum(X,Y)-16)*(" + mxe + ")':cb='128+(cb(X,Y)-128)*(" + mxe + ")':cr='128+(cr(X,Y)-128)*(" + mxe + ")'");
+    }
     if (sp.vFadeIn) parts.push('fade=t=in:st=0:d=' + (sp.vFadeIn / 1000).toFixed(3));
     if (sp.vFadeOut) parts.push('fade=t=out:st=' + Math.max(0, spanSec - sp.vFadeOut / 1000).toFixed(3) + ':d=' + (sp.vFadeOut / 1000).toFixed(3));
     return parts.join(',');
@@ -429,6 +435,7 @@ function planToJobs(plan, movieInfo, opts) {
     if (hIn || hOut) {
       c.sessionStart += hIn; c.sessionEnd -= hOut;
       if (c.kf && hIn && _NA) c.kf = _NA.shiftKf(c.kf, hIn);
+      if (c.mkf && hIn && _NA) c.mkf = _NA.shiftKf(c.mkf, hIn);   // Naki:mask-ui
       if (c.type === 'play') c.movieStart += Math.round(hIn * (c.speed && c.speed !== 1 ? c.speed : 1));
     }
     return c;
@@ -439,6 +446,7 @@ function planToJobs(plan, movieInfo, opts) {
     function side(sp, idx) {   // the picture of span sp as it looks from timeline time ws for the length of the transition
       var piece = Object.assign({}, sp, { sessionStart: ws, sessionEnd: we }); delete piece.vFadeIn; delete piece.vFadeOut; delete piece.transitionIn;
       if (piece.kf && _NA) piece.kf = _NA.shiftKf(piece.kf, ws - sp.sessionStart);
+      if (piece.mkf && _NA) piece.mkf = _NA.shiftKf(piece.mkf, ws - sp.sessionStart);   // Naki:mask-ui
       if (sp.type === 'freeze' && sp.image) return { piece: piece, src: ['-loop', '1', '-framerate', String(FPS), '-t', (dSec + 1).toFixed(3), '-i', fileOf(sp)], fit: pictureFit(piece), speed: 1, tpad: 0, pad: 0 };
       if (sp.type === 'freeze') return { piece: piece, src: ['-loop', '1', '-framerate', String(FPS), '-i', 'f' + String(idx).padStart(4, '0') + '.png'], fit: 'null', speed: 1, tpad: 0, pad: 0 };
       var speed = sp.speed && sp.speed !== 1 ? sp.speed : 1, ms = sp.movieStart + (ws - sp.sessionStart) * speed;
@@ -496,7 +504,9 @@ function planToJobs(plan, movieInfo, opts) {
     else f.push('scale=' + Math.max(2, Math.round(width * o.size / 2) * 2) + ':' + Math.max(2, Math.round(width * o.size * asp / 2) * 2));
     f.push('format=rgba');
     var preN = f.length;
-    var maskX = o.mask && _FX ? _FX.maskAlphaExpr(o.mask) : null;
+    var maskP = null;   // Naki:mask-ui: an animated overlay mask
+    if (o.mask && o.kf && _NA) ['x', 'y', 'w', 'h', 'rot', 'feather'].forEach(function (k) { var pts = o.kf['mk_' + k]; if (pts && pts.length) { maskP = maskP || {}; maskP[k] = _NA.kfExpr(pts, shift, 1, 'T'); } });
+    var maskX = o.mask && _FX ? _FX.maskAlphaExpr(o.mask, maskP) : null;
     if (maskX) f.push("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(" + maskX + ")'");
     if (rot) f.push("rotate=a='(" + rot + ")*PI/180':c=none:ow='hypot(iw,ih)':oh=ow");
     else if (o.rot) { var rad = (o.rot * Math.PI / 180).toFixed(5); f.push('rotate=a=' + rad + ":c=none:ow='rotw(" + rad + ")':oh='roth(" + rad + ")'"); }

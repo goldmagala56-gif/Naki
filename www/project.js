@@ -2262,7 +2262,7 @@ function keyframeTimes(p, id){
 // The properties that have a keyframe at relMs.
 function keyframesHere(p, id, relMs){
   var f = findClip(p, id); if (!f || !f.clip.kf) return [];
-  return keyframeProps(p, id).filter(function (k){ return f.clip.kf[k] && kfAt(f.clip.kf[k], Math.round(relMs)) >= 0; });
+  return keyframeProps(p, id).concat(maskKfKeys(f.clip)).filter(function (k){ return f.clip.kf[k] && kfAt(f.clip.kf[k], Math.round(relMs)) >= 0; });   // Naki:mask-ui
 }
 // Naki:kf-graphs: the stretch between two keyframes that the playhead is in (CapCut's Graphs work on this). It starts at the keyframe at or before the
 // playhead and ends at the next one; on or after the last keyframe it is the last stretch. Null with fewer than two keyframes or before the first one.
@@ -2306,7 +2306,9 @@ function neighbourKeyframe(p, id, relMs, dir){
 function toggleKeyframes(p, id, relMs){
   var props = keyframeProps(p, id); if (!props.length) return p;
   var here = keyframesHere(p, id, relMs), q = p;
-  (here.length ? here : props).forEach(function (k){ q = toggleKeyframe(q, id, k, relMs); });
+  (here.length ? here : props).forEach(function (k){ if (k.indexOf('mk_') !== 0) q = toggleKeyframe(q, id, k, relMs); });   // Naki:mask-ui: the mask is keyed in the same press
+  var mf0 = findClip(q, id);
+  if (mf0 && mf0.clip.mask && (here.length ? maskKfKeys(mf0.clip).some(function (k){ return here.indexOf(k) >= 0; }) : true)) q = toggleMaskKf(q, id, relMs);
   return q;
 }
 // Like setAnimated, but once the clip has keyframes on any property the change also keyframes every other property at this moment (holding its value),
@@ -2565,6 +2567,19 @@ EditHistory.prototype.mapAll = function (fn){
   return this.cur;
 };
 
+// Naki:mask-ui: Graphs (easing) also read and write the mask's keyframes
+var _segEase0 = segmentEase, _setSegEase0 = setSegmentEase;
+segmentEase = function (p, id, startMs){
+  var r = _segEase0(p, id, startMs); if (r.found) return r;
+  var f = findClip(p, id); if (!f || !f.clip.kf) return r;
+  maskKfKeys(f.clip).forEach(function (k){ var pts = f.clip.kf[k], i = kfAt(pts, Math.round(startMs)); if (i >= 0 && i < pts.length - 1 && !r.found) r = { ease: pts[i][2] == null ? null : pts[i][2], found: true }; });
+  return r;
+};
+setSegmentEase = function (p, id, startMs, ease){
+  var q = _setSegEase0(p, id, startMs, ease), f = findClip(q, id);
+  if (f && f.clip.kf) maskKfKeys(f.clip).forEach(function (k){ var pts = f.clip.kf[k], i = kfAt(pts, Math.round(startMs)); if (i >= 0 && i < pts.length - 1) q = setKeyframeEase(q, id, k, pts[i][0], ease); });
+  return q;
+};
 var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDelete: rippleDelete, rippleDeleteRanges: rippleDeleteRanges,
   deleteClip: deleteClip, trimClipStart: trimClipStart, trimClipEnd: trimClipEnd, moveClip: moveClip, setClipProps: setClipProps, setTrackProps: setTrackProps,
   sourceAt: sourceAt, validate: validate, snapTime: snapTime, findSilentRanges: findSilentRanges, freezeRanges: freezeRanges, intersectRanges: intersectRanges,

@@ -130,12 +130,13 @@ var NakiFx = (function () {
   // The same thing as an ffmpeg expression for geq, giving 0 to 1 (use it as alpha(X,Y)*( ... )): W and H are the overlay's size.
   function nn(v) { v = r3(v); return v < 0 ? '(' + v + ')' : String(v); }
   function nf(v) { v = Math.round(v * 1e9) / 1e9; return v < 0 ? '(' + v + ')' : String(v); }
-  function maskAlphaExpr(m) {
+  function maskAlphaExpr(m, P) {
     m = cleanMask(m); if (!m) return null;
-    var a = m.rot * Math.PI / 180, ca = nf(Math.cos(a)), sa = nf(Math.sin(a)), s = [], sd;
-    s.push('st(0,X+0.5-' + nn(m.x) + '*W)', 'st(1,Y+0.5-' + nn(m.y) + '*H)');
+    var a = m.rot * Math.PI / 180, ca = nf(Math.cos(a)), sa = nf(Math.sin(a)), s = [], sd, pv = function (k) { return P && P[k] ? '(' + P[k] + ')' : nn(m[k]); };
+    if (P && P.rot) { ca = 'cos(' + pv('rot') + '*PI/180)'; sa = 'sin(' + pv('rot') + '*PI/180)'; }   // Naki:mask-ui: an animated turn
+    s.push('st(0,X+0.5-' + pv('x') + '*W)', 'st(1,Y+0.5-' + pv('y') + '*H)');
     s.push('st(2,ld(0)*' + ca + '+ld(1)*' + sa + ')', 'st(3,-ld(0)*' + sa + '+ld(1)*' + ca + ')');                   // px, py: turned, centred
-    s.push('st(4,max(1,' + nn(m.w) + '*W/2))', 'st(5,max(1,' + nn(m.h) + '*H/2))', 'st(6,ld(2)/ld(4))', 'st(7,ld(3)/ld(5))');   // half size, then u, v
+    s.push('st(4,max(1,' + pv('w') + '*W/2))', 'st(5,max(1,' + pv('h') + '*H/2))', 'st(6,ld(2)/ld(4))', 'st(7,ld(3)/ld(5))');   // half size, then u, v
     var kk = 'min(ld(4),ld(5))';
     if (m.shape === 'circle') sd = '(hypot(ld(6),ld(7))-1)*' + kk;
     else if (m.shape === 'diamond') sd = '(abs(ld(6))+abs(ld(7))-1)*0.70710678*' + kk;
@@ -154,7 +155,7 @@ var NakiFx = (function () {
       s.push('st(0,abs(ld(0)))', 'st(1,ld(1)-1)', 'st(2,clip((ld(0)*' + nf(BAX) + '+ld(1)*' + nf(BAY) + ')/' + nf(BAX * BAX + BAY * BAY) + ',0,1))');
       sd = 'hypot(ld(0)-' + nf(BAX) + '*ld(2),ld(1)-(' + nf(BAY) + ')*ld(2))*if(gt(ld(1)*' + nf(BAX) + '-ld(0)*(' + nf(BAY) + '),0),1,-1)/' + ((STAR.hx + STAR.hy) / 2) + '*' + kk;
     }
-    s.push('st(8,' + sd + ')', 'st(9,max(0.6,' + nn(m.feather) + '*0.25*min(W,H)))');
+    s.push('st(8,' + sd + ')', 'st(9,max(0.6,' + pv('feather') + '*0.25*min(W,H)))');
     var al = 'clip(0.5-ld(8)/(2*ld(9)),0,1)'; if (m.invert) al = '(1-' + al + ')';
     s.push(al);
     return s.join(';');
