@@ -688,12 +688,12 @@ function zoomToSel(){
   }
   // ----- joining, closing gaps, magnet, and dragging clips -----
   // With Magnet on, gaps in the picture close by themselves after a delete, trim or move. Voice, music and text stay where they are.
-  function tidy(q){ return E.magnet ? P.closeGaps(q) : q; }
+  function tidy(q){ if (!E.magnet) return q; var k = packMain(q); return k !== q ? k : P.closeGaps(q); }   // Naki:main-pack
   // Naki:main-flow: where a dragged main-video clip will land: its place in the order, by where its middle is
   function mainSlot(p, id, newStart){
     var f = P.findClip(p, id); if (!f || f.track.role !== 'movie') return null;
-    var ids = P.linkedClips(p, id).map(function (y){ return y.clip.id; }), all = f.track.clips.slice().sort(function (a, b){ return a.start - b.start; });
-    var rest = all.filter(function (x){ return ids.indexOf(x.id) < 0; }), mid = newStart + f.clip.dur / 2, idx = 0;
+    var all = f.track.clips.slice().sort(function (a, b){ return a.start - b.start; });   // Naki:main-pack
+    var rest = all.filter(function (x){ return x.id !== id; }), mid = newStart + f.clip.dur / 2, idx = 0;
     while (idx < rest.length && rest[idx].start + rest[idx].dur / 2 < mid) idx++;
     var cur = all.indexOf(f.clip), start = 0; for (var i = 0; i < idx; i++) start += rest[i].dur;
     return { idx: idx, cur: cur, rest: rest, start: start, clip: f.clip };
@@ -704,9 +704,25 @@ function zoomToSel(){
     var q = JSON.parse(JSON.stringify(p)), at = 0;
     order.forEach(function (x){
       var delta = at - x.start; at += x.dur;
-      P.linkedClips(q, x.id).forEach(function (y){ if (y) y.clip.start += delta; });
+      mainOwn(q, x.id).forEach(function (y){ y.start += delta; });   // Naki:main-pack
     });
     return P.validate(q).length ? p : q;
+  }
+  // Naki:main-pack: a main clip and its OWN sound (the Movie sound clips that share its link), nothing else
+  function mainOwn(p, id){
+    var f = P.findClip(p, id); if (!f) return []; var out = [f.clip];
+    if (f.clip.link) p.tracks.forEach(function (t){ if (t.role === 'movieSound') t.clips.forEach(function (c){ if (c.link === f.clip.link) out.push(c); }); });
+    return out;
+  }
+  // Packs the main track: no gaps, in time order. Returns the same project when nothing needs to move.
+  function packMain(p){
+    var lane = p.tracks.filter(function (t){ return t.role === 'movie'; })[0]; if (!lane) return p;
+    var q = JSON.parse(JSON.stringify(p)), ql = q.tracks.filter(function (t){ return t.role === 'movie'; })[0], at = 0, moved = false;
+    ql.clips.slice().sort(function (a, b){ return a.start - b.start; }).forEach(function (c){
+      var d = at - c.start; at += c.dur;
+      if (d){ moved = true; mainOwn(q, c.id).forEach(function (y){ y.start += d; }); }
+    });
+    return moved && !P.validate(q).length ? q : p;
   }
   function joinSel(){
     var id = E.sel, f = id && P.findClip(E.proj, id);
@@ -5867,6 +5883,11 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
         rq.rowFix = 2;
         if (rch && !P.validate(rq).length) c.hist.commit(rq); else rp.rowFix = 2;
       }
+    } catch (e) {}
+    try {   // Naki:main-pack: pack the main track once when the editor opens (Undo brings the old spacing back)
+      var pk = E.magnet !== false ? packMain(c.hist.cur) : c.hist.cur;
+      if (pk !== c.hist.cur){ c.hist.commit(pk); toast('The main video clips were joined end to end. Undo brings the old spacing back.', 5000); }
+      console.log('[naki-tracks]', c.hist.cur.tracks.map(function (t0){ return t0.role + '/' + t0.kind + ' clips=' + t0.clips.length + (t0.hidden ? ' hidden' : '') + (t0.clips.some(function (x){ return x.detached; }) ? ' detached' : ''); }).join(' | '));
     } catch (e) {}
     E.hist = c.hist; E.proj = c.hist.cur; E.sess = sess; E.sel = null; E.t = 0; E.playing = false; E.quiet = null; E.voiceDurMs = opts.voiceDurMs || null;
     E.quietDb = -42; (sess.events || []).forEach(function (e){ if (e.type === 'duck' && typeof e.thresholdDb === 'number') E.quietDb = e.thresholdDb; });

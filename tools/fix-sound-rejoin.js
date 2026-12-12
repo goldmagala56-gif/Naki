@@ -37,7 +37,7 @@ fs.writeFileSync('tests/sound-rejoin.test.js', `'use strict';
 const fs = require('fs'), assert = require('assert'), vm = require('vm');
 const h = fs.readFileSync('www/editor.js', 'utf8').split('\\r\\n').join('\\n'); new vm.Script(h);
 assert(h.split('Naki:sound-rejoin').length >= 4, 'marks');
-const a = h.indexOf('var rp = c.hist.cur;'), b = h.indexOf('    } catch (e) {}\\n    E.hist = c.hist; E.proj', a);
+const a = h.indexOf('var rp = c.hist.cur;'), b = h.indexOf('    } catch (e) {}', a);
 const code = h.slice(a, b);
 function run(proj){ const c = { hist: { cur: proj, commit(q){ c.hist.cur = q; c.committed = 1; } } }; const P = { validate(){ return []; } };
   new Function('c', 'P', code)(c, P); return c; }
