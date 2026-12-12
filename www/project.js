@@ -2516,14 +2516,22 @@ function setPhotoDuration(p, id, ms){
 // ---------- Naki:capcut-rembg: Remove BG on a photo, without losing the original ----------
 // clip.rbg = { orig: the original picture's asset, cut 5..95, soft 1..45, inv, strokes: [{ erase, r, pts: [[x, y]...] }] }.
 // The clip's own asset becomes a new picture (the cut-out, kept by the page). Turning it off points the clip back at the original.
+function cleanRbgBg(b){
+  if (!b || (b.type !== 'color' && b.type !== 'blur' && b.type !== 'image')) return null;
+  if (b.type === 'image') return /^ov\d+$/.test(String(b.img || '')) ? { type: 'image', img: String(b.img) } : null;
+  var o = { type: b.type };
+  if (b.type === 'color') o.color = /^#[0-9a-f]{6}$/i.test(String(b.color)) ? String(b.color).toLowerCase() : '#000000';
+  else o.amount = Math.round(Math.max(0, Math.min(100, isNaN(+b.amount) ? 50 : +b.amount)));
+  return o;
+}
 function cleanRbg(r){
   r = r || {};
   var cut = Math.round(Math.max(5, Math.min(95, isNaN(+r.cut) ? 50 : +r.cut))), soft = Math.round(Math.max(1, Math.min(45, isNaN(+r.soft) ? 12 : +r.soft)));
   var strokes = (Array.isArray(r.strokes) ? r.strokes : []).slice(-80).map(function (s){
     var pts = (s && Array.isArray(s.pts) ? s.pts : []).slice(0, 500).map(function (pt){ return [r4(Math.max(-0.5, Math.min(1.5, +pt[0] || 0))), r4(Math.max(-0.5, Math.min(1.5, +pt[1] || 0)))]; });
-    return { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts };
+    var st = { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts }; if (s && s.quick) st.quick = true; return st;
   }).filter(function (s){ return s.pts.length; });
-  var o = { cut: cut, soft: soft }; if (r.inv) o.inv = true; if (strokes.length) o.strokes = strokes;
+  var o = { cut: cut, soft: soft }; if (r.inv) o.inv = true; if (strokes.length) o.strokes = strokes; var bgc = cleanRbgBg(r.bg); if (bgc) o.bg = bgc;
   return o;
 }
 // info = { name, w, h } of the cut-out picture. out.asset = the asset the page must put the cut-out file under.
@@ -2541,6 +2549,14 @@ function setPhotoRbg(p, id, info, settings, out){
   }
   c.rbg = Object.assign({ orig: orig }, s); out.asset = c.asset;
   return (JSON.stringify(q.tracks) === JSON.stringify(p.tracks) && JSON.stringify(q.assets) === JSON.stringify(p.assets)) ? p : finish(q);
+}
+// A picture the page will keep (a photo to put behind a cut-out). out.asset = the id to store the file under.
+function addImageAsset(p, info, out){
+  info = info || {};
+  var q = cloneProject(p), n = 1; while (q.assets['ov' + n]) n++;
+  var asset = 'ov' + n; q.assets[asset] = { type: 'image', name: info.name || 'background', durMs: null, w: info.w || 0, h: info.h || 0 };
+  if (out) out.asset = asset;
+  return q;
 }
 function clearPhotoRbg(p, id){
   var f = findClip(p, id); if (!f || !f.clip.rbg || f.track.locked) return p;
@@ -2598,7 +2614,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,
   addFx: addFx, setFxProps: setFxProps, fxAt: fxAt, addGen: addGen, setGenProps: setGenProps, setVoiceEnhance: setVoiceEnhance, voiceFloorDb: voiceFloorDb,
   duckPoints: duckPoints, autoDuckMusic: autoDuckMusic, silenceRanges: silenceRanges, removeSilences: removeSilences, addLayout: addLayout, setLayoutProps: setLayoutProps, layoutsAt: layoutsAt,
-  copyClip: copyClip, pasteClip: pasteClip, captureLook: captureLook, pasteLook: pasteLook, moveClips: moveClips, selectRight: selectRight, deleteClips: deleteClips, addPhotoClip: addPhotoClip, setPhotoDuration: setPhotoDuration, isPhotoAsset: isPhotoAsset, setTrackedPath: setTrackedPath, clearTrackedPath: clearTrackedPath, setPhotoRbg: setPhotoRbg, clearPhotoRbg: clearPhotoRbg, cleanRbg: cleanRbg };
+  copyClip: copyClip, pasteClip: pasteClip, captureLook: captureLook, pasteLook: pasteLook, moveClips: moveClips, selectRight: selectRight, deleteClips: deleteClips, addPhotoClip: addPhotoClip, setPhotoDuration: setPhotoDuration, isPhotoAsset: isPhotoAsset, setTrackedPath: setTrackedPath, clearTrackedPath: clearTrackedPath, setPhotoRbg: setPhotoRbg, clearPhotoRbg: clearPhotoRbg, cleanRbg: cleanRbg, addImageAsset: addImageAsset };
 if (typeof module !== 'undefined' && module.exports) module.exports = _api;
 if (typeof window !== 'undefined') window.NakiProject = _api;
 

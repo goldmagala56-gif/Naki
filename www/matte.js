@@ -16,7 +16,9 @@ var NakiMatte = (function () {
     return list.slice(0, 200).map(function (s) {
       if (!s || !Array.isArray(s.pts) || !s.pts.length) return null;
       var pts = s.pts.slice(0, 600).map(function (p) { return [Math.round(clamp(num(p[0], 0), -0.5, 1.5) * 10000) / 10000, Math.round(clamp(num(p[1], 0), -0.5, 1.5) * 10000) / 10000]; });
-      return { erase: !!s.erase, r: Math.round(clamp(num(s.r, 0.04), 0.005, 0.3) * 1000) / 1000, t0: Math.round(num(s.t0, 0)), t1: Math.round(num(s.t1, 1e9)), pts: pts };
+      var so = { erase: !!s.erase, r: Math.round(clamp(num(s.r, 0.04), 0.005, 0.3) * 1000) / 1000, t0: Math.round(num(s.t0, 0)), t1: Math.round(num(s.t1, 1e9)), pts: pts };
+      if (Array.isArray(s.rle) && s.rle.length && s.rle.length <= 20000 && num(s.rw, 0) > 0 && num(s.rh, 0) > 0) { so.rle = s.rle.map(function (v) { return v | 0; }); so.rw = s.rw | 0; so.rh = s.rh | 0; }   // Naki:quick-rembg
+      return so;
     }).filter(Boolean);
   }
   // What shows where the person is not: { type: 'color' | 'blur', color, amount }. Nothing stored means the Format background.
@@ -108,11 +110,19 @@ var NakiMatte = (function () {
       if (cov > 0) a[j] = s.erase ? Math.round(a[j] * (1 - cov)) : Math.round(a[j] + (255 - a[j]) * cov);
     }
   }
+  // Naki:quick-rembg: a region (run lengths, off / on / off ...) made by the Quick brush or Quick erase
+  function paintRegion(a, w, h, s) {
+    if (s.rw !== w || s.rh !== h) return;
+    var reg = new Uint8ClampedArray(w * h), i = 0, v = 0, k, L;
+    for (k = 0; k < s.rle.length && i < reg.length; k++) { L = s.rle[k] | 0; if (v) reg.fill(255, i, Math.min(reg.length, i + L)); i += L; v ^= 1; }
+    reg = blur(reg, w, h, 1);
+    for (var j = 0; j < reg.length; j++) { var cov = reg[j] / 255; if (cov > 0) a[j] = s.erase ? Math.round(a[j] * (1 - cov)) : Math.round(a[j] + (255 - a[j]) * cov); }
+  }
   function finish(a, m, o, srcMs) {
     var w = m.w, h = m.h, R = Math.max(2, Math.round(Math.min(w, h) * 0.05));
     if (o.grow) a = morph(a, w, h, Math.max(1, Math.round(Math.abs(o.grow) / 100 * R)), o.grow > 0);
     if (o.feather) a = blur(a, w, h, Math.max(1, Math.round(o.feather / 100 * R)));
-    if (o.strokes && o.strokes.length) { if (!(a instanceof Uint8ClampedArray)) a = new Uint8ClampedArray(a); o.strokes.forEach(function (s) { if (srcMs >= s.t0 && srcMs <= s.t1) paint(a, w, h, s); }); }
+    if (o.strokes && o.strokes.length) { if (!(a instanceof Uint8ClampedArray)) a = new Uint8ClampedArray(a); o.strokes.forEach(function (s) { if (srcMs >= s.t0 && srcMs <= s.t1) { if (s.rle) paintRegion(a, w, h, s); else paint(a, w, h, s); } }); }
     return a;
   }
   // All frames, final, as one block of grey bytes: this is what ffmpeg reads as a raw video (alphamerge).

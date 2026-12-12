@@ -50,6 +50,38 @@ var NakiRemoveBg = (function () {
     return { bmp: bmp, w: w, h: h, mask: arr, mw: mw, mh: mh, flip: (sum / n) > 0.5 };
   }
 
+  // Naki:quick-rembg: the Quick brush works on a small copy of the photo (colours under the stroke, grown out to the edges)
+  function Q() { return (typeof module !== 'undefined' && module.exports && typeof require === 'function') ? require('./quickbrush.js') : (typeof window !== 'undefined' ? window.NakiQuick : null); }
+  function working(an) {
+    if (an._wk) return an._wk;
+    var s = Math.min(1, 384 / Math.max(an.w, an.h)), w = Math.max(8, Math.round(an.w * s)), h = Math.max(8, Math.round(an.h * s)), c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(an.bmp, 0, 0, w, h);
+    return (an._wk = { w: w, h: h, data: g.getImageData(0, 0, w, h).data });
+  }
+  function quickCanvas(an, s) {
+    var q = Q(); if (!q) return null;
+    var key = s.r + ':' + s.pts.length + ':' + s.pts.reduce(function (a, p) { return a + p[0] * 7 + p[1] * 13; }, 0).toFixed(4);
+    an._qc = an._qc || {}; if (an._qc[key]) return an._qc[key];
+    var wk = working(an), reg = q.region(wk.data, wk.w, wk.h, s.pts, s.r), c = canvas(wk.w, wk.h), g = c.getContext('2d'), im = g.createImageData(wk.w, wk.h), d = im.data;
+    for (var i = 0, j = 3; i < reg.length; i++, j += 4) d[j] = reg[i];
+    g.putImageData(im, 0, 0); return (an._qc[key] = c);
+  }
+  // What shows behind the person: a colour, a blurred copy of the photo, or another picture (bg.bmp). The cut-out is drawn over it.
+  function withBackground(an, cutout, bg) {
+    var w = an.w, h = an.h, c = canvas(w, h), g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    if (bg.type === 'color') { g.fillStyle = /^#[0-9a-f]{6}$/i.test(bg.color || '') ? bg.color : '#000000'; g.fillRect(0, 0, w, h); }
+    else if (bg.type === 'blur') {
+      var k = 4 + clamp(bg.amount == null ? 50 : bg.amount, 0, 100) / 100 * 28, cw = w, ch = h, src = an.bmp, tw = Math.max(2, Math.round(w / k)), th = Math.max(2, Math.round(h / k));
+      while (cw / 2 > tw) { var half = canvas(Math.max(tw, Math.round(cw / 2)), Math.max(th, Math.round(ch / 2))), hg = half.getContext('2d'); hg.imageSmoothingQuality = 'high'; hg.drawImage(src, 0, 0, half.width, half.height); src = half; cw = half.width; ch = half.height; }
+      var sm = canvas(tw, th), sg = sm.getContext('2d'); sg.imageSmoothingQuality = 'high'; sg.drawImage(src, 0, 0, tw, th); g.drawImage(sm, 0, 0, w, h);
+    } else if (bg.type === 'image' && bg.bmp) {
+      var s = Math.max(w / bg.bmp.width, h / bg.bmp.height), dw = bg.bmp.width * s, dh = bg.bmp.height * s;
+      g.drawImage(bg.bmp, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    }
+    g.drawImage(cutout, 0, 0, w, h);
+    return c;
+  }
   // o = { cut: 0.05..0.95 (where person starts), soft: 0.01..0.45 (edge softness), invert }
   function render(an, o) {
     o = o || {};
@@ -68,6 +100,7 @@ var NakiRemoveBg = (function () {
       bg.lineCap = 'round'; bg.lineJoin = 'round'; bg.strokeStyle = bg.fillStyle = '#000';
       strokes.forEach(function (s) {
         if (!s.pts || !s.pts.length) return;
+        if (s.quick) { var qc = quickCanvas(an, s); if (qc) { bg.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over'; bg.drawImage(qc, 0, 0, an.w, an.h); return; } }   // Naki:quick-rembg
         bg.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over';
         var lw = Math.max(2, s.r * 2 * u); bg.lineWidth = lw; bg.beginPath();
         if (s.pts.length === 1) { bg.arc(s.pts[0][0] * an.w, s.pts[0][1] * an.h, lw / 2, 0, Math.PI * 2); bg.fill(); return; }
@@ -82,7 +115,7 @@ var NakiRemoveBg = (function () {
     g.drawImage(an.bmp, 0, 0, an.w, an.h);
     g.globalCompositeOperation = 'destination-in';
     g.drawImage(shape, 0, 0, an.w, an.h);
-    return toBlob(out);
+    return toBlob(o.bg ? withBackground(an, out, o.bg) : out);
   }
 
   // The editor panel. X = { clip, hooks, store, mk, sliderRow, actions, toast, refresh, redraw } (given by editor.js)
