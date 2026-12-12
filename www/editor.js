@@ -6226,7 +6226,20 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     else { var f = E.sel && P.findClip(E.proj, E.sel); c = (f && f.track.kind === 'overlay') ? f.clip : null; }
     return (c && c.mask) ? { clip: c, pic: pic } : null;
   }
-    function mkHandle(cls, icon, mode){
+    function ensureMaskSideCss(){
+    if (document.getElementById('ed-maskside-css')) return;
+    var st = document.createElement('style'); st.id = 'ed-maskside-css';
+    st.textContent = [
+      '.ed-msclip{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;pointer-events:none}',
+      '.ed-mside{position:absolute;background:rgba(255,159,28,.2)}',
+      '.ed-mdir{position:absolute;left:25%;top:50%;width:24px;height:24px;margin-left:-12px;color:#fff;pointer-events:none;filter:drop-shadow(0 0 2px rgba(0,0,0,.85))}',
+      '.ed-mdir.above{margin-top:-38px}',
+      '.ed-mdir.below{margin-top:14px}',
+      '.ed-mdir svg{width:24px;height:24px;display:block;stroke-width:2.6}'
+    ].join('');
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function mkHandle(cls, icon, mode){
     var hd = mk('div', 'ed-mk ' + cls); hd.innerHTML = icon; hd.addEventListener('pointerdown', function (e){ maskDrag(e, mode); }); return hd;
   }
   function knobFits(g, m, mh){   // is the turn knob (above the frame) still inside the picture? if not it goes inside the frame
@@ -6244,6 +6257,9 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       var box0 = u.mh = mk('div', 'ed-mh'), fr0 = u.mf = mk('div', 'ed-mf');
       u.mkRot = mkHandle('rot', MI.rot, 'turn'); u.mkSize = mkHandle('size', MI.size, 'size'); u.mkFeather = mkHandle('feather', MI.feather, 'feather'); u.mkCorner = mkHandle('corner', MI.corner, 'corner');
       [u.mkRot, u.mkSize, u.mkFeather, u.mkCorner].forEach(function (x){ fr0.appendChild(x); });
+      ensureMaskSideCss();   // Naki:mask-side
+      u.mside = mk('div', 'ed-mside'); u.msideClip = mk('div', 'ed-msclip'); u.msideClip.appendChild(u.mside); box0.appendChild(u.msideClip);
+      u.mdir = mk('div', 'ed-mdir above'); fr0.appendChild(u.mdir);
       box0.appendChild(fr0); layer.appendChild(box0);
       fr0.addEventListener('pointerdown', function (e){ if (e.target === fr0) maskDrag(e, 'move'); });
     }
@@ -6253,7 +6269,15 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     box.style.width = g.OW + 'px'; box.style.height = g.OH + 'px'; box.style.transform = 'translate(-50%,-50%) rotate(' + g.s.rot + 'deg)';
     fr.className = 'ed-mf' + (line ? ' line' : '');
     fr.style.width = mw + 'px'; fr.style.height = mh + 'px'; fr.style.left = (m.x * g.OW - mw / 2) + 'px'; fr.style.top = (m.y * g.OH - mh / 2) + 'px'; fr.style.transform = 'rotate(' + m.rot + 'deg)';
-    u.mkSize.style.display = line ? 'none' : ''; u.mkCorner.style.display = m.shape === 'rect' ? '' : 'none';
+    u.mkSize.style.display = line ? 'none' : '';
+    u.msideClip.style.display = line ? 'block' : 'none'; u.mdir.style.display = line ? 'block' : 'none';
+    if (line){   // Naki:mask-side: the kept half of a Line mask is the one above it (below when inverted), turned with the mask
+      var keptUp = !m.invert, hyp = Math.hypot(g.OW, g.OH), sw2 = hyp * 2, ss = u.mside.style;
+      ss.width = sw2 + 'px'; ss.height = hyp + 'px'; ss.left = (m.x * g.OW - sw2 / 2) + 'px'; ss.top = (keptUp ? m.y * g.OH - hyp : m.y * g.OH) + 'px';
+      ss.transformOrigin = keptUp ? '50% 100%' : '50% 0%'; ss.transform = 'rotate(' + m.rot + 'deg)';
+      u.mdir.className = 'ed-mdir ' + (keptUp ? 'above' : 'below');
+      u.mdir.innerHTML = msv(keptUp ? '<path d="M6 15l6-6 6 6"/>' : '<path d="M6 9l6 6 6-6"/>');
+    } u.mkCorner.style.display = m.shape === 'rect' ? '' : 'none';
     u.mkRot.className = 'ed-mk rot' + (knobFits(g, m, mh) ? '' : ' in');
   };
   maskDrag = function (ev, mode){
