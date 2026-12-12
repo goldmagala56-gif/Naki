@@ -1331,7 +1331,9 @@ function zoomToSel(){
   // The beats as small marks along the bottom of the time ruler (not when they would be too crowded to see).
   function drawBeatTicks(ruler){
     if (!NBS) return;
-    var ts = NBS.beatTimes(E.proj, 1); if (ts.length < 2 || (ts[1] - ts[0]) * E.ppm < 5) return;
+    var ts = NBS.beatTimes(E.proj, 1); if (ts.length < 2) return;
+    var every = 1; while (every < 64 && (ts[1] - ts[0]) * every * E.ppm < 5) every *= 2;   // Naki:beat-thin: too crowded to see every beat, so draw every 2nd, 4th, 8th...
+    if (every > 1) ts = ts.filter(function (t, k){ return k % every === 0; });
     ts.slice(0, 1500).forEach(function (t, i){
       var d = mk('i'); d.style.cssText = 'position:absolute;bottom:0;width:1px;pointer-events:none;background:rgba(255,196,64,.9);height:' + (i % 4 === 0 ? 9 : 5) + 'px;left:' + tx(t) + 'px';
       ruler.appendChild(d);
