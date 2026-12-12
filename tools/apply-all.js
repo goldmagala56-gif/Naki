@@ -1,0 +1,24 @@
+// Run from the project root:  node tools/apply-all.js
+// Applies every pending Naki patch in the right order. Patches that are already applied say "Already applied." and are skipped.
+// It stops at the first problem and tells you which patch and why, so nothing is left half done. Then run:  npm test
+const fs = require('fs'), path = require('path'), cp = require('child_process');
+const order = [
+  'apply-kf-plusminus.js',     // diamond + / -, no arrows, empty sound rows hidden
+  'apply-overlay-ux.js',       // overlay sheet like CapCut
+  'fix-overlay-playback.js',   // black picture on play, main sound volume, To overlay closes the gap
+  'fix-timeline-speed.js',     // fast keyframe taps
+  'apply-keep-movie-copy.js',  // videos are kept as real copies
+  'fix-movie-volume.js',       // main sound silent (volume 0)
+  'fix-loose-sound.js',        // the empty Movie sound row
+  'apply-capcut-row-order.js'  // overlays above the main video, audio below
+];
+if (!fs.existsSync('www/editor.js')) { console.error('Run this from the Naki project root (the folder that contains www and tools).'); process.exit(1); }
+const missing = order.filter(f => !fs.existsSync(path.join('tools', f)));
+if (missing.length) { console.error('These patch files are not in the tools folder yet, save them there first:\n  ' + missing.join('\n  ')); process.exit(1); }
+for (const f of order) {
+  const r = cp.spawnSync(process.execPath, [path.join('tools', f)], { encoding: 'utf8' });
+  const out = ((r.stdout || '') + (r.stderr || '')).trim();
+  if (r.status !== 0) { console.error('\nSTOPPED at ' + f + ':\n' + out + '\n\nNothing after this patch was applied. Send me this message.'); process.exit(1); }
+  console.log((/Already applied/.test(out) ? 'skipped (already applied)  ' : 'applied                    ') + f);
+}
+console.log('\nAll patches are in. Now run: npm test   and hard-refresh the page (Ctrl+Shift+R).');
