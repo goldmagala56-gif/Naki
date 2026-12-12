@@ -302,6 +302,7 @@ function buildCodes(p){
     p.tracks.forEach(function (tr){
       var row = mk('div', 'ed-row k-' + tr.role + (tr.hidden ? ' off' : '') + (tr.locked ? ' locked' : '')); row.style.height = rowH(tr) + 'px'; row.dataset.track = tr.id; row.style.order = rowRank(tr); if (soundMerged(tr)) row.style.display = 'none';   // Naki:merged-sound
       if (emptySound(tr)) row.style.display = 'none';   // Naki:kf-plusminus: an empty sound row is not shown
+      else if (tr.role === 'movieSound') { try { console.log('[naki-rows]', tr.clips.map(function (x){ return { id: x.id, start: x.start, dur: x.dur, link: x.link || null, detached: !!x.detached, asset: x.asset || 'movie' }; })); } catch (e) {} }   // Naki:overlay-ux
       tr.clips.forEach(function (c){ var ce0 = clipEl(tr, c); if (tr.role === 'movieSound' && soundHasPicture(c)) ce0.style.display = 'none'; row.appendChild(ce0); });   // Naki:one-clip: attached sound lives inside its picture clip
       if (tr.role === 'movie' && E.hooks && E.hooks.pickVideo){   // CapCut style: a + after the last picture clip adds a video there
         var endT = 0; tr.clips.forEach(function (c){ endT = Math.max(endT, c.start + c.dur); });
@@ -316,7 +317,8 @@ function buildCodes(p){
   }
   // Naki:merged-sound: the Movie sound row is hidden while every sound clip on it is still attached to its picture.
   function soundHasPicture(c){ return !!(c && c.link && E.proj && P.linkedClips(E.proj, c.id).some(function (x){ return x && x.track.role === 'movie'; })); }   // Naki:one-clip
-  function emptySound(tr){ return !!(tr && tr.kind === 'audio' && tr.role !== 'movieSound' && !tr.clips.length); }   // Naki:kf-plusminus
+  function looseNote(){ if (E.looseNote){ var n = E.looseNote; E.looseNote = 0; toast('Removed ' + n + ' loose sound clip' + (n === 1 ? '' : 's') + ' that had no picture. Undo brings ' + (n === 1 ? 'it' : 'them') + ' back.'); } }   // Naki:loose-sound
+  function emptySound(tr){ looseNote(); return !!(tr && tr.kind === 'audio' && (tr.role === 'movieSound' ? !tr.clips.some(function (x){ return x.dur >= 100 && !soundHasPicture(x); }) : !tr.clips.length)); }   // Naki:kf-plusminus
   function soundMerged(tr){ return !!(tr && tr.role === 'movieSound' && tr.clips.every(soundHasPicture)); }
   function mergedSoundOf(tr){ var t = E.proj && E.proj.tracks.filter(function (x){ return soundMerged(x); })[0]; return tr && tr.role === 'movie' ? (t || null) : null; }
   function clipKind(tr, c){ return tr.kind === 'text' ? 'k-text' : tr.kind === 'video' ? (c.type === 'freeze' ? 'k-freeze' : 'k-video') : 'k-' + tr.role; }
@@ -1849,17 +1851,31 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(sliderRow('Steady', 0, 100, 5, Math.round((c.stab || 0) * 100), pct, function (){}, function (v){ commit(P.setOverlayStab(E.hist.cur, c.id, v / 100)); }));
       body.appendChild(mk('div', 'ed-hint', 'Steadies shaky footage when you export. The preview shows the original.'));
     } },
-    overlayedit: { title: 'Overlay', build: function (body){
-
+    overlayedit: { title: 'Overlay', build: function (body){   // Naki:overlay-ux
       var c = selOverlay(); if (!c){ body.appendChild(mk('div', 'ed-hint', 'Tap an overlay on the timeline or the picture first.')); return; }
-      var keys = ['size', 'rot', 'opacity', 'x', 'y'].map(function (k){ return { key: k, label: KF_LABEL[k] }; }), cur = chipKey('overlayedit', keys, 'size');
-      var val = NANIM.valueOf(c, 'overlay', cur, relNow(c)), set = function (v){ return P.setAnimated(E.hist.cur, c.id, cur, v, relNow(c)); };
-      body.appendChild(chips(keys, cur, pickChip('overlayedit')));
-      if (cur === 'size') body.appendChild(sliderRow('Size', 5, 150, 1, Math.round(val * 100), pct, function (v){ live(set(v / 100)); }, function (v){ commit(set(v / 100)); }));
-      else if (cur === 'rot') body.appendChild(sliderRow('Turn', -180, 180, 5, Math.round(val), function (v){ return v + '\u00b0'; }, function (v){ live(set(v)); }, function (v){ commit(set(v)); }));
-      else body.appendChild(sliderRow(KF_LABEL[cur], 0, 100, 1, Math.round(val * 100), pct, function (v){ live(set(v / 100)); }, function (v){ commit(set(v / 100)); }));
-      body.appendChild(keyframeActions(c, cur));
-      body.appendChild(mk('div', 'ed-hint', 'Drag the overlay on the picture to move it. For movement, put a keyframe here, move the playhead, change the value, and it glides between them. An overlay has no sound.'));
+      var rel = relNow(c), signed = function (v){ var d = Math.round(v - 50); return (d > 0 ? '+' : '') + d; };
+      var rows = [
+        { k: 'size', name: 'Scale', min: 5, max: 150, f: pct, to: function (v){ return Math.round(v * 100); }, from: function (v){ return v / 100; } },
+        { k: 'x', name: 'Position X', min: 0, max: 100, f: signed, to: function (v){ return Math.round(v * 100); }, from: function (v){ return v / 100; } },
+        { k: 'y', name: 'Position Y', min: 0, max: 100, f: signed, to: function (v){ return Math.round(v * 100); }, from: function (v){ return v / 100; } },
+        { k: 'rot', name: 'Rotate', min: -180, max: 180, f: function (v){ return v + '\u00b0'; }, to: function (v){ return Math.round(v); }, from: function (v){ return v; } },
+        { k: 'opacity', name: 'Opacity', min: 0, max: 100, f: pct, to: function (v){ return Math.round(v * 100); }, from: function (v){ return v / 100; } }
+      ], grp = mk('div', 'ed-ovgroup');
+      rows.forEach(function (R){
+        var val = NANIM.valueOf(c, 'overlay', R.k, rel), set = function (v){ return P.setAnimated(E.hist.cur, c.id, R.k, v, relNow(c)); };
+        var row = sliderRow(R.name, R.min, R.max, 1, R.to(val), R.f, function (v){ live(set(R.from(v))); }, function (v){ commit(set(R.from(v))); });
+        row.classList.add('ed-ovrow');
+        var has = P.hasKeyframe(E.hist.cur, c.id, R.k, rel);
+        var dia = iconBtn(null, (has ? KFD_ON : KFD_OFF) + '<span class="ed-kfpm ' + (has ? 'minus' : 'plus') + '">' + (has ? '\u2212' : '+') + '</span>', has ? 'Remove ' + R.name + ' keyframe' : 'Add ' + R.name + ' keyframe', 'ed-ibtn ed-kfd ed-ovdia' + (has ? ' on' : ''));
+        dia.onclick = function (){ commit(P.toggleKeyframe(E.hist.cur, c.id, R.k, relNow(c))); };
+        row.appendChild(dia); grp.appendChild(row);
+      });
+      body.appendChild(grp);
+      var more = [], anyKf = rows.some(function (R){ return c.kf && c.kf[R.k] && c.kf[R.k].length; });
+      if (anyKf && P.keyframeSegment && P.keyframeSegment(E.hist.cur, c.id, rel)) more.push({ id: 'edKfGraphs', label: 'Graphs', run: function (){ openPanel('keyease'); } });
+      if (anyKf) more.push({ id: 'edKeyframeClear', label: 'Clear keyframes', run: function (){ var q = E.hist.cur; rows.forEach(function (R){ if (c.kf && c.kf[R.k]) q = P.clearKeyframes(q, c.id, R.k, relNow(c)); }); commit(q); } });
+      if (more.length) body.appendChild(actions(more));
+      body.appendChild(mk('div', 'ed-hint', 'Drag the overlay on the picture to move it. The diamond on a row adds (+) or removes (\u2212) a keyframe for that row at the playhead; change the value at another time and it glides between them.'));
     } },
     sfxpick: { title: 'Sound effects', build: function (body){
       var g = mk('div', 'ed-chips wrap');
@@ -3161,24 +3177,24 @@ crop: { title: 'Crop', build: function (body){
     if (!c.asset || c.asset === 'movie'){   // Naki:clip-toolbar: the main movie: the part under the playhead goes up, the movie file is shared with the overlay
       var mf = E.hooks.getAssetFile ? E.hooks.getAssetFile('movie') : null;
       if (!mf || !E.hooks.setOverlayFile){ toast('The movie file is not available here.'); return; }
-      pause(); var o2 = {}, q2 = P.clipToOverlay(E.hist.cur, c.id, o2);
+      pause(); var o2 = {}, q2 = P.clipToOverlay(E.hist.cur, c.id, o2); if (q2 !== E.hist.cur) q2 = P.closeGaps(q2, Math.round(c.start) + 1);   // Naki:overlay-playback
       if (q2 === E.hist.cur){ toast('That part could not be made an overlay.'); return; }
       E.hooks.setOverlayFile(o2.asset, mf); E.sel = o2.id; commit(q2); openPanel('overlayedit', 'overlay');
-      toast('Now an overlay. Drag it on the picture to move it, or use the Overlay tools. The picture line is empty where it was.', 6000); return;
+      toast('Now an overlay. Drag it on the picture to move it, or use the Overlay tools. The picture line closed up where it was.', 6000); return;
     }
     if (!E.hooks.videoUrl || !E.hooks.setOverlayFile){ toast('Overlays are not available here.'); return; }
     var url = E.hooks.videoUrl(c.asset); if (!url){ toast('That file is missing, so it cannot be made an overlay.'); return; }
     pause();
-    var out = {}, q = P.clipToOverlay(E.hist.cur, c.id, out);
+    var out = {}, q = P.clipToOverlay(E.hist.cur, c.id, out); if (q !== E.hist.cur) q = P.closeGaps(q, Math.round(c.start) + 1);   // Naki:overlay-playback
     if (q === E.hist.cur){ toast('That clip could not be made an overlay.'); return; }
     var a = E.proj.assets[c.asset] || {};
     var gf = E.hooks.getAssetFile ? E.hooks.getAssetFile(c.asset) : null;   // Naki:tidy: the same file object, so a video opened by link is not copied
-    if (gf){ E.hooks.setOverlayFile(out.asset, gf); E.sel = out.id; commit(q); openPanel('overlayedit', 'overlay'); toast('Now an overlay. Drag it on the picture to move it, or use the Overlay tools. The picture line is empty where it was.', 6000); return; }
+    if (gf){ E.hooks.setOverlayFile(out.asset, gf); E.sel = out.id; commit(q); openPanel('overlayedit', 'overlay'); toast('Now an overlay. Drag it on the picture to move it, or use the Overlay tools. The picture line closed up where it was.', 6000); return; }
     fetch(url).then(function (r){ return r.blob(); }).then(function (b){
       var file; try { file = new File([b], a.name || 'overlay', { type: b.type }); } catch (e){ file = b; }
       E.hooks.setOverlayFile(out.asset, file);
       E.sel = out.id; commit(q); openPanel('overlayedit', 'overlay');
-      toast('Now an overlay. Drag it on the picture to move it, or use the Overlay tools. The picture line is empty where it was.', 6000);
+      toast('Now an overlay. Drag it on the picture to move it, or use the Overlay tools. The picture line closed up where it was.', 6000);
     }, function (){ toast('Could not read that file.'); });
   }
   // Naki:overlay-parity: Main track = the reverse of To overlay
@@ -3340,7 +3356,7 @@ crop: { title: 'Crop', build: function (body){
         }
       }
     });
-    Object.keys(E.overlayEls).forEach(function (id){
+    Object.keys(E.overlayEls).forEach(function (id){   // Naki:overlay-playback
       if (!want[id]){ var d = E.overlayEls[id]; try { if (d.pause) d.pause(); } catch (e) {} if (d._cv) d._cv.remove(); d.remove(); delete E.overlayEls[id]; }
     });
   }
@@ -5375,6 +5391,7 @@ crop: { title: 'Crop', build: function (body){
     var ms = null, vo = null, mu = null;
     s.audio.forEach(function (a){ if (a.role === 'movieSound') ms = a; else if (a.role === 'voice') vo = a; else if (a.role === 'music') mu = a; });
     h.setMovieGain(ms && !ms.clip.reverse ? ms.gain : 0);
+    if (!h.simple && h.getCtx && h.getCtx() && m.volume !== 1) { try { m.volume = 1; } catch (e) {} }   // Naki:overlay-playback: Web Audio sets the loudness; the element itself must be at full volume
     var ac0 = h.getCtx && h.getCtx();   // Naki:sound-resume: wake Web Audio up if the phone put it to sleep (an overlay with sound can do that)
     if (E.playing && ac0 && ac0.state && ac0.state !== 'running' && ac0.resume && !E.resuming){ E.resuming = true; try { var rp0 = ac0.resume(); if (rp0 && rp0.then) rp0.then(function (){ E.resuming = false; }, function (){ E.resuming = false; }); else E.resuming = false; } catch (e) { E.resuming = false; } }
     applyVoiceFx();
@@ -5416,7 +5433,7 @@ crop: { title: 'Crop', build: function (body){
     var ctx = E.hooks.getCtx && E.hooks.getCtx(); if (ctx && ctx.resume) ctx.resume();
     if (E.t >= E.proj.durationMs - 50) E.t = 0;
     E.probed = false; E.probeT = 0;   // Naki:sound-probe
-    E.playing = true; E.wall = performance.now(); E.wallT = E.t; updateButtons(); loop();
+    E.playing = true; E.wall = performance.now(); E.wallT = E.t; E.waitMedia = performance.now(); updateButtons(); loop();   // Naki:overlay-playback
   }
   function pause(){
     E.playing = false; if (E.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(E.raf); E.raf = 0;
@@ -5425,6 +5442,14 @@ crop: { title: 'Crop', build: function (body){
   }
   function loop(){
     if (!E.playing) return;
+    if (E.waitMedia){   // Naki:overlay-playback: do not count over a black picture: wait until the movie has jumped to the playhead and loaded
+      var wm = E.hooks.movie, nw = performance.now();
+      if (wm && (wm.seeking || wm.readyState < 2 || E.swapping) && nw - E.waitMedia < 2500){
+        E.wall = nw; E.wallT = E.t; E.playing = false; try { syncMedia(); } catch (e) {} E.playing = true;
+        E.raf = requestAnimationFrame(loop); return;
+      }
+      E.waitMedia = 0; E.wall = nw; E.wallT = E.t;
+    }
     E.t = E.wallT + (performance.now() - E.wall);
     if (E.t >= E.proj.durationMs){ E.t = E.proj.durationMs; pause(); placeHead(); readout(); return; }
     syncMedia(); placeHead(); readout();
@@ -5767,7 +5792,16 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     if (!E.root) build();
     opts = opts || {};
     var c = cacheFor(sess, opts);
-    try { var healed = P.healLinks ? P.healLinks(c.hist.cur) : c.hist.cur; if (healed !== c.hist.cur) c.hist.commit(healed); } catch (e) {}   // Naki:one-clip: loose sound clips are attached to their picture
+    try { var healed = P.healLinks ? P.healLinks(c.hist.cur) : c.hist.cur; if (healed !== c.hist.cur) c.hist.commit(healed); } catch (e) {}
+    try {   // Naki:loose-sound: sound clips with no picture under them at all are junk left behind: take them out (Undo brings them back)
+      var lp = c.hist.cur, pics = [], junk = [];
+      lp.tracks.forEach(function (t0){ if (t0.role === 'movie') t0.clips.forEach(function (x){ pics.push(x); }); });
+      lp.tracks.forEach(function (t0){ if (t0.role !== 'movieSound') return; t0.clips.forEach(function (x){
+        if (x.link && P.linkedClips(lp, x.id).some(function (y){ return y && y.track.role === 'movie'; })) return;
+        if (!pics.some(function (y){ return y.start < x.start + x.dur && x.start < y.start + y.dur; })) junk.push(x.id);
+      }); });
+      if (junk.length){ var lq = lp; junk.forEach(function (id0){ lq = P.deleteClip(lq, id0); }); if (lq !== lp){ c.hist.commit(lq); E.looseNote = junk.length; } }
+    } catch (e) {}   // Naki:one-clip: loose sound clips are attached to their picture
     E.hist = c.hist; E.proj = c.hist.cur; E.sess = sess; E.sel = null; E.t = 0; E.playing = false; E.quiet = null; E.voiceDurMs = opts.voiceDurMs || null;
     E.quietDb = -42; (sess.events || []).forEach(function (e){ if (e.type === 'duck' && typeof e.thresholdDb === 'number') E.quietDb = e.thresholdDb; });
     var m = E.hooks.movie; E.home = m.parentNode ? { parent: m.parentNode, next: m.nextSibling } : null;

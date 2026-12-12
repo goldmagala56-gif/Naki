@@ -494,3 +494,9 @@ svg.ed-curve.ed-curve .ed-cdot.sel{fill:var(--mango);stroke:#fff}
 .ed-labels.ed-labels{display:flex;flex-direction:column}
 .ed-labels>.ed-spacer{order:-1;flex:0 0 auto}
 .ed-labels>.ed-label{flex:0 0 auto}
+
+/* Naki:overlay-ux */
+.ed-ovgroup.ed-ovgroup{display:flex;flex-direction:column;gap:4px}
+.ed-mixrow.ed-ovrow.ed-ovrow{display:grid;grid-template-columns:88px minmax(0,1fr) 46px 40px;align-items:center;gap:10px;padding:2px 0}
+.ed-ovrow .ed-mixname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed-ovdia.ed-ovdia{position:relative;width:40px;height:40px;padding:0}

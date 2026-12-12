@@ -9,6 +9,7 @@ const order = [
   'fix-timeline-speed.js',     // fast keyframe taps
   'apply-keep-movie-copy.js',  // videos are kept as real copies
   'fix-movie-volume.js',       // main sound silent (volume 0)
+  'apply-light-copies.js',     // smooth preview of added videos and overlays (the hesitation)
   'fix-loose-sound.js',        // the empty Movie sound row
   'apply-capcut-row-order.js'  // overlays above the main video, audio below
 ];

@@ -14,9 +14,9 @@ let bad = 0;
 function rep(a, b) { const n = s.split(a).length - 1; if (n !== 1) { console.error('Nothing changed. Anchor found ' + n + ' times: ' + a.slice(0, 110)); bad++; return; } s = s.replace(a, () => b); }
 
 // the row rule (works whether or not apply-overlay-ux.js was applied)
-const re = /tr\.role === 'movieSound' \? !tr\.clips\.some\(function \(x\)\{ return [^}]*\}\) : !tr\.clips\.length/;
-if (!re.test(s)) { console.error('Nothing changed. The sound row rule was not found.'); bad++; }
-else s = s.replace(re, () => "tr.role === 'movieSound' ? !tr.clips.some(function (x){ return x.dur >= 100 && !soundHasPicture(x); }) : !tr.clips.length");
+const re = /function emptySound\(tr\)\{[^\n]*\n/;
+if (!re.test(s)) { console.error('Nothing changed. emptySound was not found.'); bad++; }
+else s = s.replace(re, () => "function emptySound(tr){ return !!(tr && tr.kind === 'audio' && (tr.role === 'movieSound' ? !tr.clips.some(function (x){ return x.dur >= 100 && !soundHasPicture(x); }) : !tr.clips.length)); }   // Naki:kf-plusminus\n");
 
 // remove loose sound with no picture under it, when a project opens
 rep("    try { var healed = P.healLinks ? P.healLinks(c.hist.cur) : c.hist.cur; if (healed !== c.hist.cur) c.hist.commit(healed); } catch (e) {}",

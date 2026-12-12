@@ -2391,7 +2391,7 @@ function setMusicFile(f, noStore){
   };
 })();
 S.overlays = {};
-function overlayUrl(id){ var o = S.overlays[id]; return o ? o.url : ''; }
+function overlayUrl(id){ var o = S.overlays[id]; if (!o) return ''; return pxvUrlFor(o.file) || o.url; }   // Naki:light-copies
 function setOverlayFile(id, file){
   var old = S.overlays[id]; if (old && old.url) URL.revokeObjectURL(old.url);
   S.overlays[id] = { file: file, url: URL.createObjectURL(file) };
@@ -2484,7 +2484,7 @@ function getVoiceBlob(){ return S.sess ? S.sess.voiceBlob : null; }
 
 // ---------- added videos: the files behind the clips added with "Add video" (kept on this device with the session) ----------
 S.videos = {};
-function videoUrl(id){ var o = S.videos[id]; return o ? o.url : ''; }
+function videoUrl(id){ var o = S.videos[id]; if (!o) return ''; return pxvUrlFor(o.file) || o.url; }   // Naki:light-copies
 function setVideoFile(id, file){
   var old = S.videos[id]; if (old && old.url) URL.revokeObjectURL(old.url);
   S.videos[id] = { file: file, url: URL.createObjectURL(file) };
@@ -2636,6 +2636,49 @@ var PXHOOK = {
   advised: function(){ PX.advisedFor = pxKey(S.movieFile); }
 };
 // ---------- end smooth editing ----------
+
+// ---------- Naki:light-copies: light copies of added videos and overlays, for the editor's preview only ----------
+var PXV = { map: {}, pending: {}, chain: Promise.resolve(), told: false };
+function pxvKey(f){ return f ? 'pv:' + f.name + '|' + f.size : ''; }
+function pxvUrlFor(file){
+  if (!file) return null;
+  var key = pxvKey(file), r = PXV.map[key];
+  if (r) return r.url || null;
+  if (!PXV.pending[key]) pxvEnsure(file);
+  return null;
+}
+function pxvEnsure(file){
+  var key = pxvKey(file);
+  if (!file || !key || PXV.pending[key] || PXV.map[key]) return;
+  if (typeof VideoEncoder === 'undefined' || !file.type || file.type.indexOf('video') !== 0) { PXV.map[key] = { url: null }; return; }   // photos and browsers that cannot make one
+  PXV.pending[key] = 1;
+  PXV.chain = PXV.chain.then(function(){
+    var load = DB.ok ? DB.get('movies', 'proxy:' + key).catch(function(){ return null; }) : Promise.resolve(null);
+    return load.then(function(rec){
+      if (rec && rec.blob){ PXV.map[key] = { url: URL.createObjectURL(rec.blob) }; return; }
+      return import(new URL('vendor/mediabunny/mediabunny.min.mjs', location.href).href).then(function(M){
+        var input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+        return input.getPrimaryVideoTrack().then(function(vt){
+          if (!vt) throw new Error('no picture');
+          var w = vt.displayWidth, h = vt.displayHeight;
+          if (Math.max(w, h) <= 960 && file.size < 60 * 1024 * 1024){ PXV.map[key] = { url: null }; return; }   // already light: play it as it is
+          if (!PXV.told){ PXV.told = true; toast('Making a smooth preview of your added videos in the background. The editor may stutter on them until it is ready (your export is not affected).', 7000); }
+          var k = Math.min(1, 640 / Math.max(w, h)), ow = Math.max(2, Math.round(w * k / 2) * 2), oh = Math.max(2, Math.round(h * k / 2) * 2);
+          var output = new M.Output({ format: new M.Mp4OutputFormat(), target: new M.BufferTarget() });
+          return M.Conversion.init({ input: input, output: output, video: { width: ow, height: oh, fit: 'fill', frameRate: 30, bitrate: 1200000, keyFrameInterval: 1, forceTranscode: true } }).then(function(conv){
+            if (!conv.isValid) throw new Error('cannot convert');
+            return conv.execute().then(function(){
+              var blob = new Blob([output.target.buffer], { type: 'video/mp4' });
+              PXV.map[key] = { url: URL.createObjectURL(blob) };
+              if (DB.ok) DB.put('movies', { sid: 'proxy:' + key, name: file.name, size: blob.size, blob: blob }).catch(function(){});
+            });
+          });
+        });
+      });
+    }).catch(function(err){ console.warn('light copy of an added video failed', err); PXV.map[key] = { url: null }; });
+  }).then(function(){ delete PXV.pending[key]; });
+}
+// ---------- end light copies ----------
 
 NakiEditor.init({
   movie: el.movie, voice: el.voice, simple: SIMPLE,

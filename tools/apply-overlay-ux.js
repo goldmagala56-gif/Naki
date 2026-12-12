@@ -15,8 +15,7 @@ let bad = 0;
 function rep(a, b) { const n = s.split(a).length - 1; if (n !== 1) { console.error('Nothing changed. Anchor found ' + n + ' times: ' + a.slice(0, 110)); bad++; return; } s = s.replace(a, () => b); }
 
 // 3) movie sound row
-rep("tr.role === 'movieSound' ? !tr.clips.some(function (x){ return x.detached; }) : !tr.clips.length",
-    "tr.role === 'movieSound' ? !tr.clips.some(function (x){ return x.dur >= 100 && !soundHasPicture(x); }) : !tr.clips.length");
+{ const re = /function emptySound\(tr\)\{[^\n]*\n/; if (!re.test(s)) { console.error('Nothing changed. emptySound was not found.'); bad++; } else s = s.replace(re, () => "function emptySound(tr){ return !!(tr && tr.kind === 'audio' && (tr.role === 'movieSound' ? !tr.clips.some(function (x){ return x.dur >= 100 && !soundHasPicture(x); }) : !tr.clips.length)); }   // Naki:kf-plusminus\n"); }   // works with any earlier version of the rule
 rep("      if (emptySound(tr)) row.style.display = 'none';   // Naki:kf-plusminus: an empty sound row is not shown\n",
     "      if (emptySound(tr)) row.style.display = 'none';   // Naki:kf-plusminus: an empty sound row is not shown\n      else if (tr.role === 'movieSound') { try { console.log('[naki-rows]', tr.clips.map(function (x){ return { id: x.id, start: x.start, dur: x.dur, link: x.link || null, detached: !!x.detached, asset: x.asset || 'movie' }; })); } catch (e) {} }   // Naki:overlay-ux\n");
 
