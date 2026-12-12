@@ -5766,7 +5766,9 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       var rowMove = d.target ? P.moveClipToRow(cur0, d.id, d.target.track, d.newStart, d.target.pos) : cur0;
       if (rowMove !== cur0){ commit(rowMove); return; }
       if (d.tr.role === 'movie' && E.magnet){   // Naki:main-flow: drop a main clip between others: they shift
-        var rq = reorderMain(cur0, d.id, d.newStart); if (rq !== cur0){ commit(tidy(rq)); toast('Moved. The other clips shifted.'); } else renderTimeline();
+        var rq = reorderMain(cur0, d.id, d.newStart), ms0 = mainSlot(cur0, d.id, d.newStart);   // Naki:main-probe
+        try { console.log('[naki-drag]', { from: Math.round(d.s0), to: Math.round(d.newStart), slot: ms0 && ms0.idx, was: ms0 && ms0.cur, clips: ms0 && ms0.rest.length + 1, moved: rq !== cur0 }); } catch (e) {}
+        if (rq !== cur0){ commit(tidy(rq)); toast('Moved. The other clips shifted.'); } else { renderTimeline(); toast(ms0 && ms0.idx === ms0.cur ? 'Same place. Drag past the middle of the next clip to swap places.' : 'Could not move it: something is in the way.'); }
         return;
       }
       var q = P.placeClip(cur0, d.id, d.newStart), pic0 = d.tr.role === 'movie' || d.tr.role === 'movieSound';
@@ -5901,6 +5903,11 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     E.meter = false; if (E.root) E.root.classList.remove('meter-on');
     E.multi = {}; E.tool = null; E.panel = null; E.autoDock = false; E.rowScroll = null; E.chip = {}; E.pickOn = false; E.pickPos = null; E.rbg = {}; E.trkSet = {}; E.trkRun = null; renderDock();
     E.root.hidden = false; E.isOpen = true;
+    setTimeout(function (){ try {   // Naki:main-probe
+      var rs = E.ui.inner.querySelectorAll('.ed-row'), ls = E.ui.labels.querySelectorAll('.ed-label'), pj = E.proj;
+      console.log('[naki-rowcheck]', pj.tracks.map(function (t, i){ return t.role + ':' + t.clips.length + ' row=' + (rs[i] ? (rs[i].style.display || '-') + '/' + getComputedStyle(rs[i]).display : '?') + ' label=' + (ls[i] ? (ls[i].style.display || '-') + '/' + getComputedStyle(ls[i]).display : '?'); }).join(' | '));
+      pj.tracks.forEach(function (t){ if (t.role === 'movie' || t.role === 'movieSound') console.log('[naki-main]', t.role, t.clips.slice().sort(function (a, b){ return a.start - b.start; }).map(function (c){ return Math.round(c.start) + '+' + Math.round(c.dur) + (c.link ? '' : '!nolink'); }).join(' ')); });
+    } catch (e) {} }, 900);
     document.addEventListener('keydown', onKey);
     layoutTextLayer(); fit(); readout(); syncMedia();
     if (E.hooks.proxy && E.hooks.proxy.load) E.hooks.proxy.load().then(function (s){
