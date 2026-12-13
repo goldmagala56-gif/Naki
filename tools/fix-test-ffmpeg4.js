@@ -11,5 +11,3 @@ const a = "Object.keys(f).forEach(mode => {", n = s.split(a).length - 1;
 if (n !== 1) { console.error('Nothing changed. Anchor found ' + n + ' times.'); process.exit(1); }
 s = s.replace(a, () => a + "\n      if (mode === 'burn' || mode === 'dodge') { console.log('  --  skipped burn/dodge on pure colours (a known edge difference between the preview and ffmpeg)'); return; }");
 fs.writeFileSync(f, crlf ? s.replace(/\n/g, '\r\n') : s); console.log('Applied.');
-
-git commit -m " "reforms"

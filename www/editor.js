@@ -35,7 +35,7 @@ var NPK = (typeof module !== 'undefined' && module.exports) ? require('./peaks.j
   var PAD = 16, MIN_PPM = 0.004, MAX_PPM = 0.6, FRAME_MS = 33;
   var ROLE_NAME = { movie: 'Picture', movieSound: 'Movie sound', voice: 'Your voice', music: 'Music', text: 'Text', captions: 'Captions', stickers: 'Stickers', overlay: 'Overlay', sfx: 'Effects', fx: 'Video effects', layout: 'Layout' };
   var E = { hooks: null, root: null, ui: {}, hist: null, proj: null, sess: null, sel: null, t: 0, playing: false, ppm: 0.06,
-    cache: {}, magnet: false, drag: null, raf: 0, wall: 0, wallT: 0, isOpen: false, home: null, pointers: {}, pinch: null,
+    cache: {}, magnet: true /* Naki:magnet-default */, drag: null, raf: 0, wall: 0, wallT: 0, isOpen: false, home: null, pointers: {}, pinch: null,
     voiceGain: null, musicGain: null, quiet: null, quietDb: -42, tool: null, textEls: {}, freezeMs: 2000, saveT: 0, voiceDurMs: null, lastFilter: '', lastOpacity: '', lastRate: 1,
     panel: null, chip: {}, autoDock: false, rowScroll: null, revTold: false, lastTint: '', lastVeil: '', lastSharp: -1 };
 
@@ -324,7 +324,8 @@ function buildCodes(p){
     try {
       var rs = E.ui.inner.querySelectorAll(':scope > .ed-row'), ls = E.ui.labels.querySelectorAll(':scope > .ed-label');
       E.proj.tracks.forEach(function (tr, i){ if (emptySound(tr) || soundMerged(tr)){ if (rs[i]) rs[i].style.display = 'none'; if (ls[i]) ls[i].style.display = 'none'; } });
-    } catch (e) {}
+      if (E.proj.tracks.length !== rs.length || E.proj.tracks.length !== ls.length) console.log('[naki-hide] rows do not line up with tracks:', E.proj.tracks.length, rs.length, ls.length);
+    } catch (e) { console.log('[naki-hide] failed', e); }
   }
   function soundMerged(tr){ return !!(tr && tr.role === 'movieSound' && tr.clips.every(soundHasPicture)); }
   function mergedSoundOf(tr){ var t = E.proj && E.proj.tracks.filter(function (x){ return soundMerged(x); })[0]; return tr && tr.role === 'movie' ? (t || null) : null; }
