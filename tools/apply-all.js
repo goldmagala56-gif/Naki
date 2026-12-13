@@ -16,6 +16,7 @@ const order = [
   'apply-main-flow.js',        // flexible rows, magnet on, drag clips to reorder
   'fix-sound-rejoin.js',       // the sound row that would not go; reorder works for any number of clips; smoother drag
   'fix-main-pack.js',          // main track always packed, drag left or right, own sound only
+  'fix-validate-rows.js',      // packing and moving no longer blocked by old unrelated problems; empty rows stay hidden
   'fix-preview-page.js'        // preview plays the whole video; Edit video button always on screen
 ];
 if (!fs.existsSync('www/editor.js')) { console.error('Run this from the Naki project root (the folder that contains www and tools).'); process.exit(1); }

@@ -313,12 +313,19 @@ function buildCodes(p){
       u.inner.appendChild(row);
     });
     u.head = mk('div', 'ed-head'); u.inner.appendChild(u.head);
-    layoutFixed(); placeHead(); renderLabels(); renderMix(); renderSelected(); updateButtons(); stickRuler();
+    layoutFixed(); placeHead(); renderLabels(); hideEmptyRows(); renderMix(); renderSelected(); updateButtons(); stickRuler();
   }
   // Naki:merged-sound: the Movie sound row is hidden while every sound clip on it is still attached to its picture.
   function soundHasPicture(c){ return !!(c && c.link && E.proj && P.linkedClips(E.proj, c.id).some(function (x){ return x && x.track.role === 'movie'; })); }   // Naki:one-clip
   function looseNote(){ if (E.looseNote){ var n = E.looseNote; E.looseNote = 0; toast('Removed ' + n + ' loose sound clip' + (n === 1 ? '' : 's') + ' that had no picture. Undo brings ' + (n === 1 ? 'it' : 'them') + ' back.'); } }   // Naki:loose-sound
   function emptySound(tr){ looseNote(); return !!(tr && tr.role !== 'movie' && (tr.role === 'movieSound' ? !tr.clips.some(function (x){ return x.detached; }) : !tr.clips.length)); }   // Naki:main-flow: a row is only shown while it holds something (the Movie sound row: only detached sound)
+  // Naki:no-worse: empty rows (and the merged Movie sound row) stay hidden, whatever else touched them
+  function hideEmptyRows(){
+    try {
+      var rs = E.ui.inner.querySelectorAll(':scope > .ed-row'), ls = E.ui.labels.querySelectorAll(':scope > .ed-label');
+      E.proj.tracks.forEach(function (tr, i){ if (emptySound(tr) || soundMerged(tr)){ if (rs[i]) rs[i].style.display = 'none'; if (ls[i]) ls[i].style.display = 'none'; } });
+    } catch (e) {}
+  }
   function soundMerged(tr){ return !!(tr && tr.role === 'movieSound' && tr.clips.every(soundHasPicture)); }
   function mergedSoundOf(tr){ var t = E.proj && E.proj.tracks.filter(function (x){ return soundMerged(x); })[0]; return tr && tr.role === 'movie' ? (t || null) : null; }
   function clipKind(tr, c){ return tr.kind === 'text' ? 'k-text' : tr.kind === 'video' ? (c.type === 'freeze' ? 'k-freeze' : 'k-video') : 'k-' + tr.role; }
@@ -706,7 +713,7 @@ function zoomToSel(){
       var delta = at - x.start; at += x.dur;
       mainOwn(q, x.id).forEach(function (y){ y.start += delta; });   // Naki:main-pack
     });
-    return P.validate(q).length ? p : q;
+    return noWorse(p, q) ? q : p;   // Naki:no-worse
   }
   // Naki:main-pack: a main clip and its OWN sound (the Movie sound clips that share its link), nothing else
   function mainOwn(p, id){
@@ -722,8 +729,10 @@ function zoomToSel(){
       var d = at - c.start; at += c.dur;
       if (d){ moved = true; mainOwn(q, c.id).forEach(function (y){ y.start += d; }); }
     });
-    return moved && !P.validate(q).length ? q : p;
+    if (moved && !noWorse(p, q)){ try { console.log('[naki-pack] blocked by', P.validate(q).slice(0, 4)); } catch (e) {} }
+    return moved && noWorse(p, q) ? q : p;   // Naki:no-worse
   }
+  function noWorse(a, b){ return P.validate(b).length <= P.validate(a).length; }   // Naki:no-worse: a change may not add a problem; old unrelated problems do not block it
   function joinSel(){
     var id = E.sel, f = id && P.findClip(E.proj, id);
     if (!f){ var t = targetVideo(); id = t && t.id; }
@@ -1207,7 +1216,7 @@ function zoomToSel(){
     try {   // Naki:main-flow
       var dq = JSON.parse(JSON.stringify(q)), dids = P.linkedClips(E.hist.cur, c.id).filter(function (y){ return y && y.track.role === 'movieSound'; });
       dids.forEach(function (y){ var f2 = P.findClip(dq, y.clip.id); if (f2) f2.clip.detached = true; });
-      if (dids.length && !P.validate(dq).length) q = dq;
+      if (dids.length && noWorse(q, dq)) q = dq;
     } catch (e) {}
     commit(q); toast('Sound detached. It now has its own row and moves and deletes on its own. A speed change will no longer reach it.');
   }
@@ -5868,7 +5877,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
         var qc = P.findClip(mq, x.id).clip, pic = mpics.filter(function (y){ return !y.link && Math.abs(y.start - x.start) <= 80 && Math.abs(y.dur - x.dur) <= 80; })[0];
         if (pic){ var L = 'lk' + x.id; qc.link = L; P.findClip(mq, pic.id).clip.link = L; } else { delete qc.link; qc.detached = true; }
       }); });
-      if (mq && !P.validate(mq).length) c.hist.commit(mq);
+      if (mq && noWorse(mp, mq)) c.hist.commit(mq);
     } catch (e) {}
     try {   // Naki:sound-rejoin: once per project, join loose movie sound back to the picture it sits under
       var rp = c.hist.cur;
@@ -5883,7 +5892,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
           if (best){ var L = 'lk' + x.id; x.link = L; best.link = L; delete x.detached; rch++; }
         }); });
         rq.rowFix = 2;
-        if (rch && !P.validate(rq).length) c.hist.commit(rq); else rp.rowFix = 2;
+        if (rch && noWorse(rp, rq)) c.hist.commit(rq); else rp.rowFix = 2;
       }
     } catch (e) {}
     try {   // Naki:main-pack: pack the main track once when the editor opens (Undo brings the old spacing back)
@@ -6532,6 +6541,353 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     }
     addPt(ev); draw();
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  };
+
+  /* ---------- Naki:rembg-independent: Auto removal, Custom removal and Chroma key are three separate things, like CapCut ---------- */
+  rbgSet = function (r){ r = r || {}; return { auto: r.auto !== false, cut: r.cut != null ? r.cut : 50, soft: r.soft != null ? r.soft : 12, inv: !!r.inv, strokes: r.strokes || [], bg: r.bg || null }; };
+  rbgMatteId = function (){
+    var mx = 800000;
+    function see(m){ if (m){ var n = +String(m).replace('ov', ''); if (n > mx) mx = n; } }
+    E.proj.tracks.forEach(function (t){ t.clips.forEach(function (x){ if (x.cut) see(x.cut.m); if (x.cutOff) see(x.cutOff.m); }); });
+    Object.keys(E.proj.assets).forEach(function (k){ see(E.proj.assets[k].blankM); });
+    E.matteSeq = Math.max(E.matteSeq || 0, mx) + 1;
+    return 'ov' + E.matteSeq;
+  };
+  // The picture of a video clip as small pixels (what the Quick tools look at).
+  function rbgFrame(c, where, side){
+    var el = where === 'pic' ? (E.hooks && E.hooks.movie) : (E.overlayEls && E.overlayEls[c.id]);
+    if (!el) return null;
+    var w0 = el.videoWidth || el.naturalWidth || 0, h0 = el.videoHeight || el.naturalHeight || 0;
+    if (!w0 || !h0 || (el.tagName === 'VIDEO' && el.readyState < 2)) return null;
+    var k = Math.min(1, side / Math.max(w0, h0)), w = Math.max(8, Math.round(w0 * k)), h = Math.max(8, Math.round(h0 * k));
+    var cv = E.rbgFcv || (E.rbgFcv = document.createElement('canvas')); cv.width = w; cv.height = h;
+    try { var g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(el, 0, 0, w, h); return { w: w, h: h, data: g.getImageData(0, 0, w, h).data }; } catch (e) { return null; }
+  }
+  // The selection the Quick tools found, as a see-through coloured picture (shown while you drag).
+  function rbgTint(w, h, reg, erase){
+    var cv = E.rbgTintCv || (E.rbgTintCv = document.createElement('canvas')); cv.width = w; cv.height = h;
+    var g = cv.getContext('2d'), im = g.createImageData(w, h), d = im.data, R = erase ? 255 : 60, G = erase ? 70 : 220, B = erase ? 70 : 120;
+    for (var i = 0, j = 0; i < reg.length; i++, j += 4){ if (reg[i] > 8){ d[j] = R; d[j + 1] = G; d[j + 2] = B; d[j + 3] = Math.round(reg[i] * 0.5); } }
+    g.putImageData(im, 0, 0); return cv;
+  }
+  // A photo without the model: ready for Custom removal at once.
+  function rbgLoadPlain(c){
+    var key = rbgKey(c); E.rbgPl = E.rbgPl || {}; E.rbgLoading = E.rbgLoading || {};
+    if (E.rbgLoading[key] || E.rbgPl[key] || (E.rbgAn && E.rbgAn[key]) || !NRB || !NRB.plain) return;
+    var file = E.hooks.getAssetFile ? E.hooks.getAssetFile(key) : null; if (!file) return;
+    E.rbgLoading[key] = true;
+    NRB.plain(file).then(function (a){ E.rbgPl[key] = a; E.rbgLoading[key] = false; }, function (){ E.rbgLoading[key] = false; });
+  }
+  // The matte that removes nothing, one per picture file (Custom removal on a video draws on it).
+  function rbgBlankMatte(key){
+    var have = P.blankMatteOf(E.hist.cur, key);
+    if (have && E.hooks.getAssetFile && E.hooks.getAssetFile(have)) return Promise.resolve(have);
+    if (!NMT || !E.hooks.setOverlayFile) return Promise.reject(new Error('matte.js is not loaded'));
+    var a = E.proj.assets[key] || {}, mv = E.hooks.movie, dur = a.durMs || (E.proj.assets.movie && E.proj.assets.movie.durMs) || E.proj.durationMs || 10000;
+    var w0 = a.w || (key === 'movie' && mv && mv.videoWidth) || 16, h0 = a.h || (key === 'movie' && mv && mv.videoHeight) || 9;
+    var s = Math.min(1, 160 / Math.max(w0, h0)), w = Math.max(8, Math.round(w0 * s)), h = Math.max(8, Math.round(h0 * s));
+    var n = Math.max(1, Math.min(1500, Math.ceil(dur / 1000 * 5))), fps = n / (dur / 1000), m = NMT.blank(w, h, fps, n), mid = rbgMatteId();
+    return NMT.pack(m).then(function (bytes){
+      E.hooks.setOverlayFile(mid, new File([bytes], 'cutout.nmt', { type: 'application/octet-stream' }));
+      (E.mcache || (E.mcache = {}))[mid] = { m: m };
+      return mid;
+    });
+  }
+  function rbgEnsureCut(c){
+    var key = c.asset || 'movie', cur = P.findClip(E.hist.cur, c.id);
+    if (cur && cur.clip.cut) return Promise.resolve({ q: E.hist.cur, id: cur.clip.cut.m });
+    return rbgBlankMatte(key).then(function (bid){ return { q: P.setBlankMatte(E.hist.cur, key, bid), id: bid }; });
+  }
+  // The area a Quick stroke selects on the picture under the playhead, as run lengths on its own small grid.
+  rbgRegion = function (cc, where, s){
+    if (!NQK) return null;
+    var fr = rbgFrame(cc, where, 224); if (!fr) return null;
+    try { return { rle: NQK.encode(NQK.region(fr.data, fr.w, fr.h, s.pts, s.r)), rw: fr.w, rh: fr.h }; } catch (e) { return null; }
+  };
+  function rbgVideoStrokes(c, where, add, b){
+    var id = c.id, here = Math.round((c.in || 0) + (E.t - c.start) * (c.speed || 1)), sc = b.scope || 'here';
+    var t0 = sc === 'clip' ? 0 : sc === 'after' ? here : here - 1000, t1 = sc === 'here' ? here + 1000 : 1e9, list = [], skipped = 0;
+    add.forEach(function (s){
+      var o = { erase: s.erase, r: s.r, pts: s.pts, t0: t0, t1: t1 };
+      if (s.quick){ var rg = rbgRegion(c, where, s); if (!rg){ skipped++; return; } o.rle = rg.rle; o.rw = rg.rw; o.rh = rg.rh; }
+      list.push(o);
+    });
+    if (skipped) toast('The picture was not ready, so a Quick stroke was skipped. Pause on a frame and try again.', 5000);
+    if (!list.length) return;
+    rbgEnsureCut(c).then(function (r){
+      var f = P.findClip(r.q, id); if (!f) return;
+      var cu = f.clip.cut || { m: r.id };
+      commit(P.setCutAll(r.q, id, Object.assign({}, cu, { strokes: (cu.strokes || []).concat(list) }), undefined));
+    }, function (err){ toast('Could not start Custom removal: ' + (err && err.message ? err.message : err), 7000); });
+  }
+  // Auto removal on a video: back on (the kept cut-out comes back at once) or off (the cut-out is kept, your Custom strokes stay).
+  function rbgVideoRestore(c){
+    var old = c.cutOff, cur = c.cut, next = Object.assign({}, old);
+    if (cur){ if (cur.strokes && cur.strokes.length) next.strokes = cur.strokes; else delete next.strokes; if (cur.bg) next.bg = cur.bg; else delete next.bg; }
+    commit(P.setCutAll(E.hist.cur, c.id, next, null));
+  }
+  function rbgVideoStop(c){
+    var cut = c.cut, keep = (cut.strokes && cut.strokes.length) || cut.bg, key = c.asset || 'movie';
+    if (!keep){ commit(P.setCutAll(E.hist.cur, c.id, null, cut)); return; }
+    rbgBlankMatte(key).then(function (bid){
+      commit(P.setCutAll(P.setBlankMatte(E.hist.cur, key, bid), c.id, Object.assign({}, cut, { m: bid }), cut));
+    }, function (err){ toast('Could not turn Auto removal off: ' + (err && err.message ? err.message : err), 6000); });
+  }
+  rbgVideoRun = function (c0){
+    var key = rbgKey(c0), st = rbgSt(key), id = c0.id;
+    if (st.busy) return;
+    if (!NMT){ toast('matte.js is not loaded, so videos cannot have their background removed.', 6000); return; }
+    var file = E.hooks.getAssetFile ? E.hooks.getAssetFile(c0.asset || 'movie') : null;
+    if (!file){ toast('The video file is missing. Add it again.', 6000); return; }
+    if (!E.hooks.setOverlayFile){ toast('Remove BG is not available here.'); return; }
+    st.busy = true; st.cancel = false; st.pct = 0; rbgSay(st, 'Starting...'); renderDock();
+    NMT.analyze(file, { say: function (m){ rbgSay(st, m); }, cancelled: function (){ return st.cancel; },
+      progress: function (f){ st.pct = f; var b = E.rbgBarEl; if (b && b.isConnected && b._st === st) b.textContent = Math.round(f * 100) + '%'; } }).then(function (m){
+      return NMT.pack(m).then(function (bytes){
+        var f0 = P.findClip(E.hist.cur, id); if (!f0) throw new Error('the clip is gone');
+        var cur = f0.clip.cut || null, blankId = P.blankMatteOf(E.hist.cur, f0.clip.asset || 'movie');
+        var mid = (cur && cur.m && cur.m !== blankId) ? cur.m : rbgMatteId();
+        E.hooks.setOverlayFile(mid, new File([bytes], 'cutout.nmt', { type: 'application/octet-stream' }));
+        (E.mcache || (E.mcache = {}))[mid] = { m: m };
+        st.busy = false; rbgSay(st, 'Background removed. Press play to check it.');
+        var q = P.setCutAll(E.hist.cur, id, Object.assign({}, cur || {}, { m: mid }), null);
+        if (q === E.hist.cur){ renderTimeline(); syncMedia(); renderDock(); } else commit(q);
+      });
+    }).catch(function (err){ st.busy = false; rbgSay(st, err && err.message === 'cancelled' ? 'Cancelled.' : 'Could not remove the background: ' + (err && err.message ? err.message : err)); renderDock(); });
+  };
+  // A photo: with Auto removal on it uses the model, off it uses the photo as it is. The brush strokes and the background behind are the same either way.
+  rbgPhotoApply = function (c0, where, patch){
+    var key = rbgKey(c0), st = rbgSt(key), id = c0.id;
+    if (st.busy){ st.pend = Object.assign(st.pend || {}, patch || {}); return; }
+    var f0 = P.findClip(E.hist.cur, id); if (!f0) return;
+    var set = Object.assign(rbgSet(f0.clip.rbg), patch || {}), file = E.hooks.getAssetFile ? E.hooks.getAssetFile(key) : null;
+    if (!file){ toast('The photo file is missing, so its background cannot be removed. Add the photo again.', 6000); return; }
+    if (!NRB){ toast('removebg.js is not loaded.'); return; }
+    var setF = where === 'pic' ? E.hooks.setVideoFile : E.hooks.setOverlayFile; if (!setF){ toast('Remove BG is not available here.'); return; }
+    E.rbgAn = E.rbgAn || {}; E.rbgPl = E.rbgPl || {};
+    var wantAuto = set.auto !== false, needModel = wantAuto && !E.rbgAn[key], getAn;
+    st.busy = true; rbgSay(st, needModel ? 'Starting...' : 'Updating...'); renderDock();
+    if (wantAuto) getAn = E.rbgAn[key] ? Promise.resolve(E.rbgAn[key]) : NRB.analyze(file, function (m){ rbgSay(st, m); }).then(function (a){ return (E.rbgAn[key] = a); });
+    else getAn = E.rbgPl[key] ? Promise.resolve(E.rbgPl[key]) : (E.rbgAn[key] ? Promise.resolve(NRB.plainOf(E.rbgAn[key])) : NRB.plain(file)).then(function (a){ return (E.rbgPl[key] = a); });
+    getAn.then(function (an){
+      var f = P.findClip(E.hist.cur, id); if (!f) throw new Error('the clip is gone');
+      var cur = Object.assign(rbgSet(f.clip.rbg), patch || {});
+      return rbgBgBitmap(cur.bg).then(function (bgb){
+        return NRB.render(an, { cut: cur.cut / 100, soft: cur.soft / 100, invert: wantAuto ? cur.inv : false, strokes: cur.strokes, bg: cur.bg ? Object.assign({}, cur.bg, { bmp: bgb }) : null });
+      }).then(function (blob){
+        var a = E.proj.assets[key] || {}, nm = String(a.name || 'photo').replace(/\.[^.]+$/, '') + '_cutout.png', out = {};
+        var q = P.setPhotoRbg(E.hist.cur, id, { name: nm, w: an.w, h: an.h }, cur, out);
+        if (!out.asset) throw new Error('this clip cannot have its background removed');
+        setF(out.asset, new File([blob], nm, { type: 'image/png' }));
+        E.fileVer = E.fileVer || {}; E.fileVer[out.asset] = (E.fileVer[out.asset] || 0) + 1;
+        var nf = P.findClip(q, id); st.done = JSON.stringify(rbgSet(nf && nf.clip.rbg));
+        st.busy = false; rbgSay(st, wantAuto ? 'Background removed. Tap Auto removal again to turn it off.' : 'Updated.');
+        if (q !== E.hist.cur) commit(q); else { E.lastTransform = ''; renderTimeline(); syncMedia(); renderDock(); }
+        if (st.pend){ var pd = st.pend; st.pend = null; var f2 = P.findClip(E.hist.cur, id); if (f2) rbgPhotoApply(f2.clip, where, pd); }
+        else if (st.pendAgain){ st.pendAgain = false; var bb = E.rbg && E.rbg[key]; if (bb && bb.again) bb.again(); }
+      });
+    }).catch(function (err){ st.busy = false; st.pend = null; rbgSay(st, 'Could not remove the background: ' + (err && err.message ? err.message : err)); toast(st.msg, 7000); renderDock(); });
+  };
+  rbgBrush = function (c, photo, where, on){
+    var key = rbgKey(c), id = c.id; E.rbg = E.rbg || {};
+    var b = E.rbg[key] || (E.rbg[key] = { an: true, strokes: [], brush: { on: false, erase: false, quick: true, r: 0.04 }, scope: photo ? 'clip' : 'here' });
+    b.an = true; b.brush.on = !!on; if (b.brush.quick === undefined) b.brush.quick = true;
+    b.again = photo ? function (){
+      if (rbgSt(key).busy){ rbgSt(key).pendAgain = true; return; }
+      var add = b.strokes.splice(0); if (!add.length) return;
+      var f = P.findClip(E.hist.cur, id); if (!f) return;
+      rbgPhotoApply(f.clip, where, { strokes: rbgSet(f.clip.rbg).strokes.concat(add) });
+    } : function (){
+      var add = b.strokes.splice(0); if (!add.length) return;
+      var f = P.findClip(E.hist.cur, id); if (!f) return;
+      rbgVideoStrokes(f.clip, where, add, b);
+    };
+    return b;
+  };
+  // Painting on the picture. Quick strokes show the area they found, growing, while you drag.
+  paintDown = function (ev){
+    var pp = E.panel === 'removebgpic', c = rbgPaintClip(), key = c && rbgKey(c), st = c && E.rbg && E.rbg[key], cv = E.ui.paint;
+    var g = c && (pp ? ((c.transform && (c.transform.zoom > 1 || c.transform.rot || c.transform.flipH)) ? null : photoGeom()) : maskGeom(c));
+    if (!st || !st.brush || !g || !cv) return;
+    ev.preventDefault(); ev.stopPropagation();
+    var a = g.s.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), rect = cv.getBoundingClientRect(), k = cv.width / (rect.width || 1), ctx = cv.getContext('2d');
+    var erase = !!st.brush.erase, quick = !!st.brush.quick, r = st.brush.r, pts = [], scr = [], rpx = r * Math.min(g.OW, g.OH) * k;
+    var photo = rbgIsPhoto(c), an = photo ? ((E.rbgAn && E.rbgAn[key]) || (E.rbgPl && E.rbgPl[key])) : null, prev = null, last = 0;
+    function addPt(e){
+      var dx = e.clientX - g.cx, dy = e.clientY - g.cy, lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+      pts.push([Math.round((lx / g.OW + 0.5) * 10000) / 10000, Math.round((ly / g.OH + 0.5) * 10000) / 10000]); scr.push([(e.clientX - rect.left) * k, (e.clientY - rect.top) * k]);
+    }
+    function preview(){
+      if (!quick || !pts.length) return;
+      var res = null;
+      try {
+        if (photo){ if (an && NRB && NRB.quickRegion) res = NRB.quickRegion(an, pts, r, 160); }
+        else if (NQK){ var fr = rbgFrame(c, pp ? 'pic' : 'ov', 160); if (fr) res = { w: fr.w, h: fr.h, reg: NQK.region(fr.data, fr.w, fr.h, pts, r) }; }
+      } catch (e) { res = null; }
+      prev = res ? rbgTint(res.w, res.h, res.reg, erase) : null;
+    }
+    function draw(){
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      if (prev){
+        ctx.save(); ctx.translate((g.cx - rect.left) * k, (g.cy - rect.top) * k); ctx.rotate(g.s.rot * Math.PI / 180); ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(prev, -g.OW * k / 2, -g.OH * k / 2, g.OW * k, g.OH * k); ctx.restore();
+      }
+      ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2, rpx * 2);
+      ctx.strokeStyle = ctx.fillStyle = quick ? (erase ? 'rgba(255,70,70,.25)' : 'rgba(60,220,120,.25)') : (erase ? 'rgba(255,70,70,.55)' : 'rgba(60,220,120,.55)'); ctx.beginPath();
+      if (scr.length === 1){ ctx.arc(scr[0][0], scr[0][1], rpx, 0, Math.PI * 2); ctx.fill(); return; }
+      ctx.moveTo(scr[0][0], scr[0][1]); for (var i = 1; i < scr.length; i++) ctx.lineTo(scr[i][0], scr[i][1]); ctx.stroke();
+    }
+    function mv(e){ addPt(e); var now = Date.now(); if (quick && now - last > 120){ last = now; preview(); } draw(); }
+    function up(){
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      if (pts.length){ var sk = { erase: erase, r: r, pts: pts }; if (quick) sk.quick = true; st.strokes.push(sk); if (st.again) st.again(); }
+    }
+    addPt(ev); preview(); draw();
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  };
+  // The panel: three tiles. Auto removal is a switch. Custom removal works on its own. Chroma key is separate.
+  rbgPanel = function (body, where){
+    var c = where === 'pic' ? needPicture(body) : selOverlay();
+    if (!c){ if (where !== 'pic') body.appendChild(mk('div', 'ed-hint', 'Tap a photo or video overlay on the timeline first.')); return; }
+    if (c.gen){ body.appendChild(mk('div', 'ed-hint', 'Shapes, arrows, spotlights and frames have no background to remove.')); return; }
+    if (E.chip.rbgFor !== c.id){ E.chip.rbgFor = c.id; E.chip.rbgMode = E.chip.rbgMode || 'auto'; }
+    var key = rbgKey(c), st = rbgSt(key), photo = rbgIsPhoto(c), video = c.type === 'video', mode = E.chip.rbgMode || 'auto';
+    var blankId = P.blankMatteOf(E.proj, c.asset || 'movie');
+    var blocked = video && where !== 'pic' && !!(c.crop || c.reverse || (c.speed || 1) !== 1);
+    var can = (photo && !!NRB) || (video && !blocked && !!NMT);
+    var autoOn = photo ? !!(c.rbg && c.rbg.auto !== false) : !!(c.cut && c.cut.m !== blankId);
+    var hasCustom = photo ? !!(c.rbg && c.rbg.strokes && c.rbg.strokes.length) : !!(c.cut && c.cut.strokes && c.cut.strokes.length);
+    var whyNot = !photo && !video ? 'Remove BG works on photos and videos. For a paused picture of the movie, use Chroma key.'
+      : blocked ? 'Remove BG follows the original video, so turn off Crop, Reverse and Speed on this overlay first. Chroma key still works.' : 'Tap Auto removal to find the person and remove the background.';
+    if (E.rbg && E.rbg[key]) E.rbg[key].brush.on = false;
+    if (photo && c.rbg && !st.busy && st.done && st.done !== JSON.stringify(rbgSet(c.rbg)))   // after Undo / Redo: draw the cut-out again with the settings the project now has
+      setTimeout(function (){ var f = P.findClip(E.hist.cur, c.id); if (f && f.clip.rbg) rbgPhotoApply(f.clip, where, {}); }, 0);
+    function startAuto(){
+      if (!can){ toast(whyNot, 6000); return; }
+      E.chip.rbgMode = 'auto';
+      if (photo){ rbgPhotoApply(c, where, { auto: true }); return; }
+      if (c.cutOff && c.cutOff.m){ rbgVideoRestore(c); return; }
+      if (c.cut && c.cut.m !== blankId){ renderDock(); return; }
+      rbgVideoRun(c);
+    }
+    function stopAuto(){
+      E.chip.rbgMode = 'auto';
+      if (photo){
+        var r = c.rbg;
+        if (!((r.strokes && r.strokes.length) || r.bg)) commit(P.clearPhotoRbg(E.hist.cur, c.id)); else rbgPhotoApply(c, where, { auto: false });
+        return;
+      }
+      rbgVideoStop(c);
+    }
+    function tap(k){
+      if (k === 'auto'){
+        if (st.busy){ renderDock(); return; }
+        if (mode === 'auto' && autoOn){ stopAuto(); return; }
+        if (!autoOn){ startAuto(); return; }
+        E.chip.rbgMode = 'auto'; renderDock(); return;
+      }
+      E.chip.rbgMode = k; E.pickOn = k === 'chroma' && !!c.chroma; renderDock();
+    }
+    var tiles = mk('div', 'ed-rbgmodes'); tiles.style.cssText = 'display:flex;gap:8px;justify-content:center;margin:2px 0 10px;flex-wrap:wrap';
+    [['auto', 'edRbgAuto', 'Auto removal', G.rembg, autoOn], ['custom', 'edRbgCustom', 'Custom removal', G.pencil, hasCustom], ['chroma', 'edRbgChroma', 'Chroma key', G.pick, !!c.chroma]].forEach(function (t){
+      var b = btn(t[1], null, 'ed-tbtn' + (mode === t[0] ? ' on' : ''), t[2]);
+      b.innerHTML = t[3] + '<span>' + t[2] + (t[4] ? ' \u2713' : '') + '</span>'; b.setAttribute('aria-pressed', String(mode === t[0]));
+      b.onclick = function (){ tap(t[0]); }; tiles.appendChild(b);
+    });
+    body.appendChild(tiles);
+    if (mode === 'auto'){
+      var status = mk('div', 'ed-hint', st.msg || (autoOn ? 'Background removed.' : whyNot)); status._st = st; E.rbgStatusEl = status; body.appendChild(status);
+      if (st.busy && !photo){
+        var bar = mk('div', 'ed-hint', Math.round((st.pct || 0) * 100) + '%'); bar._st = st; E.rbgBarEl = bar; body.appendChild(bar);
+        body.appendChild(actions([{ id: 'edRbgCancel', label: 'Cancel', run: function (){ st.cancel = true; rbgSay(st, 'Cancelling...'); } }]));
+      }
+      if (!autoOn && !st.busy && video && c.cutOff) body.appendChild(mk('div', 'ed-hint', 'Auto removal is off. Tap it again to bring the cut-out back at once.'));
+      if (autoOn && !st.busy && photo){
+        var r0 = rbgSet(c.rbg);
+        body.appendChild(sliderRow('Cut-off', 10, 90, 1, r0.cut, function (v){ return v + '%'; }, null, function (v){ rbgPhotoApply(c, where, { cut: v }); }));
+        body.appendChild(sliderRow('Edge softness', 2, 40, 1, r0.soft, function (v){ return v + '%'; }, null, function (v){ rbgPhotoApply(c, where, { soft: v }); }));
+        body.appendChild(actions([{ id: 'edRbgInvert', label: r0.inv ? 'Keep background: on' : 'Keep background: off', on: r0.inv, run: function (){ rbgPhotoApply(c, where, { inv: !r0.inv }); } }]));
+        var bgn = r0.bg || null;
+        body.appendChild(mk('div', 'ed-hint', 'Behind the person:'));
+        body.appendChild(chips([{ key: 'none', label: 'Transparent' }, { key: 'color', label: 'Colour' }, { key: 'blur', label: 'Blur' }, { key: 'image', label: 'Image' }], bgn ? bgn.type : 'none', function (k){
+          if (k === 'image'){ rbgPickBgImage(c.id, where); return; }
+          rbgPhotoApply(c, where, { bg: k === 'none' ? null : { type: k, color: bgn && bgn.color, amount: bgn && bgn.amount } });
+        }));
+        if (bgn && bgn.type === 'color'){
+          var bci = document.createElement('input'); bci.type = 'color'; bci.id = 'edRbgBgPhotoColour'; bci.value = bgn.color || '#000000'; bci.className = 'ed-wide';
+          bci.onchange = function (){ rbgPhotoApply(c, where, { bg: { type: 'color', color: bci.value } }); };
+          body.appendChild(bci);
+        }
+        if (bgn && bgn.type === 'blur') body.appendChild(sliderRow('Blur', 0, 100, 1, bgn.amount == null ? 50 : bgn.amount, pct, null, function (v){ rbgPhotoApply(c, where, { bg: { type: 'blur', amount: v } }); }));
+        if (bgn && bgn.type === 'image') body.appendChild(actions([{ id: 'edRbgBgChange', label: 'Change picture', run: function (){ rbgPickBgImage(c.id, where); } }]));
+        if (bgn) body.appendChild(mk('div', 'ed-hint', 'The colour, blur or picture is built into the cut-out, so it looks the same in the exported video.'));
+      }
+      if (autoOn && !st.busy && video){
+        var cu = c.cut, set = function (o){ return cutSet(E.hist.cur, c.id, o); };
+        body.appendChild(sliderRow('Cut-off', 5, 95, 1, cu.cut, function (v){ return v + '%'; }, function (v){ live(set({ cut: v })); }, function (v){ commit(set({ cut: v })); }));
+        body.appendChild(sliderRow('Edge softness', 1, 45, 1, cu.soft, function (v){ return v + '%'; }, function (v){ live(set({ soft: v })); }, function (v){ commit(set({ soft: v })); }));
+        body.appendChild(sliderRow('Smooth between frames', 0, 100, 1, cu.smooth, function (v){ return v + '%'; }, function (v){ live(set({ smooth: v })); }, function (v){ commit(set({ smooth: v })); }));
+        body.appendChild(sliderRow('Shrink / grow edge', -100, 100, 1, cu.grow || 0, function (v){ return v > 0 ? '+' + v : String(v); }, function (v){ live(set({ grow: v })); }, function (v){ commit(set({ grow: v })); }));
+        body.appendChild(sliderRow('Feather', 0, 100, 1, cu.feather || 0, function (v){ return v + '%'; }, function (v){ live(set({ feather: v })); }, function (v){ commit(set({ feather: v })); }));
+        body.appendChild(actions([{ id: 'edRbgInvert', label: cu.inv ? 'Keep background: on' : 'Keep background: off', on: !!cu.inv, run: function (){ commit(set({ inv: !cu.inv })); } },
+          { id: 'edRbgRerun', label: 'Run again', run: function (){ rbgVideoRun(c); } }]));
+        if (where === 'pic'){
+          var bg0 = cu.bg || null;
+          body.appendChild(chips([{ key: 'none', label: 'Behind: as set' }, { key: 'color', label: 'Colour' }, { key: 'blur', label: 'Blur' }], bg0 ? bg0.type : 'none', function (k){ commit(set({ bg: k === 'none' ? null : { type: k, color: bg0 && bg0.color, amount: bg0 && bg0.amount } })); }));
+          if (bg0 && bg0.type === 'color'){
+            var ci = document.createElement('input'); ci.type = 'color'; ci.id = 'edRbgBgColour'; ci.value = bg0.color || '#000000'; ci.className = 'ed-wide';
+            ci.oninput = function (){ live(set({ bg: { type: 'color', color: ci.value } })); }; ci.onchange = function (){ commit(set({ bg: { type: 'color', color: ci.value } })); };
+            body.appendChild(ci);
+          }
+          if (bg0 && bg0.type === 'blur') body.appendChild(sliderRow('Blur', 0, 100, 1, bg0.amount == null ? 50 : bg0.amount, function (v){ return v + '%'; }, function (v){ live(set({ bg: { type: 'blur', amount: v } })); }, function (v){ commit(set({ bg: { type: 'blur', amount: v } })); }));
+        }
+      }
+      if (video && !autoOn && !st.busy && can && !c.cutOff) body.appendChild(mk('div', 'ed-hint', 'A video is worked out frame by frame on this device. A minute of video can take a few minutes on a phone; keep this screen open.'));
+    } else if (mode === 'custom'){
+      if (!can){ body.appendChild(mk('div', 'ed-hint', whyNot)); }
+      else {
+        var bs = rbgBrush(c, photo, where, true), B = bs.brush, cur = photo ? rbgSet(c.rbg).strokes : ((c.cut && c.cut.strokes) || []);
+        if (photo) rbgLoadPlain(c);
+        if (where === 'pic' && c.transform && (c.transform.zoom > 1 || c.transform.rot || c.transform.flipH)) body.appendChild(mk('div', 'ed-hint', 'The brush needs the picture unzoomed and unturned. Reset Zoom and Rotate first.'));
+        var setStrokes = function (list){
+          if (photo){
+            if (!list.length && !autoOn && !(c.rbg && c.rbg.bg)){ commit(P.clearPhotoRbg(E.hist.cur, c.id)); return; }
+            rbgPhotoApply(c, where, { strokes: list }); return;
+          }
+          var f = P.findClip(E.hist.cur, c.id); if (!f || !f.clip.cut) return;
+          var cu2 = f.clip.cut;
+          if (!list.length && !autoOn && !cu2.bg){ commit(P.setCutAll(E.hist.cur, c.id, null, undefined)); return; }
+          commit(P.setCutAll(E.hist.cur, c.id, Object.assign({}, cu2, { strokes: list }), undefined));
+        };
+        body.appendChild(actions([
+          { id: 'edRbgQuickKeep', label: 'Quick brush', on: !B.erase && !!B.quick, run: function (){ B.erase = false; B.quick = true; renderDock(); } },
+          { id: 'edRbgKeep', label: 'Brush', on: !B.erase && !B.quick, run: function (){ B.erase = false; B.quick = false; renderDock(); } },
+          { id: 'edRbgQuickErase', label: 'Quick erase', on: !!B.erase && !!B.quick, run: function (){ B.erase = true; B.quick = true; renderDock(); } },
+          { id: 'edRbgErase', label: 'Erase', on: !!B.erase && !B.quick, run: function (){ B.erase = true; B.quick = false; renderDock(); } }]));
+        body.appendChild(sliderRow('Size', 1, 15, 1, Math.round(B.r * 100), function (v){ return v + '%'; }, null, function (v){ B.r = v / 100; }));
+        if (!photo) body.appendChild(chips([{ key: 'here', label: 'Around here' }, { key: 'clip', label: 'Whole clip' }, { key: 'after', label: 'From here on' }], bs.scope || 'here', function (k){ bs.scope = k; renderDock(); }));
+        body.appendChild(actions([
+          { id: 'edRbgUndo', label: 'Undo stroke', run: function (){ if (cur.length) setStrokes(cur.slice(0, -1)); } },
+          { id: 'edRbgClear', label: 'Clear', run: function (){ if (cur.length) setStrokes([]); } },
+          { id: 'edRbgDone', label: '\u2713 Done', run: function (){ E.chip.rbgMode = 'auto'; renderDock(); } }]));
+        body.appendChild(mk('div', 'ed-hint', 'Custom removal starts with the whole picture visible. Erase and Quick erase take the background away; Brush and Quick brush bring parts back. Quick tools: scribble roughly and the area snaps to the edges, and you see it before you lift your finger. ' + (photo ? '' : 'The Quick area is worked out on the frame under the playhead, so pause on a frame first.')));
+      }
+    } else {
+      var ch = c.chroma, fx = function (o){ return where === 'pic' ? P.setClipChroma(E.hist.cur, c.id, o) : P.setOverlayFx(E.hist.cur, c.id, { chroma: o }); };
+      body.appendChild(actions([{ id: 'edRbgChromaOn', label: ch ? 'Chroma key: on' : 'Chroma key: off', on: !!ch, run: function (){ E.pickOn = !ch; commit(fx(ch ? null : {})); } }]));
+      if (!ch){ body.appendChild(mk('div', 'ed-hint', 'Switch it on, then drag the circle over the colour to remove (a green screen, say).')); return; }
+      var top = mk('div', 'ed-mixrow wide'), sw = mk('span', 'ed-swatch'); sw.style.background = ch.color;
+      add(top, mk('span', 'ed-mixname', 'Colour'), sw, mk('span', 'ed-mixval num', ch.color)); body.appendChild(top);
+      body.appendChild(actions([{ id: 'edRbgPick', label: E.pickOn ? 'Picker: on' : 'Pick colour', on: !!E.pickOn, run: function (){ E.pickOn = !E.pickOn; renderDock(); } },
+        { id: 'edRbgGreen', label: 'Green', run: function (){ commit(fx({ color: '#00ff00' })); } }, { id: 'edRbgBlue', label: 'Blue', run: function (){ commit(fx({ color: '#0000ff' })); } }]));
+      var inten = Math.round(clamp(ch.similarity / 0.9, 0.01, 1) * 100), shad = Math.round(clamp(ch.blend / 0.5, 0, 1) * 100);
+      body.appendChild(sliderRow('Intensity', 1, 100, 1, inten, pct, function (v){ live(fx({ similarity: Math.max(0.01, v / 100 * 0.9) })); }, function (v){ commit(fx({ similarity: Math.max(0.01, v / 100 * 0.9) })); }));
+      body.appendChild(sliderRow('Shadow', 0, 100, 1, shad, pct, function (v){ live(fx({ blend: v / 100 * 0.5 })); }, function (v){ commit(fx({ blend: v / 100 * 0.5 })); }));
+      body.appendChild(mk('div', 'ed-hint', 'Intensity: how far from that colour is still removed (raise it until the screen is gone). Shadow: how soft the edge is. The exported video can differ slightly from this preview.'));
+      return;
+    }
+    if (photo || video) body.appendChild(mk('div', 'ed-hint', 'Your original is kept. Tap Auto removal again (or Undo) to get it back.'));
   };
 
   return { init: init, open: open, close: close, isOpen: function (){ return E.isOpen; },

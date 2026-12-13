@@ -112,9 +112,10 @@ var NakiMatte = (function () {
   }
   // Naki:quick-rembg: a region (run lengths, off / on / off ...) made by the Quick brush or Quick erase
   function paintRegion(a, w, h, s) {
-    if (s.rw !== w || s.rh !== h) return;
-    var reg = new Uint8ClampedArray(w * h), i = 0, v = 0, k, L;
-    for (k = 0; k < s.rle.length && i < reg.length; k++) { L = s.rle[k] | 0; if (v) reg.fill(255, i, Math.min(reg.length, i + L)); i += L; v ^= 1; }
+    var gw = s.rw, gh = s.rh, grid = new Uint8ClampedArray(gw * gh), i = 0, v = 0, k, L, x, y;   // Naki:rembg-independent: the region has its own grid; it is stretched onto the matte
+    for (k = 0; k < s.rle.length && i < grid.length; k++) { L = s.rle[k] | 0; if (v) grid.fill(255, i, Math.min(grid.length, i + L)); i += L; v ^= 1; }
+    var reg = new Uint8ClampedArray(w * h);
+    for (y = 0; y < h; y++) { var gy = Math.min(gh - 1, Math.floor((y + 0.5) * gh / h)); for (x = 0; x < w; x++) reg[y * w + x] = grid[gy * gw + Math.min(gw - 1, Math.floor((x + 0.5) * gw / w))]; }
     reg = blur(reg, w, h, 1);
     for (var j = 0; j < reg.length; j++) { var cov = reg[j] / 255; if (cov > 0) a[j] = s.erase ? Math.round(a[j] * (1 - cov)) : Math.round(a[j] + (255 - a[j]) * cov); }
   }
@@ -183,7 +184,9 @@ var NakiMatte = (function () {
     } finally { try { URL.revokeObjectURL(url); } catch (e) {} v.removeAttribute('src'); try { v.load(); } catch (e) {} }
   }
 
-  var api = { cleanStrokes: cleanStrokes, DEF: DEF, cleanCut: cleanCut, pack: pack, unpack: unpack, fromFile: fromFile, frameAlpha: frameAlpha, rawGray: rawGray, cutInto: cutInto, analyze: analyze };
+  // A matte that removes nothing (every spot is "person"), n frames: what Custom removal draws on when there is no Auto removal.
+  function blank(w, h, fps, n) { var one = new Uint8Array(w * h).fill(255), frames = [], i; for (i = 0; i < n; i++) frames.push(one); return { w: w, h: h, fps: fps, n: n, frames: frames }; }
+  var api = { cleanStrokes: cleanStrokes, DEF: DEF, cleanCut: cleanCut, pack: pack, unpack: unpack, fromFile: fromFile, frameAlpha: frameAlpha, rawGray: rawGray, cutInto: cutInto, analyze: analyze, blank: blank };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiMatte = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['matte.js'] = 'matte1'; }
   return api;

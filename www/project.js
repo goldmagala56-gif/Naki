@@ -714,6 +714,30 @@ function setClipCut(p, id, patch){
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
 
+// ---------- Naki:rembg-independent: the cut-out of a video, switched off without losing it ----------
+// clip.cutOff = the cut-out that Auto removal had, kept while Auto removal is off (so turning it on again needs no new analysis).
+// assets[file].blankM = a matte that removes nothing, for Custom removal without Auto removal (one per picture file).
+function cutHost(p, id){
+  var f = findClip(p, id); if (!f || f.clip.gen || f.clip.type !== 'video') return null;
+  return (f.track.kind === 'overlay' || (f.track.kind === 'video' && f.track.role === 'movie')) ? f : null;
+}
+// cut = a cut-out object or null (take it off); stash = a cut-out to keep as cutOff, null to forget it, undefined to leave it as it is.
+function setCutAll(p, id, cut, stash){
+  if (!_MT) return p;
+  var f = cutHost(p, id); if (!f || f.track.locked) return p;
+  if (cut && f.track.kind === 'overlay' && (f.clip.crop || f.clip.reverse || (f.clip.speed || 1) !== 1)) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip, k = cut ? _MT.cleanCut(cut) : null;
+  if (k) c.cut = k; else delete c.cut;
+  if (stash) c.cutOff = JSON.parse(JSON.stringify(stash)); else if (stash === null) delete c.cutOff;
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+function blankMatteOf(p, asset){ var a = p.assets[asset || 'movie']; return a && a.blankM ? a.blankM : null; }
+function setBlankMatte(p, asset, id){
+  var key = asset || 'movie'; if (!p.assets[key] || !/^ov\d+$/.test(String(id))) return p;
+  if (p.assets[key].blankM === String(id)) return p;
+  var q = cloneProject(p); q.assets[key].blankM = String(id); return q;
+}
+
 // ---------- Naki:mask-keyframes ----------
 // The mask of a picture clip or an overlay can be animated: clip.kf.mk_x / mk_y / mk_w / mk_h / mk_rot / mk_feather (same keyframes as everything else).
 var MASK_KF = ['x', 'y', 'w', 'h', 'rot', 'feather'];
@@ -2531,7 +2555,7 @@ function cleanRbg(r){
     var pts = (s && Array.isArray(s.pts) ? s.pts : []).slice(0, 500).map(function (pt){ return [r4(Math.max(-0.5, Math.min(1.5, +pt[0] || 0))), r4(Math.max(-0.5, Math.min(1.5, +pt[1] || 0)))]; });
     var st = { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts }; if (s && s.quick) st.quick = true; return st;
   }).filter(function (s){ return s.pts.length; });
-  var o = { cut: cut, soft: soft }; if (r.inv) o.inv = true; if (strokes.length) o.strokes = strokes; var bgc = cleanRbgBg(r.bg); if (bgc) o.bg = bgc;
+  var o = { cut: cut, soft: soft }; if (r.inv) o.inv = true; if (strokes.length) o.strokes = strokes; var bgc = cleanRbgBg(r.bg); if (bgc) o.bg = bgc; if (r.auto === false) o.auto = false;
   return o;
 }
 // info = { name, w, h } of the cut-out picture. out.asset = the asset the page must put the cut-out file under.
@@ -2614,7 +2638,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,
   addFx: addFx, setFxProps: setFxProps, fxAt: fxAt, addGen: addGen, setGenProps: setGenProps, setVoiceEnhance: setVoiceEnhance, voiceFloorDb: voiceFloorDb,
   duckPoints: duckPoints, autoDuckMusic: autoDuckMusic, silenceRanges: silenceRanges, removeSilences: removeSilences, addLayout: addLayout, setLayoutProps: setLayoutProps, layoutsAt: layoutsAt,
-  copyClip: copyClip, pasteClip: pasteClip, captureLook: captureLook, pasteLook: pasteLook, moveClips: moveClips, selectRight: selectRight, deleteClips: deleteClips, addPhotoClip: addPhotoClip, setPhotoDuration: setPhotoDuration, isPhotoAsset: isPhotoAsset, setTrackedPath: setTrackedPath, clearTrackedPath: clearTrackedPath, setPhotoRbg: setPhotoRbg, clearPhotoRbg: clearPhotoRbg, cleanRbg: cleanRbg, addImageAsset: addImageAsset };
+  copyClip: copyClip, pasteClip: pasteClip, captureLook: captureLook, pasteLook: pasteLook, moveClips: moveClips, selectRight: selectRight, deleteClips: deleteClips, addPhotoClip: addPhotoClip, setPhotoDuration: setPhotoDuration, isPhotoAsset: isPhotoAsset, setTrackedPath: setTrackedPath, clearTrackedPath: clearTrackedPath, setPhotoRbg: setPhotoRbg, clearPhotoRbg: clearPhotoRbg, cleanRbg: cleanRbg, addImageAsset: addImageAsset, setCutAll: setCutAll, blankMatteOf: blankMatteOf, setBlankMatte: setBlankMatte };
 if (typeof module !== 'undefined' && module.exports) module.exports = _api;
 if (typeof window !== 'undefined') window.NakiProject = _api;
 

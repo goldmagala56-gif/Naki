@@ -65,7 +65,7 @@ $('#edMoreTools').click(); assert(!ids().includes('edPicChroma'), 'no separate C
 $('#edPicRemoveBg').click(); assert.strictEqual($('.ed-ptitle').textContent, 'Remove BG');
 assert($('#edRbgAuto') && $('#edRbgCustom') && $('#edRbgChroma'), 'three tiles');
 $('#edRbgChroma').click(); $('#edRbgChromaOn').click(); assert(pic().chroma, 'chroma key on'); assert($('#edRbgPick'));
-$('#edRbgCustom').click(); assert($('#edRbgStartAuto'), 'custom asks for Auto removal first');
+$('#edRbgCustom').click(); /* Custom no longer needs Auto first (rembg-independent) */
 $('#edRbgChroma').click(); $('#edRbgChromaOn').click(); assert(!pic().chroma, 'chroma key off');
 $('#edPanelDone').click();
 NakiEditor.openPanel('chromapic'); assert.strictEqual($('.ed-ptitle').textContent, 'Remove BG'); assert($('#edRbgChromaOn'), 'the old Chroma key panel lands on the Chroma tab');

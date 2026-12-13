@@ -5,7 +5,7 @@ assert(h.split('Naki:sound-rejoin').length >= 4, 'marks');
 const a = h.indexOf('var rp = c.hist.cur;'), b = h.indexOf('    } catch (e) {}', a);
 const code = h.slice(a, b);
 function run(proj){ const c = { hist: { cur: proj, commit(q){ c.hist.cur = q; c.committed = 1; } } }; const P = { validate(){ return []; } };
-  new Function('c', 'P', code)(c, P); return c; }
+  new Function('c', 'P', 'noWorse', code)(c, P, function (a, b){ return P.validate(b).length <= P.validate(a).length; }); return c; }
 const mk = (id, type, start, dur, link) => ({ id, type, start, dur, link });
 // pictures with a dangling link, loose sound exactly under them, one loose sound under nothing
 let c = run({ tracks: [ { role: 'movie', clips: [mk('a','video',0,1000,'gone1'), mk('b','video',1000,2000,'gone2')] }, { role: 'movieSound', clips: [Object.assign(mk('sa','audio',0,1000), { detached: true }), mk('sb','audio',1010,1990), mk('sx','audio',9000,500)] } ] });

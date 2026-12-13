@@ -54,7 +54,7 @@ var NakiRemoveBg = (function () {
   function Q() { return (typeof module !== 'undefined' && module.exports && typeof require === 'function') ? require('./quickbrush.js') : (typeof window !== 'undefined' ? window.NakiQuick : null); }
   function working(an) {
     if (an._wk) return an._wk;
-    var s = Math.min(1, 384 / Math.max(an.w, an.h)), w = Math.max(8, Math.round(an.w * s)), h = Math.max(8, Math.round(an.h * s)), c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
+    var s = Math.min(1, 448 / Math.max(an.w, an.h)), w = Math.max(8, Math.round(an.w * s)), h = Math.max(8, Math.round(an.h * s)), c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
     g.drawImage(an.bmp, 0, 0, w, h);
     return (an._wk = { w: w, h: h, data: g.getImageData(0, 0, w, h).data });
   }
@@ -173,7 +173,22 @@ var NakiRemoveBg = (function () {
     hint('The cut-out is a new picture file kept with this session. Undo does not bring the old photo back; use Restore original. If the person is removed instead of the background, tap Invert.');
   }
 
-  var api = { load: load, analyze: analyze, render: render, buildPanel: buildPanel };
+  // Naki:rembg-independent: a photo without the model (Custom removal), and the Quick region of a stroke on it (for the live preview).
+  function plainOf(an) { return { bmp: an.bmp, w: an.w, h: an.h, mask: new Float32Array(4).fill(1), mw: 2, mh: 2, flip: false }; }
+  async function plain(file) {
+    var bmp = await createImageBitmap(file), s = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+    return plainOf({ bmp: bmp, w: Math.max(2, Math.round(bmp.width * s)), h: Math.max(2, Math.round(bmp.height * s)) });
+  }
+  function quickRegion(an, pts, r, side) {
+    var q = Q(); if (!q) return null;
+    var key = '_w' + side, wk = an[key];
+    if (!wk) {
+      var s = Math.min(1, side / Math.max(an.w, an.h)), w = Math.max(8, Math.round(an.w * s)), h = Math.max(8, Math.round(an.h * s)), c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(an.bmp, 0, 0, w, h); wk = an[key] = { w: w, h: h, data: g.getImageData(0, 0, w, h).data };
+    }
+    return { w: wk.w, h: wk.h, reg: q.region(wk.data, wk.w, wk.h, pts, r) };
+  }
+  var api = { load: load, analyze: analyze, render: render, buildPanel: buildPanel, plain: plain, plainOf: plainOf, quickRegion: quickRegion };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiRemoveBg = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['removebg.js'] = 'rembg1'; }
   return api;
