@@ -2353,7 +2353,7 @@ function setKeyframeEaseAll(p, id, relMs, ease){
 
 // ---------- copy, paste, paste look, moving several clips ----------
 var LOOK_KEYS = {
-  video: ['filter', 'opacity', 'transform', 'crop', 'grade', 'stabilize', 'vFadeIn', 'vFadeOut'],
+  video: ['filter', 'opacity', 'transform', 'crop', 'grade', 'stabilize', 'vFadeIn', 'vFadeOut', 'mask', 'chroma'],   // Naki:mask-look
   audio: ['volume', 'afx', 'fadeIn', 'fadeOut'],
   text: ['size', 'color', 'pos', 'weight', 'bg', 'font', 'outline', 'shadow', 'anim', 'grad', 'arc', 'glow', 'bubble', 'extrude'],
   overlay: ['x', 'y', 'size', 'rot', 'opacity', 'blend', 'mask', 'chroma', 'flip', 'look', 'crop'],
@@ -2433,6 +2433,7 @@ function pasteLook(p, look, ids){
       if (k === 'stabilize' && c.type !== 'video') return;
       if (look.data[k] !== undefined) c[k] = JSON.parse(JSON.stringify(look.data[k])); else delete c[k];
     });
+    if (LOOK_KEYS[look.kind].indexOf('mask') >= 0) dropMaskKf(c);   // Naki:mask-look: the old animated mask does not mix with the new one
     ['vFadeIn', 'vFadeOut'].forEach(function (k){ if (c[k] != null){ if (c[k] > half) c[k] = half; if (!c[k]) delete c[k]; } });
     ['fadeIn', 'fadeOut'].forEach(function (k){ if (c[k] > half) c[k] = half; });
     if (c.fadeInOff) c.fadeInOff = 0; if (c.fadeOutOff) c.fadeOutOff = 0;

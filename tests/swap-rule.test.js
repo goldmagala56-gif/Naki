@@ -1,0 +1,15 @@
+'use strict';
+const fs = require('fs'), assert = require('assert'), vm = require('vm');
+const h = fs.readFileSync('www/editor.js', 'utf8').split('\r\n').join('\n'); new vm.Script(h);
+const a = h.indexOf('  function mainSlot'), b = h.indexOf('  function joinSel');
+const mk = (id, start, dur) => ({ id, start, dur });
+const P = { findClip(p, id) { for (const t of p.tracks) for (const c of t.clips) if (c.id === id) return { clip: c, track: t }; return null; }, validate() { return []; } };
+const fn = new Function('P', h.slice(a, b) + '; return { mainSlot };')(P);
+const proj = { tracks: [ { role: 'movie', clips: [mk('a', 0, 1468), mk('b', 1468, 1468), mk('c', 2936, 1468)] } ] };
+const idx = (id, ns) => fn.mainSlot(proj, id, ns).idx;
+assert.strictEqual(idx('a', 1468), 1, 'dropped exactly on the next clip: swaps');
+assert.strictEqual(idx('a', 3), 0, 'barely moved: stays');
+assert.strictEqual(idx('a', 600), 0, 'less than half way: stays');
+assert.strictEqual(idx('c', 1468), 1, 'dropped exactly on the clip before: swaps');
+assert.strictEqual(idx('c', 0), 0); assert.strictEqual(idx('a', 5000), 2); assert.strictEqual(idx('b', 1470), 1);
+console.log('swap-rule: ok');

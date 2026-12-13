@@ -702,7 +702,10 @@ function zoomToSel(){
     var f = P.findClip(p, id); if (!f || f.track.role !== 'movie') return null;
     var all = f.track.clips.slice().sort(function (a, b){ return a.start - b.start; });   // Naki:main-pack
     var rest = all.filter(function (x){ return x.id !== id; }), mid = newStart + f.clip.dur / 2, idx = 0;
-    while (idx < rest.length && rest[idx].start + rest[idx].dur / 2 < mid) idx++;
+    rest.forEach(function (nb){   // Naki:swap-rule: how many clips end up in front of the dragged one
+      if (nb.start >= f.clip.start){ if (newStart + f.clip.dur > nb.start + 0.6 * nb.dur) idx++; }
+      else if (!(newStart < nb.start + 0.4 * nb.dur)) idx++;
+    });
     var cur = all.indexOf(f.clip), start = 0; for (var i = 0; i < idx; i++) start += rest[i].dur;
     return { idx: idx, cur: cur, rest: rest, start: start, clip: f.clip };
   }

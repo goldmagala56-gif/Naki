@@ -225,6 +225,14 @@ function planToJobs(plan, movieInfo, opts) {
     return s.join(';');
   }
   // The colour / speed / fade part of a picture chain. Empty for a plain clip.
+  // Naki:mask-grade-order: the geq filter that cuts a picture to its mask (outside = black); animated when the mask has keyframes
+  function maskGeq(sp) {
+    if (!(sp.mask && _FX && _FX.maskAlphaExpr)) return '';
+    var mkP = null;
+    if (sp.mkf && _NA) ['x', 'y', 'w', 'h', 'rot', 'feather'].forEach(function (k) { var pts = sp.mkf['mk_' + k]; if (pts && pts.length) { mkP = mkP || {}; mkP[k] = _NA.kfExpr(pts, 0, 1, 'T'); } });
+    var mxe = _FX.maskAlphaExpr(sp.mask, mkP);
+    return mxe ? "geq=lum='16+(lum(X,Y)-16)*(" + mxe + ")':cb='128+(cb(X,Y)-128)*(" + mxe + ")':cr='128+(cr(X,Y)-128)*(" + mxe + ")'" : '';
+  }
   function lookChain(sp, spanSec) {
     var parts = [];
     var f = sp.filter;
@@ -239,7 +247,7 @@ function planToJobs(plan, movieInfo, opts) {
     if (_L2 && f) _L2.ffmpegAdjust(f).forEach(function (x) { parts.push(x); });
     if (sp.grade && _CL && !(sp.gk && sp.gk.length)) parts.push('format=rgb24,lut3d=file=' + gradeFile(sp.grade) + ':interp=trilinear,format=yuv420p');
     if (sp.mblur && sp.kf) parts.push('tmix=frames=' + Math.round(2 + 3 * sp.mblur));   // motion blur on a zoom / pan: blend the last few frames
-    if (sp.mask && _FX && _FX.maskAlphaExpr) {   // Naki:mask-ui: the picture is cut to its mask; the rest is black (before the fade, like the preview)
+    if (sp.mask && _FX && _FX.maskAlphaExpr && !(sp.gk && sp.gk.length && _CL)) {   // Naki:mask-ui: the picture is cut to its mask; the rest is black (before the fade, like the preview)
       var mkP = null;
       if (sp.mkf && _NA) ['x', 'y', 'w', 'h', 'rot', 'feather'].forEach(function (k) { var pts = sp.mkf['mk_' + k]; if (pts && pts.length) { mkP = mkP || {}; mkP[k] = _NA.kfExpr(pts, 0, 1, 'T'); } });
       var mxe = _FX.maskAlphaExpr(sp.mask, mkP);
@@ -271,7 +279,10 @@ function planToJobs(plan, movieInfo, opts) {
       (tpad ? ',' + tpad : '') + ',format=yuv420p' + (look ? ',' + look : '');
     var gkOn = !!(sp.gk && sp.gk.length && _CL);   // Naki:colour-kf-export
     fc.push(isGraph ? fitChain.graph('[0:v]', '[f0]') + ';[f0]' + head + (gkOn ? '[vg]' : '[v0]') : '[0:v]' + head + (gkOn ? '[vg]' : '[v0]'));
-    if (gkOn) fc.push(gradeKfGraph(sp));
+    if (gkOn) {   // Naki:mask-grade-order
+      var gkMask = maskGeq(sp);
+      fc.push(gkMask ? gradeKfGraph(sp).replace(/\[v0\]$/, '[v0g]') + ';[v0g]' + gkMask + '[v0]' : gradeKfGraph(sp));
+    }
     var cur = 'v0';
     fxs.forEach(function (x) {
       var a0 = Math.max(0, (x.startMs - sp.sessionStart) / 1000), b0 = (Math.min(sp.sessionEnd, x.startMs + x.durMs) - sp.sessionStart) / 1000, out = 'v' + (++n);
