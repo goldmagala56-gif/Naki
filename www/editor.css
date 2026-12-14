@@ -526,3 +526,27 @@ html .ed .ed-pbody:has(> svg.ed-curve) > .ed-hint:not(.ed-cfoot){ text-align:cen
 html .ed .ed-pbody:has(> svg.ed-curve) > .ed-cfoot{ text-align:center; font-size:11.5px; color:var(--dim,#9fb0bd); }
 @media (min-width:900px){ html .ed .ed-dock .ed-pbody:has(> svg.ed-curve){ --cv-h:clamp(150px,30vh,240px); } }
 @media (max-height:520px){ html .ed .ed-dock .ed-pbody:has(> svg.ed-curve){ --cv-h:clamp(96px,36vh,140px); gap:5px; } }
+
+/* Naki:curve-sheet: the speed curve editor sheet. It lives outside the dock (inside .ed), so the dock height can never squash or clip the graph. */
+.ed-cvsheet{position:absolute;left:0;right:0;bottom:0;z-index:60;height:min(62vh,520px);display:flex;flex-direction:column;box-sizing:border-box;padding:4px 14px 12px;background:#0d141a;border-top:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:0 -12px 32px rgba(0,0,0,.55)}
+.ed-cvsheet .ed-cvbody{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;overscroll-behavior:contain}
+.ed-cvbody > *{flex:0 0 auto}
+html .ed .ed-cvbody > svg.ed-curve.ed-curve{display:block;box-sizing:border-box;width:100%;flex:1 1 200px;min-height:150px;height:auto;max-height:none;aspect-ratio:auto;margin:0;background:#0a0e13;border:0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;overflow:visible}
+.ed-cvbody > .ed-hint{text-align:center;font-size:12.5px;color:var(--chalk);font-variant-numeric:tabular-nums}
+.ed-cvbody > .ed-hint.ed-cfoot{font-size:11.5px;color:var(--dim)}
+.ed-pbody > .ed-cvline{text-align:center;font-size:12.5px;color:var(--chalk);font-variant-numeric:tabular-nums}
+#edCurveEdit{max-width:280px;margin-inline:auto}
+@media (min-width:900px){ .ed-cvsheet{left:50%;right:auto;width:min(880px,100%);transform:translateX(-50%)} }
+@media (max-height:520px){ .ed-cvsheet{height:80vh} }
+
+/* Naki:curve-sheet2: colour curve and keyframe easing graphs inside the same sheet as the speed curve */
+.ed-easebox > .ed-cvline,.ed-pbody > .ed-cvline{text-align:center;font-size:12.5px;color:var(--chalk);font-variant-numeric:tabular-nums}
+#edGradeCurveEdit,#edEzEdit{max-width:280px;margin-inline:auto}
+/* the colour graph is a square with its size set inline, so these need !important */
+html .ed .ed-cvbody > svg[aria-label="Colour curve"]{width:min(100%,min(40vh,360px))!important;max-width:none!important;height:auto!important;aspect-ratio:1!important;margin:0 auto!important;flex:0 0 auto;display:block;border-radius:12px!important;touch-action:none}
+/* the easing graph keeps its 200:170 shape (the pointer maths needs it) and is capped by height; readout, ball and button sit under it */
+html .ed .ed-cvbody .ed-ezrow{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+html .ed .ed-cvbody .ed-ezrow svg.ed-ease.ed-ease{display:block;width:min(100%,calc(min(38vh,320px) * 200 / 170));height:auto;max-width:none;aspect-ratio:200/170;margin:0 auto;touch-action:none}
+html .ed .ed-cvbody .ed-ezside{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px 12px}
+html .ed .ed-cvbody .ed-ezside .ed-actions{grid-column:1 / -1}
+.ed-cvbody > .ed-ezfoot,.ed-cvbody > .ed-hint{text-align:center}

@@ -950,12 +950,28 @@ function zoomToSel(){
     } else if (E.autoDock && !E.panel){ E.tool = null; E.autoDock = false; }
     renderDock();
   }
+  // Naki:curve-sheet: the big speed graph opens in its own sheet (like CapCut's curve editor), so it never has to squeeze into the small dock
+  function cvSheetClose(){ var s = E.cvSheetEl; if (s && s.parentNode) s.parentNode.removeChild(s); E.cvSheetEl = null; E.cvOpen = false; E.gcOpen = false; E.ezOpen = false; }   // Naki:curve-sheet2
+  function cvSheetBody(title){
+    E.cvTouched = true;   // Naki:curve-sheet2
+    var sh = E.cvSheetEl;
+    if (!sh || !sh.isConnected){
+      var rootEl = (E.ui.dock && E.ui.dock.closest && E.ui.dock.closest('.ed')) || document.body;
+      sh = E.cvSheetEl = mk('div', 'ed-cvsheet'); sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-label', 'Edit speed curve'); rootEl.appendChild(sh);
+    }
+    sh.textContent = ''; sh.setAttribute('aria-label', title || 'Edit speed curve');
+    var h = mk('div', 'ed-phead'), done = iconBtn('edCurveDone', G.check, 'Done', 'ed-ibtn ed-pdone'), bd = mk('div', 'ed-cvbody');
+    done.onclick = function (){ cvSheetClose(); renderDock(); };
+    add(h, mk('span', 'ed-ptitle', title || 'Edit speed curve'), done); add(sh, h, bd);
+    return bd;
+  }
   function renderDock(){
     var u = E.ui, d = u.dock; if (!d) return;
+    E.cvTouched = false;   // Naki:curve-sheet2: each panel that wants the sheet asks for it again on every build; if none does, it goes away
     var old = d.querySelector('.ed-tscroll'); if (old) E.rowScroll = { tool: E.rowTool, left: old.scrollLeft };
     u.bSplit = u.bCut = u.bDel = null;
     d.textContent = '';
-    if (E.meter){ d.appendChild(meterPanel()); if (E.isOpen) layoutTextLayer(); return; }
+    if (E.meter){ cvSheetClose(); d.appendChild(meterPanel()); if (E.isOpen) layoutTextLayer(); return; }
     var kb = kfBar(), ks0 = u.kfslot; if (ks0){ ks0.textContent = ''; if (kb){ kb.style.cssText = 'padding:0;border:0;background:none;gap:2px;justify-content:flex-end'; ks0.appendChild(kb); } }   // Naki:kf-one-place
     var sb = selBar(); if (sb) d.appendChild(sb);
     if (E.panel && PANELS[E.panel]) d.appendChild(panelShell(PANELS[E.panel]));
@@ -963,6 +979,7 @@ function zoomToSel(){
       d.appendChild(toolRow(ROWS[E.tool]())); E.rowTool = E.tool;
       var sc = d.querySelector('.ed-tscroll'); if (sc && E.rowScroll && E.rowScroll.tool === E.tool) sc.scrollLeft = E.rowScroll.left; peekRow(sc);   // the row stays where you scrolled it
     } else d.appendChild(u.toolbar);
+    if (E.cvSheetEl && !E.cvTouched) cvSheetClose();   // Naki:curve-sheet2
     updateButtons();
     if (E.isOpen) layoutTextLayer();
     syncPicker(); syncCrop(); syncTrackBox(); addEyedroppers();
@@ -2156,8 +2173,8 @@ crop: { title: 'Crop', build: function (body){
       }
     } },
         speedcurve: { title: 'Speed curve', build: function (body){
-      var c = needPicture(body); if (!c) return;
-      if (!NCV || c.type !== 'video' || c.reverse){ body.appendChild(mk('div', 'ed-hint', 'Pick a part where the movie plays forwards. A paused or reversed picture has no speed curve.')); return; }
+      var c = needPicture(body); if (!c){ cvSheetClose(); return; }
+      if (!NCV || c.type !== 'video' || c.reverse){ cvSheetClose(); body.appendChild(mk('div', 'ed-hint', 'Pick a part where the movie plays forwards. A paused or reversed picture has no speed curve.')); return; }
       var info = P.speedCurveOf(E.hist.cur, c.id), key = info ? info.g : c.id;
       if (!E.cv || E.cv.key !== key) E.cv = { key: key, pts: info ? info.pts.map(function (p){ return p.slice(); }) : [[0, 1], [1, 1]], sel: -1, preset: info ? 'custom' : 'none' };
       var cv = E.cv, apply = function (){ var q = P.setSpeedCurve(E.hist.cur, c.id, cv.pts); if (q === E.hist.cur) renderDock(); else commit(q); };
@@ -2167,10 +2184,18 @@ crop: { title: 'Crop', build: function (body){
       var list = [{ key: 'none', label: 'Normal', pts: [[0, 1], [1, 1]] }].concat(NCV.PRESETS.map(function (p){ return { key: p.key, label: p.label, pts: p.pts }; }));
       if (info) list.push({ key: 'custom', label: 'Custom', pts: cv.pts });
       body.appendChild(curveGallery('speed', list, cv.preset, function (k){
-        if (k === 'custom') return;
+        if (k === 'custom' || (k === cv.preset && k !== 'none')){ E.cvOpen = true; renderDock(); return; }   // Naki:curve-sheet: the tile that is already chosen opens the editor
         if (k === 'none'){ E.cv = null; var q0 = P.clearSpeedCurve(E.hist.cur, c.id); if (q0 === E.hist.cur) renderDock(); else commit(q0); return; }
         cv.pts = NCV.PRESETS.filter(function (p){ return p.key === k; })[0].pts.map(function (p){ return p.slice(); }); cv.sel = -1; cv.preset = k; apply();
       }));
+      if (!E.cvOpen){   // Naki:curve-sheet
+        cvSheetClose();
+        var spd = curveSpan(c);
+        body.appendChild(mk('div', 'ed-hint ed-cvline', 'Length ' + fmtP(spd.now) + ' \u2192 ' + fmtP(spd.span * NCV.outputFactor(cv.pts)) + '. Tap the chosen curve again to edit it.'));
+        body.appendChild(actions([{ id: 'edCurveEdit', label: 'Edit curve', run: function (){ E.cvOpen = true; renderDock(); } }]));
+        return;
+      }
+      body = cvSheetBody();   // from here on, everything (graph, readout, buttons, beat presets) is built inside the sheet
       var NS = 'http://www.w3.org/2000/svg', svg0 = document.createElementNS(NS, 'svg'), out = mk('div', 'ed-hint');
       svg0.setAttribute('viewBox', '0 0 ' + CVG.W + ' ' + CVG.H); svg0.setAttribute('class', 'ed-curve'); svg0.setAttribute('role', 'img'); svg0.setAttribute('aria-label', 'Speed curve');
       var node = function (tag, attrs){ var e = document.createElementNS(NS, tag); Object.keys(attrs).forEach(function (k){ e.setAttribute(k, attrs[k]); }); return e; };
@@ -3719,15 +3744,21 @@ crop: { title: 'Crop', build: function (body){
     NANIM.EASES.filter(function (x){ return x.group === grp; }).forEach(function (x){
       var b = mk('button', 'ed-ezt' + (x.key === name ? ' on' : '')); b.type = 'button'; b.setAttribute('aria-label', x.label);
       b.innerHTML = curveSvg(NANIM.cleanEase(x.key), 60, 40, 6, true) + '<span>' + x.label + '</span>';
-      b.onclick = function (){ set(x.key); }; gal.appendChild(b);
+      b.onclick = function (){ if (x.key === name){ E.ezOpen = true; renderDock(); return; } set(x.key); }; gal.appendChild(b);   // Naki:curve-sheet2
     });
     if (grp === 'Basic'){
       var cb = mk('button', 'ed-ezt' + (name === 'custom' ? ' on' : '')); cb.type = 'button'; cb.setAttribute('aria-label', 'Custom');
       cb.innerHTML = curveSvg(name === 'custom' ? stored : [0.25, 0.1, 0.25, 1], 60, 40, 6, true) + '<span>Custom</span>';
-      cb.onclick = function (){ set(name === 'custom' ? bz.slice() : [0.25, 0.1, 0.25, 1]); }; gal.appendChild(cb);
+      cb.onclick = function (){ if (name === 'custom'){ E.ezOpen = true; renderDock(); return; } set([0.25, 0.1, 0.25, 1]); }; gal.appendChild(cb);
     }
     box.appendChild(cueScroller(gal, false));
     if (name === 'hold'){ box.appendChild(mk('div', 'ed-hint', 'Hold keeps the value still until the next keyframe, then jumps to it.')); }
+    var dockBox = box;   // Naki:curve-sheet2
+    if (!E.ezOpen){
+      dockBox.appendChild(mk('div', 'ed-hint ed-cvline', lblOf(name) + (handles ? '  \u00b7  ' + bz.map(function (v){ return v.toFixed(2); }).join('  ') : '') + '. Tap the chosen curve again to edit it.'));
+      dockBox.appendChild(actions([{ id: 'edEzEdit', label: 'Edit curve', run: function (){ E.ezOpen = true; renderDock(); } }]));
+      box = mk('div');   // the graph is still built below, but into a holder that is thrown away
+    } else box = cvSheetBody('Edit easing curve');
     var NS = 'http://www.w3.org/2000/svg', svg0 = document.createElementNS(NS, 'svg');
     svg0.setAttribute('viewBox', '0 0 ' + EZ.W + ' ' + EZ.H); svg0.setAttribute('class', 'ed-ease'); svg0.setAttribute('role', 'img'); svg0.setAttribute('aria-label', 'Easing curve');
     var px = function (x){ return EZ.X0 + x * (EZ.X1 - EZ.X0); };
@@ -3775,7 +3806,7 @@ crop: { title: 'Crop', build: function (body){
       if (q === E.hist.cur) renderDock(); else commit(q);
       toast('Every move on this clip now uses this curve.'); } }]));
     box.appendChild(mk('div', 'ed-hint ed-ezfoot', handles ? 'Drag the two dots. Back, Bounce and Elastic can overshoot.' : 'Pick Custom to get handles.'));
-    return box;
+    return dockBox;
   }
   function keyframeActions(c, prop){
     var has = P.hasKeyframe(E.hist.cur, c.id, prop, relNow(c)), any = !!(c.kf && c.kf[prop]);
@@ -4134,9 +4165,19 @@ crop: { title: 'Crop', build: function (body){
       var toneNow = 'linear', cur0 = g.curves && g.curves[ch] ? JSON.stringify(g.curves[ch]) : '';
       if (cur0){ toneNow = 'custom'; TONE_SHAPES.forEach(function (s){ if (JSON.stringify(NCL.cleanCurve(s.pts)) === cur0) toneNow = s.key; }); }
       body.appendChild(curveGallery('tone', [{ key: 'linear', label: 'Normal', pts: [[0, 0], [1, 1]] }].concat(TONE_SHAPES, toneNow === 'custom' ? [{ key: 'custom', label: 'Custom', pts: g.curves[ch] }] : []), toneNow, function (k){
-        if (k === 'custom') return;
+        if (k === 'custom' || (k === toneNow && k !== 'linear')){ E.gcOpen = true; renderDock(); return; }   // Naki:curve-sheet2
         var cp = {}, sh = TONE_SHAPES.filter(function (x){ return x.key === k; })[0]; cp[ch] = sh ? NCL.cleanCurve(sh.pts) : null; E.chip.grsel = -1; set({ curves: cp });
       }, COL[ch]));
+      var dockBody = body;   // Naki:curve-sheet2
+      if (!E.gcOpen){
+        var npt = g.curves && g.curves[ch] ? g.curves[ch].length : 0;
+        body.appendChild(mk('div', 'ed-hint ed-cvline', (npt ? npt + ' points on this curve' : 'Straight line, nothing changed') + '. Tap the chosen curve again to edit it.'));
+        body.appendChild(actions([{ id: 'edGradeCurveEdit', label: 'Edit curve', run: function (){ E.gcOpen = true; renderDock(); } }]));
+        body = mk('div');   // the graph is still built below, but into a holder that is thrown away
+      } else {
+        body = cvSheetBody('Edit colour curve');
+        body.appendChild(chips(chs, ch, function (k){ E.chip.gradech = k; E.chip.grsel = -1; renderDock(); }));
+      }
       var pts = (g.curves && g.curves[ch] ? g.curves[ch] : [[0, 0], [1, 1]]).map(function (p){ return p.slice(); }), drag = -1;
       if (E.chip.grsel == null || E.chip.grsel >= pts.length) E.chip.grsel = -1;
       var NS = 'http://www.w3.org/2000/svg', sv = document.createElementNS(NS, 'svg');
@@ -4184,6 +4225,7 @@ crop: { title: 'Crop', build: function (body){
           pts.splice(s, 1); E.chip.grsel = -1; set(patchOf()); } },
         { id: 'edCurveResetCh', label: 'Reset this curve', run: function (){ var cp = {}; cp[ch] = null; E.chip.grsel = -1; set({ curves: cp }); } }]));
       body.appendChild(mk('div', 'ed-hint', 'Tap the graph to add a point and drag it: up brightens that tone, down darkens it. Master moves all colours; Red, Green and Blue move one colour. Drag the first or last point up or down to lift the blacks or dim the whites.'));
+      body = dockBody;   // Naki:curve-sheet2
     } else if (tab === 'mixer'){
       var bs = NCL.BANDS.map(function (b){ return { key: b.key, label: b.label }; }), band = chipKey('gradeband', bs, 'red'), v = (g.hsl && g.hsl[band]) || [0, 0, 0];
       body.appendChild(chips(bs, band, pickChip('gradeband')));
