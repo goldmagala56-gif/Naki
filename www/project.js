@@ -2578,7 +2578,7 @@ function cleanRbg(r){
   var cut = Math.round(Math.max(5, Math.min(95, isNaN(+r.cut) ? 50 : +r.cut))), soft = Math.round(Math.max(1, Math.min(45, isNaN(+r.soft) ? 12 : +r.soft)));
   var strokes = (Array.isArray(r.strokes) ? r.strokes : []).slice(-80).map(function (s){
     var pts = (s && Array.isArray(s.pts) ? s.pts : []).slice(0, 500).map(function (pt){ return [r4(Math.max(-0.5, Math.min(1.5, +pt[0] || 0))), r4(Math.max(-0.5, Math.min(1.5, +pt[1] || 0)))]; });
-    var st = { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts }; if (s && s.quick) st.quick = true; return st;
+    var st = { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts }; if (s && (s.mode === 'person' || s.mode === 'area' || s.mode === 'all')) st.mode = s.mode; else if (s && s.quick) st.mode = 'area'; return st;
   }).filter(function (s){ return s.pts.length; });
   var o = { cut: cut, soft: soft }; if (r.inv) o.inv = true; if (strokes.length) o.strokes = strokes; var bgc = cleanRbgBg(r.bg); if (bgc) o.bg = bgc; if (r.auto === false) o.auto = false;
   return o;

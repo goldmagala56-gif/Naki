@@ -100,7 +100,9 @@ var NakiRemoveBg = (function () {
       bg.lineCap = 'round'; bg.lineJoin = 'round'; bg.strokeStyle = bg.fillStyle = '#000';
       strokes.forEach(function (s) {
         if (!s.pts || !s.pts.length) return;
-        if (s.quick) { var qc = quickCanvas(an, s); if (qc) { bg.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over'; bg.drawImage(qc, 0, 0, an.w, an.h); return; } }   // Naki:quick-rembg
+        if (s.mode === 'all') { bg.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over'; bg.fillStyle = '#000'; bg.fillRect(0, 0, an.w, an.h); return; }   // Naki:rembg-v3
+        if (s.mode === 'person') { var pc = personCanvas(o.model || (an.mw > 2 ? an : null), s, cut); if (pc) { bg.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over'; bg.drawImage(pc, 0, 0, an.w, an.h); } return; }
+        if (s.quick || s.mode === 'area') { var qc = quickCanvas(an, s); if (qc) { bg.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over'; bg.drawImage(qc, 0, 0, an.w, an.h); return; } }   // Naki:quick-rembg
         bg.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over';
         var lw = Math.max(2, s.r * 2 * u); bg.lineWidth = lw; bg.beginPath();
         if (s.pts.length === 1) { bg.arc(s.pts[0][0] * an.w, s.pts[0][1] * an.h, lw / 2, 0, Math.PI * 2); bg.fill(); return; }
@@ -188,7 +190,21 @@ var NakiRemoveBg = (function () {
     }
     return { w: wk.w, h: wk.h, reg: q.region(wk.data, wk.w, wk.h, pts, r) };
   }
-  var api = { load: load, analyze: analyze, render: render, buildPanel: buildPanel, plain: plain, plainOf: plainOf, quickRegion: quickRegion };
+  // Naki:rembg-v3: the person (the connected shape under the stroke) found from the model's mask
+  function MT() { return (typeof module !== 'undefined' && module.exports && typeof require === 'function') ? require('./matte.js') : (typeof window !== 'undefined' ? window.NakiMatte : null); }
+  function personRegionOf(an, pts, cutFrac) {
+    var M = MT(); if (!M || !an || !an.mask || an.mw < 3) return null;
+    var n = an.mask.length, sa = new Uint8ClampedArray(n), i, p;
+    for (i = 0; i < n; i++) { p = an.flip ? 1 - an.mask[i] : an.mask[i]; sa[i] = Math.round(clamp(p, 0, 1) * 255); }
+    return { w: an.mw, h: an.mh, reg: M.personRegion(an.mw, an.mh, sa, pts, Math.round(clamp(cutFrac == null ? 0.5 : cutFrac, 0.05, 0.95) * 255)) };
+  }
+  function personCanvas(an, s, cut) {
+    var r = personRegionOf(an, s.pts, cut); if (!r) return null;
+    var c = canvas(r.w, r.h), g = c.getContext('2d'), im = g.createImageData(r.w, r.h), d = im.data;
+    for (var i = 0, j = 3; i < r.reg.length; i++, j += 4) d[j] = r.reg[i];
+    g.putImageData(im, 0, 0); return c;
+  }
+  var api = { load: load, analyze: analyze, render: render, buildPanel: buildPanel, plain: plain, plainOf: plainOf, quickRegion: quickRegion, personRegionOf: personRegionOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiRemoveBg = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['removebg.js'] = 'rembg1'; }
   return api;
