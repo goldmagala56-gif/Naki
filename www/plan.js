@@ -143,10 +143,10 @@ var NakiPlan = (function () {
             audio.push(oa);
           }
         }
-        overlays.push(o);
+        o.z = p.tracks.length - p.tracks.indexOf(tr); overlays.push(o);   // Naki:layer-tools
       });
     });
-    overlays.sort(function (a, b) { return a.startMs - b.startMs; });
+    overlays.sort(function (a, b) { return (a.z - b.z) || (a.startMs - b.startMs); });
     audio.sort(function (a, b) { return a.startMs - b.startMs; });
     var fx = [];
     p.tracks.forEach(function (tr) {

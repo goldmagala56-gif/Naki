@@ -1,0 +1,23 @@
+'use strict';
+const fs = require('fs'), assert = require('assert'), vm = require('vm');
+const h = fs.readFileSync('www/editor.js', 'utf8').split('\r\n').join('\n'); new vm.Script(h);
+const a = h.indexOf('/* ---------- Naki:colour-smart begin'), b = h.indexOf('/* ---------- Naki:colour-smart end');
+assert(a > 0 && b > a && h.includes("id: 'edAdjCorrect'") && h.includes("id: 'edAdjMatch'"));
+const F = new Function(h.slice(a, b) + '; return { smartCorrect: smartCorrect, smartMatch: smartMatch };')();
+function img(r, g, b, n) { const d = new Uint8ClampedArray(4 * n); for (let i = 0; i < n; i++) { const v = (i % 10) / 10; d[4 * i] = Math.min(255, r * (0.7 + v * 0.6)); d[4 * i + 1] = Math.min(255, g * (0.7 + v * 0.6)); d[4 * i + 2] = Math.min(255, b * (0.7 + v * 0.6)); d[4 * i + 3] = 255; } return d; }
+const blue = F.smartCorrect(img(90, 100, 150, 500), 1);
+assert(blue.warmth > 0.05, 'a bluish picture gets warmer: ' + blue.warmth);
+const red = F.smartCorrect(img(160, 100, 80, 500), 1);
+assert(red.warmth < -0.05, 'a reddish picture gets cooler: ' + red.warmth);
+const dark = F.smartCorrect(img(40, 40, 40, 500), 1), bright = F.smartCorrect(img(200, 200, 200, 500), 1);
+assert(dark.brightness > 1 && bright.brightness < 1, 'dark goes up, bright goes down');
+const half = F.smartCorrect(img(90, 100, 150, 500), 0.5);
+assert(Math.abs(half.warmth - blue.warmth / 2) < 0.02, 'strength scales it');
+const neutral = img(120, 120, 120, 500), warm = img(180, 120, 90, 500);
+const m = F.smartMatch(neutral, warm, 1);
+assert(m.warmth > 0.05, 'matching a warm picture warms this one: ' + m.warmth);
+const lit = F.smartMatch(img(60, 60, 60, 500), img(160, 160, 160, 500), 1);
+assert(lit.brightness > 1.2, 'matching a brighter picture brightens: ' + lit.brightness);
+const same = F.smartMatch(neutral, neutral, 1);
+assert(Math.abs(same.warmth) < 0.01 && Math.abs(same.brightness - 1) < 0.01 && Math.abs(same.saturate - 1) < 0.01, 'matching itself changes nothing');
+console.log('colour-smart: ok');

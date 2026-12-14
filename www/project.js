@@ -2192,6 +2192,30 @@ function moveClipToRow(p, id, target, newStart, pos){
   return finish(q);
 }
 
+// ---------- Naki:layer-tools: bring one clip in front of, or behind, the clips it plays together with ----------
+// dir > 0 = forward (towards the top row), dir < 0 = backward. The clip passes the nearest row (in that direction) that has something playing at the same time:
+// it moves to the first free row past it, or to a new row of its own right past it. Nothing changes when there is nothing to pass.
+function restackClip(p, id, dir){
+  var f = findClip(p, id); if (!f) return p;
+  var fam = rowFamily(f.track); if (!fam || f.track.locked) return p;
+  var step = dir > 0 ? -1 : 1, c = f.clip, end = clipEnd(c), i = p.tracks.indexOf(f.track), blocker = -1, j;
+  function busy(t){ return t.clips.some(function (x){ return x.id !== id && c.start < clipEnd(x) && end > x.start; }); }
+  for (j = i + step; j >= 0 && j < p.tracks.length; j += step){ var t = p.tracks[j]; if (rowFamily(t) === fam && busy(t)){ blocker = j; break; } }
+  if (blocker < 0) return p;
+  var q = cloneProject(p), qf = findClip(q, id), src = qf.track, c2 = qf.clip, dest = null;
+  for (j = blocker + step; j >= 0 && j < q.tracks.length && !dest; j += step){ var t2 = q.tracks[j]; if (rowFamily(t2) === fam && !t2.locked && t2 !== src && !busy(t2)) dest = t2; }
+  src.clips = src.clips.filter(function (x){ return x.id !== id; });
+  if (!dest){
+    var prefix = { sticker: 't-stk', overlay: 't-ov', fx: 't-vfx', layout: 't-lay', sfx: 't-fx', text: 't-text' }[fam], k = 1;
+    while (q.tracks.some(function (x){ return x.id === prefix + k; })) k++;
+    dest = { id: prefix + k, kind: src.kind, role: src.role, muted: false, hidden: false, volume: src.volume != null ? src.volume : 1, locked: false, clips: [] };
+    q.tracks.splice(step < 0 ? blocker : blocker + 1, 0, dest);
+  }
+  dest.clips.push(c2);
+  if (!src.clips.length && fam !== 'text' && q.tracks.filter(function (x){ return rowFamily(x) === fam; }).length > 1) q.tracks = q.tracks.filter(function (x){ return x !== src; });
+  return finish(q);
+}
+
 // ---------- speed curves (the graph) ----------
 // A picture clip can follow a speed curve (see speedcurve.js). It is cut into short pieces that each play at one speed (the same speed the Speed tool sets),
 // so the sound, the clips after it, the preview and the export all behave as they do for any speed change. Every piece remembers which curve it belongs to
@@ -2635,7 +2659,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
   setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, addDrawing: addDrawing, clipToOverlay: clipToOverlay, setBackgroundImage: setBackgroundImage, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
-  keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, keyframeSegment: keyframeSegment, segmentEase: segmentEase, setSegmentEase: setSegmentEase, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, rowFamily: rowFamily,
+  keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, keyframeSegment: keyframeSegment, segmentEase: segmentEase, setSegmentEase: setSegmentEase, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, restackClip: restackClip, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,
   addFx: addFx, setFxProps: setFxProps, fxAt: fxAt, addGen: addGen, setGenProps: setGenProps, setVoiceEnhance: setVoiceEnhance, voiceFloorDb: voiceFloorDb,
   duckPoints: duckPoints, autoDuckMusic: autoDuckMusic, silenceRanges: silenceRanges, removeSilences: removeSilences, addLayout: addLayout, setLayoutProps: setLayoutProps, layoutsAt: layoutsAt,

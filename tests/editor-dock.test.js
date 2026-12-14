@@ -6,6 +6,7 @@ try { ({ JSDOM, VirtualConsole } = require('jsdom')); } catch (e) { console.log(
 const assert = require('assert');
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true, virtualConsole: new VirtualConsole() });
 global.window = dom.window; global.document = dom.window.document; global.confirm = () => true;
+global.requestAnimationFrame = global.requestAnimationFrame || (() => 0); global.cancelAnimationFrame = global.cancelAnimationFrame || (() => {});   // Naki:test-raf
 const C = require('../www/core.js'), P = require('../www/project.js'), NakiEditor = require('../www/editor.js');
 let n = 0; const ok = (name, fn) => { fn(); n++; console.log('  ok  ' + name); };
 
@@ -74,7 +75,7 @@ ok('Reverse is one tap, shows as on, and tells you about the preview once', () =
 });
 ok('Adjust works like CapCut: a row of chips and one slider, with Reset and Apply to all', () => {
   NakiEditor.seek(5000); click('#edTool_filter'); assert.strictEqual($('.ed-ptitle').textContent, 'Adjust');
-  click(chip('Warmth')); slide($('.ed-panel input[type=range]'), 50); assert.strictEqual(playClip().filter.warmth, 0.5);
+  click(chip('Temperature')); slide($('.ed-panel input[type=range]'), 50); assert.strictEqual(playClip().filter.warmth, 0.5);
   click(chip('Vignette')); slide($('.ed-panel input[type=range]'), 40); assert.strictEqual(playClip().filter.vignette, 0.4); assert.strictEqual(playClip().filter.warmth, 0.5, 'the other looks are kept');
   click('#edFilterAll'); pics().forEach(c => assert.strictEqual(c.filter.vignette, 0.4));
   click('#edFilterReset'); assert.strictEqual(playClip().filter, undefined); click('#edPanelDone'); click('#edBack');

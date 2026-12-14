@@ -675,6 +675,13 @@ function zoomToSel(){
     if (P.validate(q).length){ toast('That move did not work.'); return; }
     commit(q);
   }
+  function restackSel(dir){   // Naki:layer-tools
+    var f = E.sel && P.findClip(E.proj, E.sel);
+    if (!f || f.track.kind !== 'overlay'){ toast('Tap an overlay first.'); return; }
+    var q = P.restackClip(E.hist.cur, E.sel, dir);
+    if (q === E.hist.cur){ toast(f.track.locked ? 'This row is locked.' : (dir > 0 ? 'It is already in front of everything it plays with.' : 'It is already behind everything it plays with.')); return; }
+    commit(q); toast(dir > 0 ? 'Brought forward.' : 'Sent backward.');
+  }
   function deleteSel(){
     if (!E.sel){ toast('Tap a clip first.'); return; }
     var lk = P.findClip(E.proj, E.sel); if (lk && lk.track.locked){ toast('This row is locked. Tap its icon on the left to unlock it.'); return; }
@@ -1115,7 +1122,7 @@ function zoomToSel(){
       var all = ROWS.overlayAll(), f = E.sel && P.findClip(E.proj, E.sel), isO = !!(f && f.track.kind === 'overlay');
       var ADD = ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddDraw'], isAdd = function (it){ return ADD.indexOf(it.id) >= 0; };
       if (!isO) return all.filter(isAdd).concat([{ id: 'edOverlayFromMain', label: 'From picture line', icon: G.pip, run: makeOverlayFromSel, disabled: !canMakeOverlay(targetVideo()) }]);
-      var ORDER = ['edOverlaySplit', 'edOverlayVolume', 'edOverlaySpeed', 'edOverlayOpacity', 'edOverlayAnim', 'edOverlayAdjust', 'edOverlayCrop', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayMask', 'edOverlayFx', 'edOverlayMotion', 'edOverlayMblur', 'edOverlayTrack', 'edOverlayLayers', 'edOverlayTurn', 'edOverlayFlip', 'edOverlayReverse', 'edOverlayFreeze', 'edOverlayStab', 'edOverlayReplace', 'edOverlayMain', 'edOverlayPip', 'edOverlayEdit', 'edOverlayDup', 'edOverlayDel'];   // Naki:overlay-parity: CapCut's order
+      var ORDER = ['edOverlaySplit', 'edOverlayVolume', 'edOverlaySpeed', 'edOverlayOpacity', 'edOverlayFx', 'edOverlayFront', 'edOverlayBack', 'edOverlayAnim', 'edOverlayAdjust', 'edOverlayCrop', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayMask', 'edOverlayMotion', 'edOverlayMblur', 'edOverlayTrack', 'edOverlayLayers', 'edOverlayTurn', 'edOverlayFlip', 'edOverlayReverse', 'edOverlayFreeze', 'edOverlayStab', 'edOverlayReplace', 'edOverlayMain', 'edOverlayPip', 'edOverlayEdit', 'edOverlayDup', 'edOverlayDel'];   // Naki:overlay-parity: CapCut's order
       var rest = all.filter(function (it){ return !isAdd(it); }), by = {}; rest.forEach(function (it){ by[it.id] = it; });
       var ordered = ORDER.map(function (id){ return by[id]; }).filter(Boolean); rest.forEach(function (it){ if (ORDER.indexOf(it.id) < 0) ordered.push(it); });
       return [{ id: 'edOverlayAddMore', label: 'Add', icon: G.sticker, run: function (){ E.autoDock = false; E.tool = 'overlay'; E.panel = null; E.multi = {}; select(null); } }].concat(ordered);
@@ -1133,6 +1140,8 @@ function zoomToSel(){
         { id: 'edOverlayEdit', label: 'Edit', icon: G.pencil, run: function (){ openPanel(selGen() ? 'genedit' : 'overlayedit'); }, disabled: !isO },
         { id: 'edOverlayMask', label: 'Mask', icon: G.shape, run: function (){ openPanel('maskonly'); }, disabled: !isO },
 { id: 'edOverlayFx', label: 'Blend', icon: G.adjust, run: function (){ openPanel('blendonly'); }, disabled: !isO },
+        { id: 'edOverlayFront', label: 'Forward', icon: G.layout, run: function (){ restackSel(1); }, disabled: !isO },   // Naki:layer-tools
+        { id: 'edOverlayBack', label: 'Backward', icon: G.layout, run: function (){ restackSel(-1); }, disabled: !isO },
         { id: 'edOverlayRemoveBg', label: 'Remove BG', icon: G.rembg, run: function (){ openPanel('removebg'); }, disabled: !isO || !!selGen() || !!(selOverlay() && selOverlay().type === 'video' && (selOverlay().crop || selOverlay().reverse || (selOverlay().speed || 1) !== 1)) },   // Naki:overlay-rest: the cut-out follows the original picture
         { id: 'edOverlayChroma', label: 'Chroma key', icon: G.pick, run: function (){ openPanel('chromakey'); }, disabled: !isO || !!selGen() },
         { id: 'edOverlayMotion', label: 'Motion', icon: G.motion, run: function (){ openPanel('motion'); }, disabled: !isO },
@@ -2520,7 +2529,7 @@ crop: { title: 'Crop', build: function (body){
       var tv = NANIM.valueOf(c, 'text', 'opacity', relNow(c));
       body.appendChild(sliderRow('Opacity', 0, 100, 5, Math.round(tv * 100), pct, function (v){ live(P.setAnimated(E.hist.cur, c.id, 'opacity', v / 100, relNow(c))); }, function (v){ commit(P.setAnimated(E.hist.cur, c.id, 'opacity', v / 100, relNow(c))); }));
     } else body.appendChild(mk('div', 'ed-hint', 'Tap an overlay or a text on the timeline to set its blend and opacity here.'));
-    body.appendChild(mk('div', 'ed-hint', 'Hide and Lock work on the whole row. Up and Down change the order of rows of the same kind, which decides which layer sits over which; check it in the preview.'));
+    body.appendChild(mk('div', 'ed-hint', 'Hide and Lock work on the whole row. Up and Down change the order of rows of the same kind: the top row is in front, in the preview and in the export.'));
   } };
   PANELS.markeredit = { title: 'Markers', build: function (body){
     if (!markerNeed()) return;
@@ -3424,6 +3433,7 @@ crop: { title: 'Crop', build: function (body){
       d.style.filter = c.look ? ('brightness(' + c.look.brightness + ') contrast(' + c.look.contrast + ') saturate(' + c.look.saturate + ')') : '';
       if (!isImg && !c.gen){ var rt = c.speed || 1; if (d.playbackRate !== rt) d.playbackRate = rt; }
       applyOverlayFx(d, c);
+      try { var zf = P.findClip(E.proj, c.id), zi = E.proj.tracks.indexOf(zf.track), zn = 1; E.proj.tracks.forEach(function (zt, zk){ if (zt.kind === 'overlay' && zk > zi) zn++; }); d.style.zIndex = String(Math.min(5, zn)); } catch (e) {}   // Naki:layer-tools: top row = in front
       d.classList.toggle('sel', c.id === E.sel);
       if (!isImg && url){
         var at = ((c.in || 0) + (E.t - c.start) * (c.speed || 1)) / 1000;
@@ -5518,7 +5528,12 @@ crop: { title: 'Crop', build: function (body){
     var ctx = E.hooks.getCtx && E.hooks.getCtx(); if (ctx && ctx.resume) ctx.resume();
     if (E.t >= E.proj.durationMs - 50) E.t = 0;
     E.probed = false; E.probeT = 0;   // Naki:sound-probe
-    E.playing = true; E.wall = performance.now(); E.wallT = E.t; E.waitMedia = performance.now(); updateButtons(); loop();   // Naki:overlay-playback
+    E.playing = true; E.wall = performance.now(); E.wallT = E.t; E.waitMedia = performance.now(); E.playPress = E.waitMedia; updateButtons(); loop();
+    if (!E.seekProbe){ E.seekProbe = 1; try {   // Naki:play-probe
+      var pm = E.hooks.movie;
+      pm.addEventListener('seeking', function (){ E.seekT = performance.now(); });
+      pm.addEventListener('seeked', function (){ if (E.playing && E.seekT){ var d = performance.now() - E.seekT; E.seekT = 0; if (d > 120) console.log('[naki-seek]', Math.round(d) + ' ms at', Math.round(E.t), 'asset', E.curAsset, 'to', pm.currentTime.toFixed(2)); } });
+    } catch (e) {} }   // Naki:overlay-playback
   }
   function pause(){
     E.playing = false; if (E.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(E.raf); E.raf = 0;
@@ -5533,6 +5548,7 @@ crop: { title: 'Crop', build: function (body){
         E.wall = nw; E.wallT = E.t; E.playing = false; try { syncMedia(); } catch (e) {} E.playing = true;
         E.raf = requestAnimationFrame(loop); return;
       }
+      try { console.log('[naki-play] waited', Math.round(nw - (E.playPress || nw)) + ' ms', { seeking: wm.seeking, ready: wm.readyState, asset: E.curAsset, at: Math.round(E.t) }); } catch (e) {}   // Naki:play-probe
       E.waitMedia = 0; E.wall = nw; E.wallT = E.t;
     }
     E.t = E.wallT + (performance.now() - E.wall);
@@ -6921,6 +6937,166 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       return;
     }
     if (photo || video) body.appendChild(mk('div', 'ed-hint', 'Your original is kept. Tap Auto removal again (or Undo) to get it back.'));
+  };
+
+  /* ---------- Naki:adjust-capcut: Adjust in CapCut's order, with HSL / Curves / Wheels beside it ---------- */
+  var ADJ = [['temp', 'warmth', 'Temperature'], ['tint', 'tint', 'Tint'], ['sat', 'saturate', 'Saturation', 1], ['bri', 'brightness', 'Brightness', 1, 60],
+    ['con', 'contrast', 'Contrast', 1, 60], ['hil', 'highlights', 'Highlights'], ['sha', 'shadows', 'Shadows'], ['whi', 'whites', 'Whites'], ['bla', 'blacks', 'Blacks'],
+    ['brl', 'brilliance', 'Brilliance'], ['shp', 'sharpen', 'Sharpness', 0, 100, 0], ['cla', 'clarity', 'Clarity', 0, 100, 0], ['hue', 'hue', 'Hue'],
+    ['fad', 'matte', 'Fade', 0, 100, 0], ['vig', 'vignette', 'Vignette', 0, 100, 0], ['gra', 'grain', 'Grain', 0, 100, 0]];
+  // [id, filter key, label, neutral (1 for multipliers), range, lowest (0 = one-way slider)]
+  function adjNeutral(){ var o = {}; ADJ.forEach(function (a){ o[a[1]] = a[3] || 0; }); return o; }
+  function autoFit(d, k){
+    var n = d.length / 4, hist = new Array(256).fill(0), sum = 0, r = 0, b = 0, sat = 0;
+    for (var i = 0; i < d.length; i += 4){
+      var l = Math.round(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]), mx = Math.max(d[i], d[i + 1], d[i + 2]);
+      hist[l]++; sum += l; r += d[i]; b += d[i + 2]; sat += mx ? (mx - Math.min(d[i], d[i + 1], d[i + 2])) / mx : 0;
+    }
+    function at(q){ for (var v = 0, acc = 0; v < 256; v++){ acc += hist[v]; if (acc >= n * q) return v / 255; } return 1; }
+    function lim(v, a, z){ return Math.max(a, Math.min(z, v)); }
+    function mix(v, neutral){ return Math.round((neutral + (v - neutral) * k) * 100) / 100 || 0; }
+    var lo = at(0.05), mid = at(0.5), hi = at(0.95), mean = sum / n / 255;
+    return { brightness: mix(lim(Math.sqrt(0.46 / Math.max(0.05, mean)), 0.85, 1.2), 1),
+      contrast: mix(lim(Math.sqrt(0.8 / Math.max(0.1, hi - lo)), 0.92, 1.2), 1),
+      shadows: mix(lim((0.35 - mid) * 1.2, 0, 0.4), 0), highlights: mix(-lim((hi - 0.95) * 7, 0, 0.35), 0),
+      warmth: mix(lim((b - r) / Math.max(1, r + b) * 0.8, -0.25, 0.25), 0),
+      saturate: mix(1 + lim(0.25 - sat / n, 0, 0.15), 1) };
+  }
+  autoAdjustSel = function (){
+    var c = targetVideo(); if (!c){ toast('Move the playhead onto the picture first.'); return; }
+    pause(); syncMedia();
+    var m = isPhotoClip(c) ? E.ui.photo : E.hooks.movie;
+    if (!m || !(m.videoWidth || m.naturalWidth) || m.seeking){ toast('The picture is not ready yet. Try again in a moment.'); return; }
+    var cv = document.createElement('canvas'); cv.width = 64; cv.height = 36; var d;
+    try { var g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(m, 0, 0, 64, 36); d = g.getImageData(0, 0, 64, 36).data; } catch (e) { toast('Could not read the picture.'); return; }
+    var k = (E.chip.autoAmt == null ? 100 : E.chip.autoAmt) / 100;
+    commit(P.setFilter(E.hist.cur, c.id, autoFit(d, k)));
+  };
+  PANELS.adjust = { title: 'Adjust', build: function (body){
+    var c = needPicture(body); if (!c) return;
+    var fl = Object.assign(adjNeutral(), c.filter || {});
+    body.appendChild(chips([{ key: 'basic', label: 'Basic' }, { key: 'mixer', label: 'HSL' }, { key: 'curves', label: 'Curves' }, { key: 'wheels', label: 'Wheels' }], 'basic', function (k){
+      if (k !== 'basic'){ E.chip.grade = k; openPanel('grade'); } }));
+    var list = ADJ.map(function (a){ return { key: a[0], label: a[2] + (Math.abs(fl[a[1]] - (a[3] || 0)) > 0.004 ? ' \u2022' : '') }; });
+    var cur = chipKey('adjust', list, 'temp'), a = ADJ.filter(function (x){ return x[0] === cur; })[0];
+    var base = a[3] || 0, range = a[4] || 100, low = a[5] === 0 ? 0 : -range;
+    var one = function (v){ var o = {}; o[a[1]] = base + v / 100; return P.setFilter(E.hist.cur, c.id, o); };
+    var row = chips(list, cur, pickChip('adjust')); body.appendChild(row);
+    var sr = sliderRow(a[2], low, range, 1, Math.round((fl[a[1]] - base) * 100), function (v){ return String(v); }, function (v){ live(one(v)); }, function (v){ commit(one(v)); });
+    sr.querySelector('input').ondblclick = function (){ commit(one(0)); };
+    body.appendChild(sr);
+    requestAnimationFrame(function (){ var on = row.querySelector('.ed-chip.on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - 60; });
+    body.appendChild(actions([
+      { id: 'edAdjAuto', label: 'Auto adjust', run: autoAdjustSel },
+      { id: 'edFilterReset', label: 'Reset', run: function (){ commit(P.setFilter(E.hist.cur, c.id, adjNeutral())); } },
+      { id: 'edFilterAll', label: 'Apply to all', run: function (){ var o = {}; Object.keys(adjNeutral()).forEach(function (k){ o[k] = fl[k]; }); commit(P.setFilter(E.hist.cur, null, o)); toast('This look is on every clip now.'); } }]));
+    body.appendChild(sliderRow('Auto strength', 0, 100, 5, E.chip.autoAmt == null ? 100 : E.chip.autoAmt, pct, null, function (v){ E.chip.autoAmt = v; autoAdjustSel(); }));
+  } };
+
+  /* ---------- Naki:colour-smart begin ---------- */
+  function smartLim(v, a, z){ return Math.max(a, Math.min(z, v)); }
+  // What a 64 x 36 sample of a picture looks like: average colour, light, spread of the light, colourfulness.
+  function smartStats(d){
+    var n = d.length / 4, hist = new Array(256).fill(0), sum = 0, r = 0, g = 0, b = 0, sat = 0;
+    for (var i = 0; i < d.length; i += 4){
+      var l = Math.round(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]), mx = Math.max(d[i], d[i + 1], d[i + 2]);
+      hist[l]++; sum += l; r += d[i]; g += d[i + 1]; b += d[i + 2]; sat += mx ? (mx - Math.min(d[i], d[i + 1], d[i + 2])) / mx : 0;
+    }
+    function at(q){ for (var v = 0, acc = 0; v < 256; v++){ acc += hist[v]; if (acc >= n * q) return v / 255; } return 1; }
+    var lo = at(0.05), hi = at(0.95);
+    return { mean: Math.max(0.02, sum / n / 255), lo: lo, hi: hi, spread: Math.max(0.1, hi - lo), sat: Math.max(0.02, sat / n),
+      cast: (b - r) / Math.max(1, r + b) * 0.8,                       // + = bluish (needs warmth), - = reddish
+      green: (g - (r + b) / 2) / Math.max(1, (r + g + b) / 3) * 0.6 };   // + = greenish (needs magenta tint)
+  }
+  function smartMix(v, neutral, k){ return Math.round((neutral + (v - neutral) * k) * 100) / 100 || 0; }
+  // Color correction: take the colour cast out (grey world), bring the light to a normal level, and open up a flat picture.
+  function smartCorrect(d, k){
+    var s = smartStats(d);
+    return { warmth: smartMix(smartLim(s.cast, -0.5, 0.5), 0, k), tint: smartMix(smartLim(s.green, -0.4, 0.4), 0, k),
+      brightness: smartMix(smartLim(Math.sqrt(0.46 / s.mean), 0.8, 1.3), 1, k), contrast: smartMix(smartLim(Math.sqrt(0.8 / s.spread), 0.9, 1.3), 1, k),
+      shadows: smartMix(smartLim((0.35 - s.mean) * 1.2, 0, 0.4), 0, k), highlights: smartMix(-smartLim((s.hi - 0.95) * 7, 0, 0.35), 0, k) };
+  }
+  // Color match: move this picture's colour cast, light, contrast and colourfulness to those of the reference.
+  function smartMatch(dCur, dRef, k){
+    var c = smartStats(dCur), r = smartStats(dRef);
+    return { warmth: smartMix(smartLim(c.cast - r.cast, -0.6, 0.6), 0, k), tint: smartMix(smartLim(c.green - r.green, -0.5, 0.5), 0, k),
+      brightness: smartMix(smartLim(Math.sqrt(r.mean / c.mean), 0.6, 1.6), 1, k), contrast: smartMix(smartLim(Math.sqrt(r.spread / c.spread), 0.7, 1.5), 1, k),
+      saturate: smartMix(smartLim(r.sat / c.sat, 0.5, 1.7), 1, k) };
+  }
+  /* ---------- Naki:colour-smart end ---------- */
+  function smartFrame(){   // the picture on screen at the playhead, as 64 x 36 pixels (null + a message when it cannot be read)
+    var c = targetVideo(); if (!c){ toast('Move the playhead onto the picture first.'); return null; }
+    pause(); syncMedia();
+    var m = isPhotoClip(c) ? E.ui.photo : E.hooks.movie;
+    if (!m || !(m.videoWidth || m.naturalWidth) || m.seeking){ toast('The picture is not ready yet. Try again in a moment.'); return null; }
+    try { var cv = document.createElement('canvas'); cv.width = 64; cv.height = 36; var g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(m, 0, 0, 64, 36); return { clip: c, data: g.getImageData(0, 0, 64, 36).data }; }
+    catch (e) { toast('Could not read the picture.'); return null; }
+  }
+  function smartStrength(){ return (E.chip.autoAmt == null ? 100 : E.chip.autoAmt) / 100; }
+  function colourCorrectSel(){
+    var f = smartFrame(); if (!f) return;
+    commit(P.setFilter(E.hist.cur, f.clip.id, smartCorrect(f.data, smartStrength()))); toast('Colour corrected. Fine-tune it with the sliders, or Reset.');
+  }
+  function colourMatchSel(){
+    var f = smartFrame(); if (!f) return;
+    var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = function (){
+      var file = inp.files && inp.files[0]; if (!file) return;
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function (){
+        try {
+          var cv = document.createElement('canvas'); cv.width = 64; cv.height = 36; var g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, 64, 36);
+          var f2 = smartFrame(); if (!f2) return;
+          commit(P.setFilter(E.hist.cur, f2.clip.id, smartMatch(f2.data, g.getImageData(0, 0, 64, 36).data, smartStrength()))); toast('Colours matched to your picture. Fine-tune it with the sliders, or Reset.');
+        } catch (e) { toast('Could not read that picture.'); }
+        URL.revokeObjectURL(url);
+      };
+      im.onerror = function (){ URL.revokeObjectURL(url); toast('That file is not a picture.'); };
+      im.src = url;
+    };
+    inp.click();
+  }
+  var adjustBuildBase = PANELS.adjust.build;
+  PANELS.adjust.build = function (body){
+    adjustBuildBase(body);
+    if (!body.querySelector('#edAdjAuto')) return;   // no picture chosen: the panel only shows its hint
+    body.appendChild(mk('div', 'ed-hint', 'Smart colour: Color correction fixes the colour cast, the light and the contrast. Color match copies the look of a picture you choose. Strength is the Auto strength slider.'));
+    body.appendChild(actions([
+      { id: 'edAdjCorrect', label: 'Color correction', run: colourCorrectSel },
+      { id: 'edAdjMatch', label: 'Color match', run: colourMatchSel }]));
+  };
+
+  /* ---------- Naki:adjust-tabs ---------- */
+  function adjTabs(active){
+    return chips([{ key: 'presets', label: 'Presets' }, { key: 'filters', label: 'Filters' }, { key: 'adjust', label: 'Adjust' }, { key: 'quality', label: 'Video quality' }], active, function (k){
+      if (k === active) return;
+      if (k === 'presets'){ E.chip.grade = 'looks'; openPanel('grade'); } else openPanel(k);
+    });
+  }
+  function adjTabsOn(name, activeFn){
+    var def = PANELS[name]; if (!def) return;
+    var base = def.build;
+    def.build = function (body){ base(body); body.insertBefore(adjTabs(activeFn ? activeFn() : name), body.firstChild); };
+  }
+  adjTabsOn('adjust'); adjTabsOn('filters');
+  adjTabsOn('grade', function (){ return E.chip.grade === 'looks' ? 'presets' : 'adjust'; });
+  adjTabsOn('quality');
+  var qualityBase = PANELS.quality.build;
+  PANELS.quality.build = function (body){
+    qualityBase(body);
+    var c = needPicture(document.createElement('div')); if (!c) return;
+    var fl = c.filter || {};
+    body.appendChild(mk('div', 'ed-hint', 'Auto enhance fixes colour, light and contrast, then sharpens and cleans. Super resolution adds strong sharpness and detail. Stabilise steadies shaky video. Optical flow blends the frames of a slowed clip so slow motion flows (made when you export).'));
+    body.appendChild(actions([
+      { id: 'edQualityAutoEnhance', label: 'Auto enhance', run: function (){
+        var f = smartFrame(); if (!f) return;
+        commit(P.setFilter(E.hist.cur, f.clip.id, Object.assign(smartCorrect(f.data, smartStrength()), { sharpen: 0.35, denoise: 0.3 }))); toast('Auto enhanced. Fine-tune it below, or Reset.');
+      } },
+      { id: 'edQualitySuper', label: 'Super resolution', on: (fl.sharpen || 0) >= 0.55 && (fl.clarity || 0) >= 0.3, run: function (){ commit(P.setFilter(E.hist.cur, c.id, { sharpen: 0.6, clarity: 0.35, denoise: 0.2 })); toast('Sharper detail on. Reset turns it off.'); } },
+      { id: 'edQualityStab', label: 'Stabilise', run: function (){ openPanel('stabilize'); } },
+      { id: 'edQualityFlow', label: c.smooth ? 'Optical flow: on' : 'Optical flow: off', on: !!c.smooth, run: function (){
+        if (!(c.speed && c.speed < 1) || c.reverse){ toast('Optical flow is for a clip you slowed down. Slow it with Speed first.'); return; }
+        commit(P.setSmooth(E.hist.cur, c.id)); } }]));
   };
 
   return { init: init, open: open, close: close, isOpen: function (){ return E.isOpen; },
