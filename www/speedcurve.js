@@ -49,7 +49,45 @@ var NakiCurve = (function () {
   }
   // How long the whole thing takes compared with playing it at 1x (below 1: shorter).
   function outputFactor(pts) { return 1 / harmonic(pts, 0, 1); }
-  var api = { MIN: MIN, MAX: MAX, MAXPTS: MAXPTS, GAP: GAP, PRESETS: PRESETS, clean: clean, valueAt: valueAt, harmonic: harmonic, outputFactor: outputFactor };
+    // ---- Naki:curve-beats: where on the timeline a point of the curve lands ----
+  // spanMs = how much of the movie the whole curve covers. Times are ms after the start of the curve.
+  function segK(a, b) {   // average of 1/speed over a stretch that glides from speed a to speed b
+    var d = Math.log(b / a);
+    return Math.abs(d) < 1e-9 ? 1 / a : (1 / a - 1 / b) / d;
+  }
+  function timeAt(pts, u, spanMs) {
+    u = clamp(u, 0, 1); var t = 0;
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1];
+      if (u <= a[0]) break;
+      var e = Math.min(u, pts[i][0]);
+      t += (e - a[0]) * segK(a[1], valueAt(pts, e));
+    }
+    return t * spanMs;
+  }
+  function uAtTime(pts, ms, spanMs) {
+    var lo = 0, hi = 1;
+    for (var k = 0; k < 40; k++) { var mid = (lo + hi) / 2; if (timeAt(pts, mid, spanMs) < ms) lo = mid; else hi = mid; }
+    return (lo + hi) / 2;
+  }
+  // Moves point i (not the first or last) sideways so it lands ms after the start of the curve. Null if that would cross a neighbour.
+  function movePointToTime(pts, i, ms, spanMs) {
+    if (!pts || i <= 0 || i >= pts.length - 1) return null;
+    var T = timeAt(pts, pts[i - 1][0], spanMs), u = pts[i - 1][0] + (ms - T) / (spanMs * segK(pts[i - 1][1], pts[i][1]));
+    if (!(u >= pts[i - 1][0] + GAP && u <= pts[i + 1][0] - GAP)) return null;
+    var out = pts.map(function (p) { return p.slice(); }); out[i][0] = r3(u); return out;
+  }
+  // Adds a point where the curve is ms after its start, holding the speed the curve has there. Null if it is too close to a point or there are too many.
+  function addPointAtTime(pts, ms, spanMs) {
+    if (!pts || pts.length >= MAXPTS) return null;
+    var u = uAtTime(pts, ms, spanMs);
+    for (var i = 0; i < pts.length; i++) if (Math.abs(pts[i][0] - u) < GAP) return null;
+    var out = pts.map(function (p) { return p.slice(); }); out.push([r3(u), r3(valueAt(pts, u))]);
+    out.sort(function (x, y) { return x[0] - y[0]; });
+    return { pts: out, index: out.map(function (p) { return p[0]; }).indexOf(r3(u)) };
+  }
+    var api = { MIN: MIN, MAX: MAX, MAXPTS: MAXPTS, GAP: GAP, PRESETS: PRESETS, clean: clean, valueAt: valueAt, harmonic: harmonic, outputFactor: outputFactor,
+    timeAt: timeAt, uAtTime: uAtTime, movePointToTime: movePointToTime, addPointAtTime: addPointAtTime };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiCurve = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['speedcurve.js'] = 'curve'; }
   return api;
