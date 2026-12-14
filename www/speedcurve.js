@@ -86,8 +86,34 @@ var NakiCurve = (function () {
     out.sort(function (x, y) { return x[0] - y[0]; });
     return { pts: out, index: out.map(function (p) { return p[0]; }).indexOf(r3(u)) };
   }
+    // ---- Naki:curve-beat-presets ----
+  // times = ms after the start of the clip where the beats fall. mode 'pulse': slow, fast, slow, fast... on each beat (up to 10 beats).
+  // mode 'dip': a short slow dip on each beat (up to 3 beats). Returns a curve, or null when no beat fits.
+  function beatCurve(spanMs, times, o) {
+    o = o || {};
+    var slow = o.slow || 0.4, fast = o.fast || 2, mode = o.mode === 'dip' ? 'dip' : 'pulse';
+    var min = spanMs * 0.04, ts = [];
+    (times || []).slice().sort(function (a, b) { return a - b; }).forEach(function (t) {
+      if (t > min && t < spanMs - min && (!ts.length || t - ts[ts.length - 1] >= min)) ts.push(t);
+    });
+    var pts = [[0, 1]], idx = [], cap = mode === 'dip' ? 3 : MAXPTS - 2;
+    ts = ts.slice(0, cap);
+    if (!ts.length) return null;
+    ts.forEach(function (t, i) {
+      if (mode === 'pulse') { idx.push([pts.length, t]); pts.push([t / spanMs, i % 2 ? fast : slow]); }
+      else {
+        var w = Math.min(250, min * 2);
+        pts.push([(t - w) / spanMs, 1]); idx.push([pts.length, t]); pts.push([t / spanMs, slow]); pts.push([(t + w) / spanMs, 1]);
+      }
+    });
+    pts.push([1, 1]);
+    for (var pass = 0; pass < 3; pass++) idx.forEach(function (x) {   // the speeds change the timing, so nudge each point back onto its beat
+      var m = movePointToTime(pts, x[0], x[1], spanMs); if (m) pts = m;
+    });
+    return clean(pts);
+  }
     var api = { MIN: MIN, MAX: MAX, MAXPTS: MAXPTS, GAP: GAP, PRESETS: PRESETS, clean: clean, valueAt: valueAt, harmonic: harmonic, outputFactor: outputFactor,
-    timeAt: timeAt, uAtTime: uAtTime, movePointToTime: movePointToTime, addPointAtTime: addPointAtTime };
+    timeAt: timeAt, uAtTime: uAtTime, movePointToTime: movePointToTime, beatCurve: beatCurve, addPointAtTime: addPointAtTime };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiCurve = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['speedcurve.js'] = 'curve'; }
   return api;

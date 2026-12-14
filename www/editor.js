@@ -2152,6 +2152,9 @@ crop: { title: 'Crop', build: function (body){
       var info = P.speedCurveOf(E.hist.cur, c.id), key = info ? info.g : c.id;
       if (!E.cv || E.cv.key !== key) E.cv = { key: key, pts: info ? info.pts.map(function (p){ return p.slice(); }) : [[0, 1], [1, 1]], sel: -1, preset: info ? 'custom' : 'none' };
       var cv = E.cv, apply = function (){ var q = P.setSpeedCurve(E.hist.cur, c.id, cv.pts); if (q === E.hist.cur) renderDock(); else commit(q); };
+            // Naki:curve-beats: where the clip starts on the timeline, and the beats that fall inside it
+      var bsp = curveSpan(c), bInfo = P.speedCurveOf(E.hist.cur, c.id), bFirst = bInfo ? P.curvePieces(E.hist.cur, bInfo.g)[0] : null, bStart = bFirst ? bFirst.start : c.start, beats = [];
+      try { if (NBS && NBS.gridOf(E.hist.cur)) beats = NBS.beatTimes(E.proj, 1).filter(function (t){ return t >= bStart && t <= bStart + bsp.span * 4; }); } catch (e) { beats = []; }
       var list = [{ key: 'none', label: 'Normal', pts: [[0, 1], [1, 1]] }].concat(NCV.PRESETS.map(function (p){ return { key: p.key, label: p.label, pts: p.pts }; }));
       if (info) list.push({ key: 'custom', label: 'Custom', pts: cv.pts });
       body.appendChild(curveGallery('speed', list, cv.preset, function (k){
@@ -2175,6 +2178,8 @@ crop: { title: 'Crop', build: function (body){
         svg0.appendChild(node('path', { d: edge, 'class': 'ed-carea fast', 'clip-path': 'url(#edCvFast)' }));
         svg0.appendChild(node('path', { d: edge, 'class': 'ed-carea slow', 'clip-path': 'url(#edCvSlow)' }));
         svg0.appendChild(node('path', { d: d, 'class': 'ed-cpath' }));
+                var bTot = NCV.timeAt(cv.pts, 1, bsp.span);   // Naki:curve-beats: yellow dots along the bottom of the graph, one per beat
+        beats.forEach(function (t){ var ms = t - bStart; if (ms < 0 || ms > bTot) return; svg0.appendChild(node('circle', { cx: cvX(NCV.uAtTime(cv.pts, ms, bsp.span)), cy: CVG.y1 - 4, r: 2.6, fill: '#ffc440' })); });
         var tf = node('text', { x: CVG.x1 - 3, y: CVG.y0 + 9, 'text-anchor': 'end', 'class': 'ed-cnote fast' }); tf.textContent = '\u25b2 faster'; svg0.appendChild(tf);
         var ts = node('text', { x: CVG.x1 - 3, y: CVG.y1 - 4, 'text-anchor': 'end', 'class': 'ed-cnote slow' }); ts.textContent = '\u25bc slower'; svg0.appendChild(ts);
         var nw = speedNow(c);
@@ -2205,14 +2210,38 @@ crop: { title: 'Crop', build: function (body){
       };
       body.appendChild(actions([
         { id: 'edCurveAdd', label: 'Add point', run: function (){
+                  var hp = NCV.addPointAtTime(cv.pts, E.t - bStart, bsp.span);   // Naki:curve-beats: at the playhead when it is inside the clip
+          if (hp && E.t >= bStart && E.t <= bStart + NCV.timeAt(cv.pts, 1, bsp.span)){ cv.pts = hp.pts; cv.sel = hp.index; cv.preset = 'custom'; draw(); return; }
           var pts = cv.pts, bi = 0, bg = 0; for (var i = 0; i < pts.length - 1; i++){ var g = pts[i + 1][0] - pts[i][0]; if (g > bg){ bg = g; bi = i; } }
           if (bg < NCV.GAP * 2 || pts.length >= NCV.MAXPTS){ toast('There is no room for another point.'); return; }
           var u = (pts[bi][0] + pts[bi + 1][0]) / 2; pts.splice(bi + 1, 0, [u, NCV.valueAt(pts, u)]); cv.sel = bi + 1; cv.preset = 'custom'; draw();
         } },
         { id: 'edCurveDel', label: 'Delete point', run: function (){
           if (cv.sel <= 0 || cv.sel >= cv.pts.length - 1){ toast('Tap a point first (not the first or the last one).'); return; }
-          cv.pts.splice(cv.sel, 1); cv.sel = -1; cv.preset = 'custom'; apply();
+                    cv.pts.splice(cv.sel, 1); cv.sel = -1; cv.preset = 'custom'; apply();
+        } },
+        { id: 'edCurveSnap', label: 'Snap to beat', run: function (){   // Naki:curve-beats
+          if (cv.sel <= 0 || cv.sel >= cv.pts.length - 1){ toast('Tap a point first (not the first or the last one).'); return; }
+          if (!beats.length){ toast('There are no beats on this clip. Set a beat grid first (Audio, then Beat sync).', 6000); return; }
+          var at = bStart + NCV.timeAt(cv.pts, cv.pts[cv.sel][0], bsp.span), order = beats.slice().sort(function (a, b){ return Math.abs(a - at) - Math.abs(b - at); }), moved = null;
+          for (var k = 0; k < order.length && k < 4 && !moved; k++) moved = NCV.movePointToTime(cv.pts, cv.sel, order[k] - bStart, bsp.span);
+          if (!moved){ toast('That point cannot move onto a beat without crossing the point next to it.', 6000); return; }
+          cv.pts = moved; cv.preset = 'custom'; apply();
         } }]));
+              // Naki:curve-beat-presets
+      var bo = E.chip.beatCurve || (E.chip.beatCurve = { every: 2 });
+      if (beats.length){
+        body.appendChild(chips([{ key: 1, label: 'Every beat' }, { key: 2, label: 'Every 2nd' }, { key: 4, label: 'Every bar' }], bo.every, function (k){ bo.every = k; renderDock(); }));
+        var runBeat = function (mode){
+          var rel = beats.map(function (t){ return t - bStart; }).filter(function (t, k){ return k % bo.every === 0; });
+          var np = NCV.beatCurve(bsp.span, rel, { mode: mode });
+          if (!np){ toast('No beats fit inside this clip. Use a clip that is a few seconds long.', 6000); return; }
+          cv.pts = np; cv.sel = -1; cv.preset = 'custom';
+          var q2 = P.setSpeedCurve(E.hist.cur, c.id, cv.pts, 32);
+          if (q2 === E.hist.cur) renderDock(); else commit(q2);
+        };
+        body.appendChild(actions([{ id: 'edCurveBeatPulse', label: 'Pulse on beats', run: function (){ runBeat('pulse'); } }, { id: 'edCurveBeatDip', label: 'Slow dip on beats', run: function (){ runBeat('dip'); } }]));
+      }
       body.appendChild(mk('div', 'ed-hint ed-cfoot', 'Drag a dot up for faster, down for slower. Videos with a speed export with the compatible engine.'));   // Naki:curves-ui
     } },
     texts: { title: 'Your texts', build: function (body){
