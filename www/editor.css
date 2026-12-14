@@ -500,3 +500,29 @@ svg.ed-curve.ed-curve .ed-cdot.sel{fill:var(--mango);stroke:#fff}
 .ed-mixrow.ed-ovrow.ed-ovrow{display:grid;grid-template-columns:88px minmax(0,1fr) 46px 40px;align-items:center;gap:10px;padding:2px 0}
 .ed-ovrow .ed-mixname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ed-ovdia.ed-ovdia{position:relative;width:40px;height:40px;padding:0}
+
+/* Naki:curve-fit: speed curve, CapCut layout. A wide, short graph that fills the panel width; the page measures it (viewBox = pixels), so nothing balloons.
+   "html .ed" beats the older copies of these rules in index.html (editor.css loads before the inline <style> blocks). */
+html .ed .ed-dock .ed-pbody:has(> svg.ed-curve){ display:flex; flex-direction:column; gap:8px; overflow-y:auto; overscroll-behavior:contain; padding-bottom:6px; --cv-h:clamp(120px,26vh,200px); }
+html .ed .ed-pbody:has(> svg.ed-curve) > *{ flex:0 0 auto; }
+html .ed .ed-pbody > svg.ed-curve.ed-curve{ display:block; box-sizing:border-box; width:100%; height:var(--cv-h,150px); max-height:none; aspect-ratio:auto; margin:0;
+  background:#0a0e13; border:0; box-shadow:inset 0 0 0 1px rgba(255,255,255,.10); border-radius:12px; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent; overflow:visible; }
+html .ed svg.ed-curve.ed-curve .ed-cg{ stroke:rgba(255,255,255,.07); stroke-width:1; }
+html .ed svg.ed-curve.ed-curve .ed-cg.one{ stroke:rgba(255,255,255,.45); stroke-dasharray:4 4; }
+html .ed svg.ed-curve.ed-curve .ed-ct{ fill:#8b95a1; font-size:11px; font-weight:600; pointer-events:none; }
+html .ed svg.ed-curve.ed-curve .ed-carea{ stroke:none; pointer-events:none; }
+html .ed svg.ed-curve.ed-curve .ed-carea.fast{ fill:rgba(255,171,46,.14); }
+html .ed svg.ed-curve.ed-curve .ed-carea.slow{ fill:rgba(77,163,255,.14); }
+html .ed svg.ed-curve.ed-curve .ed-cnote{ font-size:10px; font-weight:700; letter-spacing:.03em; pointer-events:none; }
+html .ed svg.ed-curve.ed-curve .ed-cnote.fast{ fill:rgba(255,171,46,.7); }
+html .ed svg.ed-curve.ed-curve .ed-cnote.slow{ fill:rgba(77,163,255,.75); }
+html .ed svg.ed-curve.ed-curve .ed-cpath{ fill:none; stroke:#fff; stroke-width:2.6; stroke-linejoin:round; stroke-linecap:round; filter:none; pointer-events:none; }
+html .ed svg.ed-curve.ed-curve .ed-cnow{ stroke:rgba(255,255,255,.6); stroke-width:1; pointer-events:none; }
+html .ed svg.ed-curve.ed-curve .ed-cnowdot{ fill:var(--accent,var(--mango)); stroke:#0a0e13; stroke-width:1.5; pointer-events:none; }
+html .ed svg.ed-curve.ed-curve .ed-cdot{ fill:#fff; stroke:#0a0e13; stroke-width:2; cursor:grab; paint-order:stroke fill; }
+html .ed svg.ed-curve.ed-curve .ed-cdot.sel{ fill:var(--accent,var(--mango)); stroke:#fff; stroke-width:2.5; filter:drop-shadow(0 0 5px rgba(0,0,0,.55)); }
+html .ed svg.ed-curve.ed-curve .ed-cdot:active{ cursor:grabbing; }
+html .ed .ed-pbody:has(> svg.ed-curve) > .ed-hint:not(.ed-cfoot){ text-align:center; font-size:12.5px; color:var(--chalk,#f3eee3); font-variant-numeric:tabular-nums; }
+html .ed .ed-pbody:has(> svg.ed-curve) > .ed-cfoot{ text-align:center; font-size:11.5px; color:var(--dim,#9fb0bd); }
+@media (min-width:900px){ html .ed .ed-dock .ed-pbody:has(> svg.ed-curve){ --cv-h:clamp(150px,30vh,240px); } }
+@media (max-height:520px){ html .ed .ed-dock .ed-pbody:has(> svg.ed-curve){ --cv-h:clamp(96px,36vh,140px); gap:5px; } }

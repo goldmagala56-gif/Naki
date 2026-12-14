@@ -2174,7 +2174,15 @@ crop: { title: 'Crop', build: function (body){
       var NS = 'http://www.w3.org/2000/svg', svg0 = document.createElementNS(NS, 'svg'), out = mk('div', 'ed-hint');
       svg0.setAttribute('viewBox', '0 0 ' + CVG.W + ' ' + CVG.H); svg0.setAttribute('class', 'ed-curve'); svg0.setAttribute('role', 'img'); svg0.setAttribute('aria-label', 'Speed curve');
       var node = function (tag, attrs){ var e = document.createElementNS(NS, tag); Object.keys(attrs).forEach(function (k){ e.setAttribute(k, attrs[k]); }); return e; };
+      // Naki:curve-fit: the viewBox is the graph's real size in pixels, so nothing is stretched and the dots, lines and labels keep one size on any screen
+      var fit = function (){
+        var w = Math.round(svg0.clientWidth), h = Math.round(svg0.clientHeight);
+        if (w < 80 || h < 70 || (w === CVG.W && h === CVG.H)) return false;
+        CVG.W = w; CVG.H = h; CVG.x0 = 34; CVG.x1 = w - 14; CVG.y0 = 14; CVG.y1 = h - 16;
+        svg0.setAttribute('viewBox', '0 0 ' + w + ' ' + h); return true;
+      };
       var draw = function (){
+        fit();
         while (svg0.firstChild) svg0.removeChild(svg0.firstChild);
         [0.25, 0.5, 1, 2, 4].forEach(function (v){
           var y = cvY(v); svg0.appendChild(node('line', { x1: CVG.x0, x2: CVG.x1, y1: y, y2: y, 'class': v === 1 ? 'ed-cg one' : 'ed-cg' }));
@@ -2188,16 +2196,16 @@ crop: { title: 'Crop', build: function (body){
         svg0.appendChild(node('path', { d: edge, 'class': 'ed-carea slow', 'clip-path': 'url(#edCvSlow)' }));
         svg0.appendChild(node('path', { d: d, 'class': 'ed-cpath' }));
                 var bTot = NCV.timeAt(cv.pts, 1, bsp.span);   // Naki:curve-beats: yellow dots along the bottom of the graph, one per beat
-        beats.forEach(function (t){ var ms = t - bStart; if (ms < 0 || ms > bTot) return; svg0.appendChild(node('circle', { cx: cvX(NCV.uAtTime(cv.pts, ms, bsp.span)), cy: CVG.y1 - 4, r: 2.6, fill: '#ffc440' })); });
+        beats.forEach(function (t){ var ms = t - bStart; if (ms < 0 || ms > bTot) return; svg0.appendChild(node('circle', { cx: cvX(NCV.uAtTime(cv.pts, ms, bsp.span)), cy: CVG.y1 - 4, r: 3.2, fill: '#ffc440' })); });
         var tf = node('text', { x: CVG.x1 - 3, y: CVG.y0 + 9, 'text-anchor': 'end', 'class': 'ed-cnote fast' }); tf.textContent = '\u25b2 faster'; svg0.appendChild(tf);
         var ts = node('text', { x: CVG.x1 - 3, y: CVG.y1 - 4, 'text-anchor': 'end', 'class': 'ed-cnote slow' }); ts.textContent = '\u25bc slower'; svg0.appendChild(ts);
         var nw = speedNow(c);
-        if (nw){ svg0.appendChild(node('line', { x1: cvX(nw.u), x2: cvX(nw.u), y1: CVG.y0, y2: CVG.y1, 'class': 'ed-cnow' })); svg0.appendChild(node('circle', { cx: cvX(nw.u), cy: cvY(Math.max(0.25, Math.min(4, nw.speed))), r: 4, 'class': 'ed-cnowdot' })); }
-        cv.pts.forEach(function (p, i){ svg0.appendChild(node('circle', { cx: cvX(p[0]), cy: cvY(p[1]), r: i === cv.sel ? 8 : 6, 'class': 'ed-cdot' + (i === cv.sel ? ' sel' : '') })); });
+        if (nw){ svg0.appendChild(node('line', { x1: cvX(nw.u), x2: cvX(nw.u), y1: CVG.y0, y2: CVG.y1, 'class': 'ed-cnow' })); svg0.appendChild(node('circle', { cx: cvX(nw.u), cy: cvY(Math.max(0.25, Math.min(4, nw.speed))), r: 5, 'class': 'ed-cnowdot' })); }
+        cv.pts.forEach(function (p, i){ svg0.appendChild(node('circle', { cx: cvX(p[0]), cy: cvY(p[1]), r: i === cv.sel ? 10 : 7, 'class': 'ed-cdot' + (i === cv.sel ? ' sel' : '') })); });
         var sp = curveSpan(c), pt = cv.sel >= 0 ? cv.pts[cv.sel] : null, nw2 = speedNow(c);
         out.textContent = (pt ? pt[1].toFixed(2) + '\u00d7 at ' + Math.round(pt[0] * 100) + '%' : 'Tap a dot') + (nw2 ? '  \u00b7  playhead ' + nw2.speed.toFixed(2) + '\u00d7' : '') + '  \u00b7  ' + fmtP(sp.now) + ' \u2192 ' + fmtP(sp.span * NCV.outputFactor(cv.pts));   // Naki:curves-ui
       };
-      var drag = -1, where = function (ev){ var r = svg0.getBoundingClientRect(), s = CVG.W / (r.width || CVG.W); return { x: (ev.clientX - r.left) * s, y: (ev.clientY - r.top) * s }; };
+      var drag = -1, where = function (ev){ var r = svg0.getBoundingClientRect(); return { x: (ev.clientX - r.left) * (CVG.W / (r.width || CVG.W)), y: (ev.clientY - r.top) * (CVG.H / (r.height || CVG.H)) }; };
       svg0.addEventListener('pointerdown', function (ev){
         var p = where(ev), best = -1, bd = 22;
         cv.pts.forEach(function (pt, i){ var dd = Math.hypot(cvX(pt[0]) - p.x, cvY(pt[1]) - p.y); if (dd < bd){ bd = dd; best = i; } });
@@ -2213,6 +2221,7 @@ crop: { title: 'Crop', build: function (body){
       var letGo = function (){ if (drag < 0) return; drag = -1; apply(); };
       svg0.addEventListener('pointerup', letGo); svg0.addEventListener('pointercancel', letGo);
       body.appendChild(svg0); draw(); body.appendChild(out);
+      if (window.ResizeObserver){ var cvRo = new ResizeObserver(function (){ if (!svg0.isConnected){ cvRo.disconnect(); return; } if (fit()) draw(); }); cvRo.observe(svg0); }   // Naki:curve-fit: first layout, rotating the phone, resizing the window
       var lastNow = -2; E.cvLive = function (){   // while the speed curve is open, the playhead marker and its speed follow the playhead
         if (E.panel !== 'speedcurve' || !svg0.isConnected){ E.cvLive = null; return; }
         var nw = speedNow(c), k = nw ? Math.round(nw.u * 1000) : -1; if (k !== lastNow){ lastNow = k; draw(); }
@@ -5131,7 +5140,7 @@ crop: { title: 'Crop', build: function (body){
     var hit = null; P.curvePieces(E.hist.cur, info.g).forEach(function (p){ if (E.t >= p.start && E.t < p.start + p.dur) hit = p; });
     return hit ? { u: (hit.curve.u0 + hit.curve.u1) / 2, speed: hit.speed || 1 } : null;
   }
-  var CVG = { W: 300, H: 150, x0: 32, x1: 290, y0: 12, y1: 136 };   // Naki:curves-ui: room on the left for the 0.25x / 1x / 4x labels
+  var CVG = { W: 300, H: 150, x0: 32, x1: 290, y0: 12, y1: 136 };   // Naki:curve-fit: start values only; the graph measures itself (see fit in the speedcurve panel), so 1 unit = 1 screen pixel
   function cvX(u){ return CVG.x0 + u * (CVG.x1 - CVG.x0); }
   function cvY(v){ return CVG.y1 - Math.log(v / 0.25) / Math.log(16) * (CVG.y1 - CVG.y0); }
   function cvU(x){ return clamp((x - CVG.x0) / (CVG.x1 - CVG.x0), 0, 1); }
