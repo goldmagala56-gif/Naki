@@ -94,7 +94,3 @@ css.text = css.text.replace(/\s*$/, '\n') + CSS;
 save(js); save(css);
 fs.writeFileSync(path.join(root, 'tests', 'curve-sheet.test.js'), TEST);
 console.log('Done. ' + EDITS.length + ' changes in www/editor.js, sheet CSS added to www/editor.css, tests/curve-sheet.test.js written.\nNow run:  npm test');
-
-
-node -e "const fs=require('fs'),f='tests/curve-sheet.test.js';let t=fs.readFileSync(f,'utf8');const a=`ed.includes('function cvSheetBody()')`,b=`ed.includes('function cvSheetBody(')`;const c=`assert(ed.includes(\"if (E.cvSheetEl && E.panel !== 'speedcurve') cvSheetClose();\"), `,d=`assert(ed.includes(\"if (E.cvSheetEl && E.panel !== 'speedcurve') cvSheetClose();\") || ed.includes('if (E.cvSheetEl && !E.cvTouched) cvSheetClose();'), `;if(t.split(a).length!==2||t.split(c).length!==2){console.log('Not changed: anchors not found once');process.exit(1)}fs.writeFileSync(f,t.replace(a,b).replace(c,d));console.log('Test updated.')"
-npm test
