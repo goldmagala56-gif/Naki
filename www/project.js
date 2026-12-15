@@ -684,7 +684,7 @@ function setClipMask(p, id, patch){
   var q = cloneProject(p), list = pictureClips(q, id); if (!list.length) return p;
   list.forEach(function (c){
     if (c.type !== 'video' && c.type !== 'freeze') return;
-    var m = _FX.cleanMask(patch === null ? null : Object.assign({}, c.mask || {}, patch));
+    var m = _FX.cleanMask(patch === null ? null : Object.assign({}, c.mask || {}, patch)); if (!m) dropMaskKf(c);   // Naki:mask-cleanup
     if (m) c.mask = m; else delete c.mask;
   });
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
@@ -1985,7 +1985,7 @@ function setOverlayFx(p, id, patch){
   patch = patch || {};
   var q = cloneProject(p), c = findClip(q, id).clip;
   if (patch.blend !== undefined){ var b = _FX.cleanBlend(patch.blend); if (b) c.blend = b; else delete c.blend; }
-  if (patch.mask !== undefined){ var m = _FX.cleanMask(patch.mask === null ? null : Object.assign({}, c.mask || {}, patch.mask)); if (m) c.mask = m; else delete c.mask; }
+  if (patch.mask !== undefined){ var m = _FX.cleanMask(patch.mask === null ? null : Object.assign({}, c.mask || {}, patch.mask)); if (m) c.mask = m; else { delete c.mask; dropMaskKf(c); } }   // Naki:mask-cleanup
   if (patch.chroma !== undefined){ var k = _FX.cleanChroma(patch.chroma === null ? null : Object.assign({}, c.chroma || {}, patch.chroma)); if (k) c.chroma = k; else delete c.chroma; }
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
@@ -2578,7 +2578,7 @@ function cleanRbg(r){
   var cut = Math.round(Math.max(5, Math.min(95, isNaN(+r.cut) ? 50 : +r.cut))), soft = Math.round(Math.max(1, Math.min(45, isNaN(+r.soft) ? 12 : +r.soft)));
   var strokes = (Array.isArray(r.strokes) ? r.strokes : []).slice(-80).map(function (s){
     var pts = (s && Array.isArray(s.pts) ? s.pts : []).slice(0, 500).map(function (pt){ return [r4(Math.max(-0.5, Math.min(1.5, +pt[0] || 0))), r4(Math.max(-0.5, Math.min(1.5, +pt[1] || 0)))]; });
-    var st = { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts }; if (s && (s.mode === 'person' || s.mode === 'area' || s.mode === 'all')) st.mode = s.mode; else if (s && s.quick) st.mode = 'area'; return st;
+    var st = { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts }; if (s && s.quick) st.quick = true; return st;
   }).filter(function (s){ return s.pts.length; });
   var o = { cut: cut, soft: soft }; if (r.inv) o.inv = true; if (strokes.length) o.strokes = strokes; var bgc = cleanRbgBg(r.bg); if (bgc) o.bg = bgc; if (r.auto === false) o.auto = false;
   return o;

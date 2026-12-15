@@ -397,7 +397,7 @@ function planToJobs(plan, movieInfo, opts) {
     }
     fc.push('[bgs][cper]scale2ref[bgx][pp]', '[bgx][pp]overlay=shortest=1:format=auto,format=yuv420p[o]');
     return { file: file, job: { label: 'cut-out ' + id, produces: file, args: ['-ss', t0, '-t', len, '-i', fileOf(sp),
-      '-ss', Math.max(0, parseFloat(t0) - (sp.cut.t0 || 0) / 1000).toFixed(3), '-t', len, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', sp.cut.mw + 'x' + sp.cut.mh, '-framerate', String(sp.cut.fps), '-i', sp.cut.raw,
+      '-ss', t0, '-t', len, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', sp.cut.mw + 'x' + sp.cut.mh, '-framerate', String(sp.cut.fps), '-i', sp.cut.raw,
       '-filter_complex', fc.join(';'), '-map', '[o]', '-an', '-c:v', 'libx264', '-preset', preset, '-crf', '18', '-pix_fmt', 'yuv420p', '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', file] } };
   }
   function pictureFit(sp) {
@@ -523,7 +523,7 @@ function planToJobs(plan, movieInfo, opts) {
     else if (o.rot) { var rad = (o.rot * Math.PI / 180).toFixed(5); f.push('rotate=a=' + rad + ":c=none:ow='rotw(" + rad + ")':oh='roth(" + rad + ")'"); }
     if (op) f.push("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(" + op + ")'");
     else if (o.opacity != null && o.opacity < 1) f.push('colorchannelmixer=aa=' + o.opacity.toFixed(3));
-    var cutIn = o.cut && o.cut.raw && o.cut.mw ? ['-ss', Math.max(0, parseFloat(iss) - (o.cut.t0 || 0) / 1000).toFixed(3), '-t', ilen, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', o.cut.mw + 'x' + o.cut.mh, '-framerate', String(o.cut.fps), '-i', o.cut.raw] : null;   // Naki:video-cutout
+    var cutIn = o.cut && o.cut.raw && o.cut.mw ? ['-ss', iss, '-t', ilen, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', o.cut.mw + 'x' + o.cut.mh, '-framerate', String(o.cut.fps), '-i', o.cut.raw] : null;   // Naki:video-cutout
     return { spd: spd, cutIn: cutIn, pre: f.slice(0, preN).join(','), post: f.slice(preN).join(','), blend: o.blend, inputs: src, chain: f.join(','), x: 'main_w*(' + (x || o.x) + ')-overlay_w/2', y: 'main_h*(' + (y || o.y) + ')-overlay_h/2', a: a, b: b };
   }
 
@@ -810,17 +810,16 @@ var NakiExport = (function () {
     var ovIds = Object.keys(opts.overlayFiles || {});
     for (var oi = 0; oi < ovIds.length; oi++) { say('Loading your overlay...'); ffmpeg.writeFile(ovIds[oi] + '.in', await fetchFile(opts.overlayFiles[ovIds[oi]])); extra.push(ovIds[oi] + '.in'); }
     if (_MT) { var cuti = 0; for (var cj = 0; cj < (plan.overlays || []).length; cj++) { var co = plan.overlays[cj]; if (!co.cut || !opts.overlayFiles || !opts.overlayFiles[co.cut.m]) { delete co.cut; continue; }   // Naki:video-cutout: the cut-out, as a raw grey video for alphamerge
-      try { say('Preparing the cut-out...'); var cm = await _MT.fromFile(opts.overlayFiles[co.cut.m]), rn = 'cut' + (cuti++) + '.raw'; var rg = _MT.rawGrayRange(cm, co.cut, co.inMs, co.inMs + co.durMs * (co.speed || 1) + 1000); ffmpeg.writeFile(rn, rg.data); extra.push(rn); co.cut.raw = rn; co.cut.mw = cm.w; co.cut.mh = cm.h; co.cut.fps = cm.fps; co.cut.t0 = rg.t0;   // Naki:rembg-v3 } catch (ce) { delete co.cut; } } }
+      try { say('Preparing the cut-out...'); var cm = await _MT.fromFile(opts.overlayFiles[co.cut.m]), rn = 'cut' + (cuti++) + '.raw'; ffmpeg.writeFile(rn, _MT.rawGray(cm, co.cut)); extra.push(rn); co.cut.raw = rn; co.cut.mw = cm.w; co.cut.mh = cm.h; co.cut.fps = cm.fps; } catch (ce) { delete co.cut; } } }
     if (_MT) {   // Naki:cut-main-ffmpeg: the same for videos on the picture line
-      var cvCache = {}, cvN = 0, cvRange = {};   // Naki:rembg-v3: the part of each cut-out the picture spans actually use
-      plan.video.forEach(function (s0) { if (!s0.cut) return; var k0 = JSON.stringify(s0.cut), a0 = s0.movieStart || 0, b0 = a0 + (s0.sessionEnd - s0.sessionStart) * (s0.speed || 1) + 1000, r0 = cvRange[k0] || (cvRange[k0] = { a: a0, b: b0 }); r0.a = Math.min(r0.a, a0); r0.b = Math.max(r0.b, b0); });
+      var cvCache = {}, cvN = 0;
       for (var cv = 0; cv < (plan.video || []).length; cv++) {
         var svp = plan.video[cv]; if (!svp.cut) continue;
         if (!opts.overlayFiles || !opts.overlayFiles[svp.cut.m] || svp.reverse) { delete svp.cut; continue; }
         var cvKey = JSON.stringify(svp.cut);
         try {
-          if (!cvCache[cvKey]) { say('Preparing the cut-out...'); var cvm = await _MT.fromFile(opts.overlayFiles[svp.cut.m]), cvName = 'cutv' + (cvN++) + '.raw'; var rg2 = _MT.rawGrayRange(cvm, svp.cut, (cvRange[cvKey] || {}).a, (cvRange[cvKey] || {}).b); ffmpeg.writeFile(cvName, rg2.data); extra.push(cvName); cvCache[cvKey] = { raw: cvName, mw: cvm.w, mh: cvm.h, fps: cvm.fps, t0: rg2.t0 }; }
-          var cvc = cvCache[cvKey]; svp.cut.raw = cvc.raw; svp.cut.mw = cvc.mw; svp.cut.mh = cvc.mh; svp.cut.fps = cvc.fps; svp.cut.t0 = cvc.t0;
+          if (!cvCache[cvKey]) { say('Preparing the cut-out...'); var cvm = await _MT.fromFile(opts.overlayFiles[svp.cut.m]), cvName = 'cutv' + (cvN++) + '.raw'; ffmpeg.writeFile(cvName, _MT.rawGray(cvm, svp.cut)); extra.push(cvName); cvCache[cvKey] = { raw: cvName, mw: cvm.w, mh: cvm.h, fps: cvm.fps }; }
+          var cvc = cvCache[cvKey]; svp.cut.raw = cvc.raw; svp.cut.mw = cvc.mw; svp.cut.mh = cvc.mh; svp.cut.fps = cvc.fps;
         } catch (cve) { delete svp.cut; }
       }
     }
