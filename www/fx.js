@@ -165,7 +165,18 @@ var NakiFx = (function () {
   var scratch = null, maskCache = [];
   function makeCanvas(w, h) { return typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : (function () { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; })(); }
   // The mask as a picture (white with the shape's alpha), made once per shape and size.
-  function maskCanvas(m, w, h) {
+  // Naki:mask-fast: with fast = true (the preview) the mask is made on a grid of at most 128 px and scaled up; the export asks for the full size.
+  var maskFastCache = [];
+  function maskCanvas(m, w, h, fast) {
+    if (!fast || Math.max(w, h) <= 140) return maskCanvasFull(m, w, h);
+    m = cleanMask(m); w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h)); var key = JSON.stringify([m, w, h]);
+    for (var i = 0; i < maskFastCache.length; i++) if (maskFastCache[i].key === key) return maskFastCache[i].cv;
+    var k = 128 / Math.max(w, h), small = maskCanvasFull(m, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))), cv = makeCanvas(w, h), g = cv.getContext('2d');
+    g.imageSmoothingEnabled = true; g.drawImage(small, 0, 0, w, h);
+    maskFastCache.push({ key: key, cv: cv }); if (maskFastCache.length > 24) maskFastCache.shift();
+    return cv;
+  }
+  function maskCanvasFull(m, w, h) {
     m = cleanMask(m); w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h)); var key = JSON.stringify([m, w, h]);
     for (var i = 0; i < maskCache.length; i++) if (maskCache[i].key === key) return maskCache[i].cv;
     var cv = makeCanvas(w, h), g = cv.getContext('2d'), im = g.createImageData(w, h), d = im.data;
@@ -183,7 +194,7 @@ var NakiFx = (function () {
       for (var i = 0; i < d.length; i += 4) { var a = chromaAlpha(d[i], d[i + 1], d[i + 2], key, sim, bl); if (a < d[i + 3]) d[i + 3] = a; }
       g.putImageData(im, 0, 0);
     }
-    if (fx.mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(maskCanvas(fx.mask, w, h), 0, 0); g.globalCompositeOperation = 'source-over'; }
+    if (fx.mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(maskCanvas(fx.mask, w, h, fx.fast), 0, 0); g.globalCompositeOperation = 'source-over'; }
     return cv;
   }
   function chromaInto(cv, src, ch) { return fxInto(cv, src, { chroma: ch }); }

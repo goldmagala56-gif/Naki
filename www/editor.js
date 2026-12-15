@@ -3687,9 +3687,9 @@ crop: { title: 'Crop', build: function (body){
     var r = pf.getBoundingClientRect(); if (!r.width || !r.height) return;
     var ch = Math.max(8, Math.round(256 * r.height / r.width)), key = JSON.stringify(m) + '|' + ch;
     if (pf._mk === key) return;
-    if (E.playing && Date.now() - (pf._mt || 0) < 70) return;   // while it plays the mask picture is renewed about 14 times a second
+    if (E.playing && Date.now() - (pf._mt || 0) < 33) return;   // while it plays the mask picture is renewed about 14 times a second
     pf._mk = key; pf._mt = Date.now();
-    var url = 'url(' + NFX.maskCanvas(m, 256, ch).toDataURL() + ')';
+    var url = 'url(' + NFX.maskCanvas(m, 256, ch, true).toDataURL() + ')';
     pf.style.maskImage = pf.style.webkitMaskImage = url; pf.style.maskSize = pf.style.webkitMaskSize = '100% 100%'; pf.style.maskRepeat = pf.style.webkitMaskRepeat = 'no-repeat';
   }
   var _syncFx0 = syncFx; syncFx = function (){ var r = _syncFx0.apply(this, arguments); try { syncPicMask(); syncPicChroma(); } catch (e) {} return r; };
