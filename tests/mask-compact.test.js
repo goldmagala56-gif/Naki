@@ -17,13 +17,13 @@ head.appendChild(title); body.appendChild(bar); pn.appendChild(head); pn.appendC
 const doc = { getElementById: () => null, createElement: () => ({}), head: new El('h') };
 doc.head.appendChild = () => {}; doc.createElement = () => ({ id: '', textContent: '' });
 const holder = { panelShell: () => pn };
-new Function('document', 'maskPanelOpen', 'holder', 'var panelShell = holder.panelShell;\n' + src.slice(a, b) + '\nholder.panelShell = panelShell;')(doc, () => open, holder);
+new Function('document', 'maskPanelOpen', 'holder', 'E', 'var panelShell = holder.panelShell;\n' + src.slice(a, b) + '\nholder.panelShell = panelShell;')(doc, () => open, holder, { panel: null });
 const out = holder.panelShell({});
 assert(out.cl.has('ed-mpanel'), 'the mask panel is marked compact');
 assert.strictEqual(head.children[0], bar, 'the bar sits in the head, before the tick');
 assert.strictEqual(out.children[out.children.length - 1], head, 'the head (bar and tick) is at the bottom');
 assert.strictEqual(out.children[0], body, 'the tools come first');
 open = false; const pn2 = new El('ed-panel'); holder.panelShell = () => pn2; // other panels are not touched
-const fn2 = new Function('document', 'maskPanelOpen', 'holder', 'var panelShell = holder.panelShell;\n' + src.slice(a, b) + '\nreturn panelShell;')(doc, () => false, holder);
+const fn2 = new Function('document', 'maskPanelOpen', 'holder', 'E', 'var panelShell = holder.panelShell;\n' + src.slice(a, b) + '\nreturn panelShell;')(doc, () => false, holder, { panel: null });
 assert(!fn2({}).cl.has('ed-mpanel'), 'other panels stay as they are');
 console.log('mask-compact: ok');
