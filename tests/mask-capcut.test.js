@@ -1,11 +1,23 @@
 'use strict';
-// Runs the Naki:mask-capcut block with small stand-ins: page 1 tiles, tapping the active tile, page 2 rulers, ruler drag, back.
+// Runs the Naki:mask-capcut block with small stand-ins (a tiny fake page, no jsdom needed): page 1 tiles, tapping the active tile, page 2 rulers, ruler drag, back.
 const assert = require('assert'), fs = require('fs'), path = require('path');
-let jsdom; try { jsdom = require('jsdom'); } catch (e) { jsdom = require(path.join(process.cwd(), 'node_modules', 'jsdom')); }
 const src = fs.readFileSync(path.join(__dirname, '../www/editor.js'), 'utf8').replace(/\r\n/g, '\n');
 const a = src.indexOf('/* ---------- Naki:mask-capcut begin ---------- */'), b = src.indexOf('/* ---------- Naki:mask-capcut end ---------- */');
 assert(a > 0 && b > a, 'block is in editor.js');
-const dom = new jsdom.JSDOM('<!doctype html><body></body>'), win = dom.window, document = win.document;
+class El {
+  constructor(t){ this.tag = t; this.children = []; this.className = ''; this.id = ''; this.style = {}; this._t = ''; this._h = null; this.l = {}; this.attrs = {}; }
+  set textContent(v){ this._t = String(v); this._h = null; this.children = []; } get textContent(){ return this._h != null ? this._h.replace(/<[^>]*>/g, '') : this._t + this.children.map(c => c.textContent).join(''); }
+  set innerHTML(v){ this._h = String(v); this.children = []; } get innerHTML(){ return this._h || ''; }
+  appendChild(c){ this.children.push(c); return c; }
+  setAttribute(k, v){ this.attrs[k] = v; }
+  addEventListener(t, f){ (this.l[t] = this.l[t] || []).push(f); }
+  setPointerCapture(){}
+  dispatch(t, x){ (this.l[t] || []).forEach(f => f({ clientX: x, pointerId: 1, preventDefault(){}, stopPropagation(){} })); }
+  matches(sel){ const m = /^(?:#([\w-]+))?((?:\.[\w-]+)*)$/.exec(sel); if (!m) return false; if (m[1] && this.id !== m[1]) return false; const cl = this.className.split(/\s+/); return (m[2] ? m[2].slice(1).split('.') : []).every(c => cl.indexOf(c) >= 0); }
+  querySelectorAll(sel){ let out = []; this.children.forEach(c => { if (c.matches(sel)) out.push(c); out = out.concat(c.querySelectorAll(sel)); }); return out; }
+  querySelector(sel){ return this.querySelectorAll(sel)[0] || null; }
+}
+const document = { createElement: (t) => new El(t), getElementById: () => null, head: new El('head'), documentElement: new El('html') };
 const mk = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 function add2(p){ for (let i = 1; i < arguments.length; i++) if (arguments[i]) p.appendChild(arguments[i]); return p; }
 const btn = (id, text, cls, label) => { const e = mk('button', cls, text); if (id) e.id = id; return e; };
@@ -36,8 +48,8 @@ body.querySelector('#edMaskShape_circle').onclick(); assert.strictEqual(E.chip.m
 body = mk('div'); api.buildMask(body, c, true);
 assert(body.querySelector('#edMaskBack') && body.querySelector('#edMaskReset') && body.querySelector('#edMaskKf'), 'page 2 has back, reset and the diamond');
 assert.strictEqual(body.querySelectorAll('.ed-ruler').length, 2, 'Position has an X and a Y ruler');
-const ruler = body.querySelector('.ed-ruler'), ev = (t, x) => { const e = new win.MouseEvent(t, { bubbles: true, clientX: x }); return e; };
-ruler.dispatchEvent(ev('pointerdown', 100)); ruler.dispatchEvent(ev('pointermove', 40)); ruler.dispatchEvent(ev('pointerup', 40));
+const ruler = body.querySelector('.ed-ruler');
+ruler.dispatch('pointerdown', 100); ruler.dispatch('pointermove', 40); ruler.dispatch('pointerup', 40);
 assert(log.live.length >= 1, 'dragging gives live changes'); assert.strictEqual(log.commit.length, 2, 'letting go commits once');
 assert(log.put.some(o => o.x > 0.5), 'dragging left moves X up');
 body.querySelector('#edMaskReset').onclick(); assert.deepStrictEqual(log.put[log.put.length - 1], { x: 0.5, y: 0.5 }, 'reset puts the mask back in the middle');
