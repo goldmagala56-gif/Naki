@@ -7169,6 +7169,104 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     } catch (e) { console.log('[naki-mask] failed', e && e.message); }
   };
 
+  /* ---------- Naki:mask-capcut begin ---------- */
+  function ensureMaskCcCss(){
+    if (document.getElementById('ed-maskcc-css')) return;
+    var st = document.createElement('style'); st.id = 'ed-maskcc-css';
+    st.textContent = [
+      '.ed .ed-mhead{display:flex;align-items:center;gap:8px;margin:2px 0 8px}',
+      '.ed .ed-mhead .sp{flex:1}',
+      '.ed .ed-mround{flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--edline,#272b31);background:var(--edcard,#1c1f24);color:var(--chalk);display:grid;place-items:center;cursor:pointer;touch-action:manipulation}',
+      '.ed .ed-mround svg{width:20px;height:20px;display:block}',
+      '.ed .ed-mround.on{color:var(--mango);border-color:var(--mango)}',
+      '.ed .ed-mbackb{display:flex;align-items:center;gap:4px;height:36px;padding:0 12px 0 8px;border-radius:18px;border:1px solid var(--edline,#272b31);background:var(--edcard,#1c1f24);color:var(--chalk);font-size:12px;font-weight:650;cursor:pointer}',
+      '.ed .ed-rname{font-size:11px;font-weight:650;color:#a3abb6;margin:6px 2px 3px}',
+      '.ed .ed-ruler{position:relative;height:58px;border-radius:12px;background:var(--edcard,#1c1f24);border:1px solid var(--edline,#272b31);overflow:hidden;touch-action:none;cursor:ew-resize;user-select:none;-webkit-user-select:none}',
+      '.ed .ed-ruler .val{position:absolute;left:0;right:0;top:5px;text-align:center;font-size:14px;font-weight:700;color:var(--chalk);pointer-events:none}',
+      '.ed .ed-ruler .ticks{position:absolute;left:50%;top:28px;height:30px;width:4000px;margin-left:-2000px;pointer-events:none;background-image:linear-gradient(90deg,#c9d0d9 2px,transparent 2px),linear-gradient(90deg,#5b6470 1px,transparent 1px);background-size:50px 22px,10px 12px;background-position:0 100%,0 100%;background-repeat:repeat-x}',
+      '.ed .ed-ruler .mid{position:absolute;left:50%;top:26px;bottom:0;width:2px;margin-left:-1px;background:var(--mango);pointer-events:none}'
+    ].join('');
+    (document.head || document.documentElement).appendChild(st);
+  }
+  // A ruler: drag it sideways (like CapCut's). Dragging left raises the number. onLive while it moves, onCommit once when you let go.
+  function mkRuler(label, min, max, val, fmtv, onLive, onCommit, ppu){
+    ppu = ppu || 4;
+    var w = mk('div', 'ed-rwrap'), r = mk('div', 'ed-ruler'), out = mk('div', 'val'), tk = mk('div', 'ticks'), mid = mk('div', 'mid'), cur = val, v0 = val, sx = 0, down = false, moved = false;
+    var paint = function (v){ out.textContent = fmtv(v); tk.style.transform = 'translateX(' + (-v * ppu) + 'px)'; };
+    paint(cur);
+    r.addEventListener('pointerdown', function (e){ down = true; moved = false; sx = e.clientX; v0 = cur; try { r.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); e.stopPropagation(); });
+    r.addEventListener('pointermove', function (e){
+      if (!down) return;
+      var v = Math.round(Math.max(min, Math.min(max, v0 - (e.clientX - sx) / ppu)));
+      if (v === cur) return;
+      cur = v; moved = true; paint(cur); if (onLive) onLive(cur);
+    });
+    var up = function (){ if (!down) return; down = false; if (moved && onCommit) onCommit(cur); };
+    r.addEventListener('pointerup', up); r.addEventListener('pointercancel', up);
+    add(r, out, tk, mid); add(w, mk('div', 'ed-rname', label), r);
+    return w;
+  }
+  var MASK_TABS = { pos: 'Position', rot: 'Rotate', size: 'Size', feather: 'Feather', corner: 'Corners' };
+  function maskTabsFor(m0){ var t = [{ key: 'pos', label: MASK_TABS.pos }, { key: 'rot', label: MASK_TABS.rot }]; if (m0.shape !== 'line') t.push({ key: 'size', label: MASK_TABS.size }); t.push({ key: 'feather', label: MASK_TABS.feather }); if (m0.shape === 'rect') t.push({ key: 'corner', label: MASK_TABS.corner }); return t; }
+  function round1(v){ return Math.round(v * 100) / 100; }
+  buildMask = function (body, c, pic){
+    ensureMask2Css(); ensureMaskCcCss();
+    var rel = relNow(c), m0 = NFX.cleanMask(NANIM.maskAt(c.mask, c.kf, rel)), shape = m0 ? m0.shape : 'none';
+    var put = function (o){ return P.setMaskAt(E.hist.cur, c.id, o, relNow(c)); };
+    if (!m0) E.chip.maskPage = 'main';
+    var hasKf = P.hasMaskKf(E.hist.cur, c.id, rel);
+    var kfBtn = function (){ return mBtn('edMaskKf', 'Keyframe', hasKf ? KFD_ON : KFD_OFF, hasKf, function (){ commit(P.toggleMaskKf(E.hist.cur, c.id, relNow(c))); }); };
+    if (m0 && E.chip.maskPage === 'set'){
+      var tabs = maskTabsFor(m0), tk = chipKey('maskset', tabs, 'pos'), head = mk('div', 'ed-mhead');
+      var back = btn('edMaskBack', null, 'ed-mbackb', 'Masks'); back.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span>Masks</span>';
+      back.onclick = function (){ E.chip.maskPage = 'main'; renderDock(); };
+      var reset = btn('edMaskReset', null, 'ed-mround', 'Reset'); reset.innerHTML = MI.rot;
+      reset.onclick = function (){
+        var o = tk === 'pos' ? { x: 0.5, y: 0.5 } : tk === 'rot' ? { rot: 0 } : tk === 'feather' ? { feather: 0 } : tk === 'corner' ? { corner: 0 } : { w: m0.shape === 'mirror' ? m0.w : 0.6, h: 0.6 };
+        commit(put(o));
+      };
+      var kb = kfBtn(); kb.className = 'ed-mround' + (hasKf ? ' on' : ''); kb.innerHTML = hasKf ? KFD_ON : KFD_OFF; kb.setAttribute('aria-label', 'Keyframe');
+      add(head, back, mk('span', 'sp'), kb, reset); body.appendChild(head);
+      body.appendChild(chips(tabs, tk, pickChip('maskset')));
+      var big = Math.max(m0.w, m0.h) || 0.6;
+      if (tk === 'pos'){
+        body.appendChild(mkRuler('X', -100, 100, Math.round((m0.x - 0.5) * 200), String, function (v){ live(put({ x: round1(0.5 + v / 200) })); }, function (v){ commit(put({ x: round1(0.5 + v / 200) })); }, 3));
+        body.appendChild(mkRuler('Y', -100, 100, Math.round((m0.y - 0.5) * 200), String, function (v){ live(put({ y: round1(0.5 + v / 200) })); }, function (v){ commit(put({ y: round1(0.5 + v / 200) })); }, 3));
+      } else if (tk === 'rot'){
+        var rf = function (v){ return v + '°'; };
+        body.appendChild(mkRuler('Rotate', -180, 180, Math.round(m0.rot), rf, function (v){ live(put({ rot: v })); }, function (v){ commit(put({ rot: v })); }, 3));
+      } else if (tk === 'size'){
+        var sz = function (v){ var k = v / 100 / big, o = {}; if (m0.shape !== 'mirror') o.w = Math.max(0.05, Math.min(2, m0.w * k)); o.h = Math.max(0.05, Math.min(2, m0.h * k)); return put(o); };
+        body.appendChild(mkRuler('Size', 5, 200, Math.round(big * 100), pct, function (v){ live(sz(v)); }, function (v){ commit(sz(v)); }, 3));
+      } else if (tk === 'feather'){
+        body.appendChild(mkRuler('Feather', 0, 100, Math.round(m0.feather * 100), pct, function (v){ live(put({ feather: v / 100 })); }, function (v){ commit(put({ feather: v / 100 })); }, 4));
+      } else {
+        body.appendChild(mkRuler('Round corners', 0, 100, Math.round(m0.corner * 100), pct, function (v){ live(put({ corner: v / 100 })); }, function (v){ commit(put({ corner: v / 100 })); }, 4));
+      }
+      return;
+    }
+    var pickShape = function (k){
+      E.chip.maskPage = 'main';
+      if (k === 'none'){ commit(P.setMaskAt(E.hist.cur, c.id, null, 0)); return; }
+      commit(put(k === 'rect' && !(m0 && m0.corner) ? { shape: k, corner: 0.2 } : { shape: k }));
+    };
+    var tiles = mk('div', 'ed-mtiles');
+    MASK_ORDER.forEach(function (k){
+      var on = k === shape, b = btn('edMaskShape_' + k, null, 'ed-mtile' + (on ? ' on' : ''), MASK_LABEL[k]), lab = on && k !== 'none' ? 'Edit ›' : MASK_LABEL[k];
+      b.innerHTML = MASK_ICON[k] + '<span>' + lab + '</span>';
+      b.onclick = function (){ if (on){ if (k !== 'none'){ E.chip.maskPage = 'set'; renderDock(); } return; } pickShape(k); };
+      tiles.appendChild(b);
+    });
+    body.appendChild(cueScroller(tiles, false));
+    if (!m0){ body.appendChild(mk('div', 'ed-hint', 'Pick a shape. The ' + (pic ? 'picture' : 'overlay') + ' shows only inside it.')); return; }
+    var row = mk('div', 'ed-mbtns');
+    row.appendChild(mBtn('edMaskInvert', 'Invert', MI.invert, !!m0.invert, function (){ commit(put({ invert: !m0.invert })); }));
+    row.appendChild(kfBtn());
+    body.appendChild(row);
+    body.appendChild(mk('div', 'ed-hint', 'Tap the shape again to set position, rotate, size and feather. Tap the diamond to animate: after that, every change at a new moment makes its keyframe.'));
+  };
+  var _closePanel0 = closePanel; closePanel = function (){ E.chip.maskPage = 'main'; return _closePanel0.apply(this, arguments); };
+  /* ---------- Naki:mask-capcut end ---------- */
   return { init: init, open: open, close: close, isOpen: function (){ return E.isOpen; },
     project: function (){ return E.proj; }, split: split, cutOut: cutOut, deleteSel: deleteSel, undo: undo, redo: redo, select: select,
     seek: seek, planFor: planFor, scanQuiet: scanQuiet, play: play, pause: pause, setZoom: setZoom, fit: fit,
