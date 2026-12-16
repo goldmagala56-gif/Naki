@@ -180,7 +180,7 @@ ok('speed: the picture and its sound change together and the movie clips after i
   const slow = P.setClipSpeed(base, c.id, 0.5); assert.strictEqual(P.findClip(slow, c.id).clip.dur, 122000); assert.strictEqual(vclip(slow, 65000 + 61000).id, after.id); assert.deepStrictEqual(P.validate(slow), []);
   assert.strictEqual(P.setClipSpeed(base, c.id, 1), base, 'same speed changes nothing');
   assert.strictEqual(P.setClipSpeed(base, vclip(base, 0).id, 2), base, 'a paused picture has no speed');
-  assert.strictEqual(P.findClip(P.setClipSpeed(base, c.id, 99), c.id).clip.speed, 4, 'speed is kept within 0.25x to 4x');
+  assert.strictEqual(P.findClip(P.setClipSpeed(base, c.id, 5000), c.id).clip.speed, 100, 'speed is kept within 0.1x to 100x'); assert.strictEqual(P.findClip(P.setClipSpeed(base, c.id, 0.01), c.id).clip.speed, 0.1);
   const gainsBefore = P.sourceAt(base, 15000).audio.find(x => x.role === 'movieSound').gain;   // ducked under the voice at 10-20 s
   const fast = P.setClipSpeed(base, c.id, 2), gMid = P.sourceAt(fast, 4000 + 5500).audio.find(x => x.role === 'movieSound').gain;   // 15 s of movie-time = 5.5 s in
   assert(Math.abs(gMid - gainsBefore) < 0.35 || gMid < 0.5, 'the lowered-sound curve is stretched with the clip: ' + gMid);

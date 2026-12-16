@@ -40,20 +40,19 @@ fn(document, E, NFX, NANIM, P, mk, add2, btn, chips, chipKey, pickChip, (q) => l
 let body = mk('div'); api.buildMask(body, c, true);
 assert(body.querySelector('#edMaskShape_circle.on'), 'the active shape is highlighted');
 assert(/Edit/.test(body.querySelector('#edMaskShape_circle').textContent), 'the active tile says Edit');
-assert(body.querySelector('#edMaskInvert') && body.querySelector('#edMaskKf'), 'Invert and the diamond are on page 1');
+assert(body.querySelector('#edMaskInvert') && !body.querySelector('#edMaskKf'), 'Invert is on page 1 and the diamond is not (it is the one at the top)');
 assert(!body.querySelector('#edMaskFine') && !body.querySelector('#edMaskKfClear') && !body.querySelector('#edMaskOff'), 'no extra buttons');
 body.querySelector('#edMaskShape_rect').onclick(); assert.strictEqual(log.commit.length, 1, 'tapping another shape applies it');
 body.querySelector('#edMaskShape_circle').onclick(); assert.strictEqual(E.chip.maskPage, 'set', 'tapping the active tile opens page 2');
 // page 2
 body = mk('div'); api.buildMask(body, c, true);
-assert(body.querySelector('#edMaskBack') && body.querySelector('#edMaskReset') && body.querySelector('#edMaskKf'), 'page 2 has back, reset and the diamond');
+assert(body.querySelector('#edMaskBack') && body.querySelector('#edMaskReset') && !body.querySelector('#edMaskKf'), 'page 2 has back and reset, and no diamond');
 assert.strictEqual(body.querySelectorAll('.ed-ruler').length, 2, 'Position has an X and a Y ruler');
 const ruler = body.querySelector('.ed-ruler');
 ruler.dispatch('pointerdown', 100); ruler.dispatch('pointermove', 40); ruler.dispatch('pointerup', 40);
 assert(log.live.length >= 1, 'dragging gives live changes'); assert.strictEqual(log.commit.length, 2, 'letting go commits once');
 assert(log.put.some(o => o.x > 0.5), 'dragging left moves X up');
 body.querySelector('#edMaskReset').onclick(); assert.deepStrictEqual(log.put[log.put.length - 1], { x: 0.5, y: 0.5 }, 'reset puts the mask back in the middle');
-body.querySelector('#edMaskKf').onclick(); assert.strictEqual(log.kf, 1);
 E.chip.maskset = 'rot'; body = mk('div'); api.buildMask(body, c, true); assert.strictEqual(body.querySelectorAll('.ed-ruler').length, 1, 'Rotate has one ruler');
 E.chip.maskset = 'feather'; body = mk('div'); api.buildMask(body, c, true); assert(body.querySelector('.ed-ruler'), 'Feather has a ruler');
 body.querySelector('#edMaskBack').onclick(); assert.strictEqual(E.chip.maskPage, 'main', 'back goes to page 1');

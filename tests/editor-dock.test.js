@@ -47,7 +47,9 @@ ok('Edit turns the toolbar into a row of tools with a back arrow, like CapCut', 
 ok('a tool with settings turns the row into a small panel, and the tick brings the row back', () => {
   NakiEditor.seek(5000); click('#edTool_edit'); grp('motion'); click('#edSpeed');
   assert($('.ed-panel') && !$('.ed-trow')); assert.strictEqual($('.ed-ptitle').textContent, 'Speed');
-  click(chip('2×')); assert.strictEqual(playClip().speed, 2); assert($('.ed-panel'), 'the panel stays open while you adjust');
+  assert($('#edSpeedNormal') && $('#edSpeedCurve') && $('#edSpeedAuto'), 'Speed opens on Normal / Curve / Auto ramp'); click('#edSpeedNormal'); assert.strictEqual($('.ed-ptitle').textContent, 'Normal');   // Naki:speed-home
+  slide($('.ed-panel input[type=range]'), Math.round(Math.log(2 / 0.1) / Math.log(1000) * 3000)); assert.strictEqual(playClip().speed, 2); assert($('.ed-panel'), 'the panel stays open while you adjust');
+  click('#edPanelDone'); assert($('#edSpeedNormal') && $('.ed-panel'), 'the tick on Normal goes back to Normal / Curve / Auto ramp');
   click('#edPanelDone'); assert($('.ed-trow') && !$('.ed-panel'));
   click('#edBack');
 });

@@ -392,10 +392,10 @@ function textsAt(p, t){
   return out;
 }
 
-// Speed of a movie clip (0.25x to 4x). Its linked sound changes with it, and the movie clips after it
+// Speed of a movie clip (0.1x to 100x).   // Naki:speed-home Its linked sound changes with it, and the movie clips after it
 // move up or back so the picture stays in one piece. Voice, music and text stay where they are.
 function setClipSpeed(p, id, speed){
-  speed = Math.round(Math.max(0.25, Math.min(4, +speed || 1)) * 100) / 100;
+  speed = Math.round(Math.max(0.1, Math.min(100, +speed || 1)) * 100) / 100;
   var f = findClip(p, id); if (!f || f.clip.type !== 'video') return p;
   var old = f.clip.speed || 1; if (Math.abs(old - speed) < 0.001) return p;
   var q = cloneProject(p), ids = linkedIds(q, id), c0 = findClip(q, id).clip;
