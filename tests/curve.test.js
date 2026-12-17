@@ -35,7 +35,7 @@ ok('curve: a clip is cut into pieces that follow the curve, the picture stays in
   for (let i = 1; i < ps.length; i++) { assert.strictEqual(ps[i - 1].start + ps[i - 1].dur, ps[i].start, 'no gaps'); assert(Math.abs(ps[i - 1].in + ps[i - 1].dur * ps[i - 1].speed - ps[i].in) <= Math.max(2, ps[i - 1].speed * 1.01), 'the movie carries on from piece to piece'); }
   const last = ps[ps.length - 1]; assert(Math.abs(last.in + last.dur * last.speed - 18000) <= 4, 'ends where the clip ended in the movie');
   assert(ps[0].speed < 1 && Math.max.apply(null, ps.map(p => p.speed)) > 2 && ps[ps.length - 1].speed < 1, 'slow, fast, slow');
-  const total = ps.reduce((s, p) => s + p.dur, 0); near(total, 8000 * CV.outputFactor(montage), 'the new length', 160);
+  const total = ps.reduce((s, p) => s + p.dur, 0); near(total, 8000 * (CV.smooth || CV).outputFactor(montage), 'the new length', 160);
   assert.strictEqual(q.tracks[0].clips.filter(c => c.id === 'vB')[0].start, total, 'the next picture clip moved to follow');
 });
 ok('curve: the movie sound is cut and sped up with the picture, and the voice does not move', () => {

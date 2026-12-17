@@ -9,6 +9,6 @@ assert(/\.ed-easebox::before\{display:none!important/.test(css), 'the long banne
 // the graphs live in one sheet
 assert(ed.includes("openPanel('keyease')") && ed.includes("id: 'edKfGraphs'") && !/wrap\.appendChild\(ez\)/.test(ed), 'panels have a Graphs button, not a copy of the graph');
 assert(ed.includes("keyease: { title: 'Graphs'"));
-assert(ed.includes("side.appendChild(actions([{ id: 'edEzAll'") && ed.includes('erow.appendChild(svg0)'));
+assert(ed.includes("id: 'edEzAll'") && ed.includes("pageBarOf('edEzBack'") && ed.includes('erow.appendChild(svg0)'));
 assert(ed.includes('var CVG = { W: 300, H: 150, x0: 32'));
 console.log('curves-ui.test.js passed');
