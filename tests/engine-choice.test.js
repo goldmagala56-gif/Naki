@@ -19,9 +19,7 @@ ok('a speed change on the picture or the sound sends it to the ffmpeg engine; no
   assert.strictEqual(can(plan({ audio: [{ src: 'movie', startMs: 0, durMs: 4000, inMs: 0, speed: 0.5, points: [[0, 1]] }] })), false);
   assert.strictEqual(can(v({ speed: 1 })), true);
 });
-ok('reversed clips and sharpen go to the ffmpeg engine', () => {
-  assert.strictEqual(can(v({ reverse: true })), false);
-  assert.strictEqual(can(plan({ audio: [{ src: 'movie', startMs: 0, durMs: 4000, inMs: 0, reverse: true, points: [[0, 1]] }] })), false);
+ok('sharpen goes to the ffmpeg engine (reversed clips have their own test now: fast-reverse.test.js)', () => {
   assert.strictEqual(can(v({ filter: { brightness: 1, contrast: 1, saturate: 1, sharpen: 1 } })), false);
 });
 ok('a colour filter needs a canvas that can filter; a neutral filter never does', () => {

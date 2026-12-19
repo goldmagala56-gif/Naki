@@ -23,6 +23,7 @@
 */
 
 var WebCodecsExport = (function () {
+  var _RV = (typeof module !== 'undefined' && module.exports) ? require('./reverse.js') : (typeof window !== 'undefined' ? window.NakiReverse : null);   // Naki:fast-reverse
   var LK = (typeof module !== 'undefined' && module.exports) ? require('./look.js') : window.NakiLook;
   var FM = (typeof module !== 'undefined' && module.exports) ? require('./format.js') : (typeof window !== 'undefined' ? window.NakiFormat : null);
   var FPS = 30;
@@ -140,8 +141,9 @@ var WebCodecsExport = (function () {
 
   function canRender(plan) {
     if ((plan.video || []).some(function (s) { return s.speed && s.speed !== 1; })) return false;
-    if ((plan.overlays || []).some(function (o) { return o.reverse || o.stab; })) return false;   // Naki:overlay-rest: reversed and stabilised overlays are made by the ffmpeg engine
-    if ((plan.video || []).some(function (s) { return s.reverse; }) || (plan.audio || []).some(function (a) { return a.reverse; })) return false;   // reversed clips are made by the ffmpeg engine
+    if ((plan.overlays || []).some(function (o) { return o.reverse || o.stab || (o.look && o.look.sharpen > 0); })) return false;   // Naki:overlay-look: sharpen is ffmpeg-only   // Naki:overlay-rest: reversed and stabilised overlays are made by the ffmpeg engine
+    if (((plan.video || []).some(function (s) { return s.reverse; }) || (plan.audio || []).some(function (a) { return a.reverse; })) && !_RV) return false;   // Naki:fast-reverse: reversed clips are made here too (at normal speed; a speed change already goes to ffmpeg)
+    if ((plan.audio || []).some(function (a) { return a.reverse && a.src !== 'movie'; })) return false;   // reversed overlay sound is made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.filter && s.filter.sharpen > 0; })) return false;   // sharpen only exists in the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.crop; })) return false;
     if ((plan.video || []).some(function (s) { return s.grade || s.gk; })) return false;   // colour grades (curves, mixer, LUT) are made by the ffmpeg engine
@@ -376,7 +378,16 @@ var WebCodecsExport = (function () {
           src.start((oStart - winStartMs) / 1000, inStartSec, Math.min(spanSec, buf.duration - inStartSec));
         } else if (c.asset ? assetSinks[c.asset] : movieSink) {
           // decode only the little piece of movie sound this window needs
-          for await (var wrapped of (c.asset ? assetSinks[c.asset] : movieSink).buffers(inStartSec, inStartSec + spanSec)) {
+          var rvA = c.reverse ? (c.inMs + (cEnd - oEnd)) / 1000 : inStartSec, rvB = c.reverse ? (c.inMs + (cEnd - oStart)) / 1000 : inStartSec + spanSec;   // Naki:fast-reverse: a reversed clip plays the END of its stretch first
+          for await (var wrapped of (c.asset ? assetSinks[c.asset] : movieSink).buffers(rvA, rvB)) {
+            if (c.reverse) {
+              var rwb = wrapped.buffer, rpl = _RV.flipPlace(c, wrapped.timestamp, rwb.duration, oStart / 1000, oEnd / 1000);
+              if (!rpl || rpl.sess - winStartMs / 1000 < 0) continue;
+              var rflip = ctx.createBuffer(rwb.numberOfChannels, rwb.length, rwb.sampleRate);
+              for (var rch2 = 0; rch2 < rwb.numberOfChannels; rch2++) rflip.copyToChannel(rwb.getChannelData(rch2).slice().reverse(), rch2);
+              var rsrc = ctx.createBufferSource(); rsrc.buffer = rflip; rsrc.connect(gainNode); rsrc.start(rpl.sess - winStartMs / 1000, rpl.offset, rpl.len);
+              continue;
+            }
             var cut = Math.max(0, inStartSec - wrapped.timestamp);          // buffer began before our piece
             var sessSec = c.startMs / 1000 + (wrapped.timestamp - c.inMs / 1000) + cut;
             var when = sessSec - winStartMs / 1000;
@@ -540,6 +551,44 @@ var WebCodecsExport = (function () {
         }
       }
     }
+    // Naki:overlay-look: warmth, faded look and vignette on an overlay's own canvas (look.js), changing only pixels that are already there
+    function ovExtras(g, w, h, look) {
+      if (!LK) return; var x = LK.extras(look); if (!(x.warmth || x.matte || x.vignette)) return;
+      var snap = makeCanvas(w, h); snap.getContext('2d').drawImage(g.canvas, 0, 0);
+      g.save(); g.globalAlpha = 1;
+      if (x.warmth) { g.globalCompositeOperation = 'multiply'; g.fillStyle = LK.tintCss(x.warmth); g.fillRect(0, 0, w, h); }
+      g.globalCompositeOperation = 'source-over';
+      if (x.matte) { g.fillStyle = LK.matteCss(x.matte); g.fillRect(0, 0, w, h); }
+      if (x.vignette) { var gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w / 2, h / 2)); LK.vignetteStops(x.vignette).forEach(function (st) { gr.addColorStop(st[0], 'rgba(0,0,0,' + st[1] + ')'); }); g.fillStyle = gr; g.fillRect(0, 0, w, h); }
+      g.globalCompositeOperation = 'destination-in'; g.drawImage(snap, 0, 0); g.restore();
+    }
+    function ovFade(o, rel) {
+      var v = 1; if (o.vFadeIn && rel < o.vFadeIn) v = Math.min(v, rel / o.vFadeIn);
+      if (o.vFadeOut && o.durMs - rel < o.vFadeOut) v = Math.min(v, (o.durMs - rel) / o.vFadeOut);
+      return Math.max(0, Math.min(1, v));
+    }
+    // Naki:overlay-deco: shadow, border ring and a rounded clip, drawn before the overlay itself. Returns true when a clip was pushed (the caller restores it).
+    function decoPath(g, x, y, w, h, r) { r = Math.max(0, Math.min(r, w / 2, h / 2)); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+    function decoBegin(o, R) {
+      var D = o.deco, m = Math.min(R.w, R.h), rp = Math.min(Math.max(0, D.r || 0) * m, m / 2), bp = Math.max(0, D.bw || 0) * m, rot = R.rot * Math.PI / 180, op = Math.max(0, Math.min(1, R.opacity == null ? 1 : R.opacity));
+      var rgb = function (h, d) { var q = /^#?([0-9a-f]{6})$/i.exec(String(h || '')), n = parseInt(q ? q[1] : d, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+      if (rp < 0.5 && !(bp > 0) && !(D.sa > 0)) return false;
+      if (D.sa > 0) {   // the shape is drawn far off to the side and its shadow is brought back, so only the shadow shows
+        var ang = (D.sg == null ? 45 : D.sg) * Math.PI / 180, dist = (D.sd || 0) * m, dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist, FAR = 20000, sc = rgb(D.sc, '000000');
+        ctx.save(); ctx.globalAlpha = op; ctx.translate(R.cx - FAR, R.cy); ctx.rotate(rot);
+        ctx.shadowColor = 'rgba(' + sc[0] + ',' + sc[1] + ',' + sc[2] + ',' + D.sa + ')'; ctx.shadowBlur = (D.sb || 0) * m;
+        ctx.shadowOffsetX = FAR + dx * Math.cos(rot) - dy * Math.sin(rot); ctx.shadowOffsetY = dx * Math.sin(rot) + dy * Math.cos(rot);
+        ctx.fillStyle = '#000'; ctx.beginPath(); decoPath(ctx, -R.w / 2 - bp, -R.h / 2 - bp, R.w + 2 * bp, R.h + 2 * bp, rp + bp); ctx.fill(); ctx.restore();
+      }
+      if (bp > 0) {   // the border is a ring around the picture
+        var bc = rgb(D.bc, 'ffffff');
+        ctx.save(); ctx.globalAlpha = op; ctx.translate(R.cx, R.cy); ctx.rotate(rot); ctx.fillStyle = 'rgb(' + bc[0] + ',' + bc[1] + ',' + bc[2] + ')';
+        ctx.beginPath(); decoPath(ctx, -R.w / 2 - bp, -R.h / 2 - bp, R.w + 2 * bp, R.h + 2 * bp, rp + bp); decoPath(ctx, -R.w / 2, -R.h / 2, R.w, R.h, rp); ctx.fill('evenodd'); ctx.restore();
+      }
+      ctx.save(); ctx.translate(R.cx, R.cy); ctx.rotate(rot); ctx.beginPath(); decoPath(ctx, -R.w / 2, -R.h / 2, R.w, R.h, rp); ctx.clip();
+      if (ctx.resetTransform) ctx.resetTransform(); else ctx.setTransform(1, 0, 0, 1, 0, 0);
+      return true;
+    }
     function drawOverlays(tMs) {
       for (var oi = 0; oi < ovs.length; oi++) {
         var ov = ovs[oi], o = ov.o; if (tMs < o.startMs || tMs >= o.startMs + o.durMs) continue;
@@ -547,6 +596,7 @@ var WebCodecsExport = (function () {
         var iw = ov.bmp ? ov.w : (ov.cur.displayWidth || src.displayWidth || src.width), ih = ov.bmp ? ov.h : (ov.cur.displayHeight || src.displayHeight || src.height);
         var cr = o.crop, ciw = cr ? Math.max(2, Math.round(iw * cr.w)) : iw, cih = cr ? Math.max(2, Math.round(ih * cr.h)) : ih;   // Naki:overlay-rest: the cropped size
         var R = NA.overlayRect(Object.assign({}, o, { w: ciw, h: cih }), NA.overlayState(o, tMs - o.startMs), W, H);
+        R.opacity = (R.opacity == null ? 1 : R.opacity) * ovFade(o, tMs - o.startMs);   // Naki:overlay-look
         if (ov.matte && NMT) { var ctmp = ov.tmp || (ov.tmp = makeCanvas(iw, ih)); if (ctmp.width !== iw || ctmp.height !== ih) { ctmp.width = iw; ctmp.height = ih; } var tg = ctmp.getContext('2d'); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, iw, ih); tg.drawImage(src, 0, 0, iw, ih); NMT.cutInto(tg, iw, ih, ov.matte, o.inMs + (tMs - o.startMs) * (o.speed || 1), o.cut, makeCanvas); src = ctmp; }   // Naki:video-cutout
         if (o.flip || o.look || o.crop) {   // Naki:overlay-tools: mirrored and colour-adjusted first, then placed, turned, keyed and blended as usual
           var c2 = ov.tmp2 || (ov.tmp2 = makeCanvas(ciw, cih)); if (c2.width !== ciw || c2.height !== cih) { c2.width = ciw; c2.height = cih; }
@@ -554,11 +604,12 @@ var WebCodecsExport = (function () {
           try { g2.filter = o.look ? ('brightness(' + o.look.brightness + ') contrast(' + o.look.contrast + ') saturate(' + o.look.saturate + ')') : 'none'; } catch (e) {}
           if (o.flip) { g2.translate(ciw, 0); g2.scale(-1, 1); }
           if (cr) g2.drawImage(src, Math.round(iw * cr.x), Math.round(ih * cr.y), ciw, cih, 0, 0, ciw, cih); else g2.drawImage(src, 0, 0, iw, ih);
-          g2.restore(); src = c2;
+          g2.restore(); if (o.look && LK && LK.hasExtras(o.look)) ovExtras(g2, ciw, cih, o.look); src = c2;   // Naki:overlay-look
         }
-        if (NFX && (o.blend || o.mask || o.chroma)) { NFX.drawFx(ctx, src, R, (o.mask && o.kf && NA && NA.maskAt) ? Object.assign({}, o, { mask: NA.maskAt(o.mask, o.kf, tMs - o.startMs) }) : o); continue; }
+        var dk = o.deco && !o.gen ? decoBegin(o, R) : false;   // Naki:overlay-deco
+        if (NFX && (o.blend || o.mask || o.chroma)) { NFX.drawFx(ctx, src, R, (o.mask && o.kf && NA && NA.maskAt) ? Object.assign({}, o, { mask: NA.maskAt(o.mask, o.kf, tMs - o.startMs) }) : o); if (dk) ctx.restore(); continue; }
         ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, R.opacity)); ctx.translate(R.cx, R.cy); ctx.rotate(R.rot * Math.PI / 180);
-        ctx.drawImage(src, -R.w / 2, -R.h / 2, R.w, R.h); ctx.restore();
+        ctx.drawImage(src, -R.w / 2, -R.h / 2, R.w, R.h); ctx.restore(); if (dk) ctx.restore();
       }
     }
     
@@ -683,7 +734,28 @@ var WebCodecsExport = (function () {
       var nFrames = Math.max(0, Math.round((sp.sessionEnd - sp.sessionStart) * FPS / 1000));
       if (nFrames <= 0) continue;
 
-      if (sp.type === 'play') {
+      if (sp.type === 'play' && sp.reverse) {   // Naki:fast-reverse: read a piece ascending, hold it as bitmaps, paint it last picture first
+        var rvLast = null, rvF = _RV.fastChunkFrames(videoTrack.displayWidth, videoTrack.displayHeight), rvLo = sp.movieStart / 1000, rvE = rvLo + (sp.sessionEnd - sp.sessionStart) / 1000, rvList = _RV.fastChunks(sp, nFrames, rvF);
+        for (var rvj = 0; rvj < rvList.length; rvj++) {
+          var rch = rvList[rvj], rvBm = [];
+          for await (var rvs of sinkFor(sp).samplesAtTimestamps(rch.stamps)) {
+            if (rvs) { try { rvLast = await createImageBitmap(rvs.toCanvasImageSource()); } finally { rvs.close(); } }   // a missing picture repeats the one before it
+            rvBm.push(rvLast);
+          }
+          while (rvBm.length < rch.k1 - rch.k0) rvBm.push(rvLast);
+          for (var rq = rvBm.length - 1; rq >= 0; rq--) {   // bitmap rq is output picture k1-1-rq, so walking rq down lays the pictures down in output order
+            var rkk = rch.k1 - 1 - rq, rt = sp.sessionStart + rkk * 1000 / FPS, rbm = rvBm[rq];
+            curSrcMs = Math.max(rvLo, rvE - (rkk + 1) / FPS) * 1000;
+            if (rbm) paintLayer(rbm, rbm.width, rbm.height, NA ? NA.spanAt(sp, rkk * 1000 / FPS) : sp);
+            await advanceOverlays(rt); compose(sp, rt);
+            check(); await videoSource.add(rt / 1000, 1 / FPS);
+            framesDone++;
+          }
+          rvBm.forEach(function (b) { if (b && b !== rvLast) { try { b.close(); } catch (e) {} } });   // keep the newest: an empty next piece repeats it
+          prog(0.05 + (framesDone / totalFrames) * 0.8);
+        }
+        if (rvLast) { try { rvLast.close(); } catch (e) {} }
+      } else if (sp.type === 'play') {
         var i = 0;
         var startSec = sp.movieStart / 1000;
         // one requested timestamp per OUTPUT frame, so a 24 fps movie is sampled at 30 fps by time

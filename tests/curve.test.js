@@ -52,7 +52,7 @@ ok('curve: changing the curve changes only the speeds; the same curve changes no
   near(back.durationMs, 12000, 'the video is as long as it was', 40); assert.strictEqual(P.clearSpeedCurve(base, 'vA'), base);
 });
 ok('curve: only a picture that plays forwards and is long enough takes a curve', () => {
-  const rev = JSON.parse(JSON.stringify(base)); rev.tracks[0].clips[0].reverse = true; assert.strictEqual(P.setSpeedCurve(rev, 'vA', montage), rev);
+  const rev = JSON.parse(JSON.stringify(base)); rev.tracks[0].clips[0].reverse = true; const revq = P.setSpeedCurve(rev, 'vA', montage); assert.notStrictEqual(revq, rev, 'a reversed picture takes a curve now'); assert.deepStrictEqual(P.validate(revq), []);
   assert.strictEqual(P.setSpeedCurve(base, 'vo', montage), base, 'not a picture'); assert.strictEqual(P.setSpeedCurve(base, 'vA', [[0, 1]]), base, 'no curve'); assert.strictEqual(P.setSpeedCurve(base, 'nope', montage), base);
   const short = make(); short.tracks[0].clips[0].dur = 300; assert.strictEqual(P.setSpeedCurve(short, 'vA', montage), short, 'too short to cut up');
   assert.strictEqual(piecesOf(P.setSpeedCurve(base, 'vB', montage, 8)).length, 8, 'a different number of pieces can be asked for');

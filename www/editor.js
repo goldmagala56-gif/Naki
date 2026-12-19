@@ -817,14 +817,26 @@ function zoomToSel(){
     var c = targetVideo(); if (!c){ toast('Move the playhead onto the picture, or tap a picture clip first.'); return; }
     commit(P.setTransform(E.hist.cur, c.id, { flipH: !(c.transform && c.transform.flipH) }));
   }
-  // Plays the clip backwards (sound too). The preview cannot play backwards smoothly, the exported video can.
+  // Naki:reverse-preview: a reversed light copy of the clip's stretch, made once, then played forward like any file (CapCut does the same)
+  function revCopy(c){
+    var NRP = window.NakiReversePreview; if (!NRP || !c || !c.reverse || c.type !== 'video' || c.gen || !E.hooks.getAssetFile) return null;
+    var asset = c.asset || 'movie', file = E.hooks.getAssetFile(asset); if (!file) return null;
+    if (!E.revHooked){ E.revHooked = true; NRP.onChange(function (){ if (E.isOpen) resyncMedia(); }); }
+    var need = NRP.rangeOf(c);
+    if (c.curve){ try { P.curvePieces(E.hist.cur, c.curve.g).forEach(function (pc){ var r2 = NRP.rangeOf(pc); need = { a: Math.min(need.a, r2.a), b: Math.max(need.b, r2.b) }; }); } catch (e) {} }   // Naki:reverse-curve: one copy for every piece of a speed curve
+    var r = NRP.ask('f:' + asset + ':' + file.name + '|' + file.size + '|' + (file.lastModified || 0), file, need);
+    r.range = r.range || need; r.asset = asset; return r;
+  }
+  function revToken(rc){ return 'rev:' + rc.asset + '|' + rc.url; }
+  // Plays the clip backwards (sound too). A reversed copy is made first ("Reversing...") and the preview then plays it smoothly.
   function reverseSel(){
     var c = targetVideo(); if (!c){ toast('Move the playhead onto the picture, or tap a picture clip first.'); return; }
     if (c.type !== 'video'){ toast('A paused picture has nothing to play backwards. Pick a part where the movie plays.'); return; }
     var q = P.setReverse(E.hist.cur, c.id);
-    if (q === E.hist.cur){ if (c.asset && c.asset !== 'movie') toast('Reverse works on the original movie only, not on videos you added.'); return; }
-    if (!c.reverse && !E.revTold){ E.revTold = true; toast('Reversed. The preview is choppy and silent; the exported video is smooth, with the sound reversed too.'); }
+    if (q === E.hist.cur) return;
+    if (!c.reverse && !E.revTold){ E.revTold = true; toast('Reversing... the preview plays it smoothly in a moment, with the sound reversed too.'); }
     commit(q);
+    var nf = P.findClip(E.hist.cur, c.id); if (nf) revCopy(nf.clip);   // start making the copy now
   }
   // Swaps the movie file for another copy of the same movie (a better quality one, say) and keeps every edit.
   // The page picks and loads the file; here we check it still fits what the edits use, then tell the project.
@@ -1125,7 +1137,7 @@ function zoomToSel(){
       var all = ROWS.overlayAll(), f = E.sel && P.findClip(E.proj, E.sel), isO = !!(f && f.track.kind === 'overlay');
       var ADD = ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddDraw'], isAdd = function (it){ return ADD.indexOf(it.id) >= 0; };
       if (!isO) return all.filter(isAdd).concat([{ id: 'edOverlayFromMain', label: 'From picture line', icon: G.pip, run: makeOverlayFromSel, disabled: !canMakeOverlay(targetVideo()) }]);
-      var ORDER = ['edOverlaySplit', 'edOverlayVolume', 'edOverlaySpeed', 'edOverlayOpacity', 'edOverlayFx', 'edOverlayFront', 'edOverlayBack', 'edOverlayAnim', 'edOverlayAdjust', 'edOverlayCrop', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayMask', 'edOverlayMotion', 'edOverlayMblur', 'edOverlayTrack', 'edOverlayLayers', 'edOverlayTurn', 'edOverlayFlip', 'edOverlayReverse', 'edOverlayFreeze', 'edOverlayStab', 'edOverlayReplace', 'edOverlayMain', 'edOverlayPip', 'edOverlayEdit', 'edOverlayDup', 'edOverlayDel'];   // Naki:overlay-parity: CapCut's order
+      var ORDER = ['edOverlaySplit', 'edOverlayVolume', 'edOverlaySpeed', 'edOverlayOpacity', 'edOverlayFade', 'edOverlayFx', 'edOverlayFront', 'edOverlayBack', 'edOverlayAnim', 'edOverlayAdjust', 'edOverlayStyle', 'edOverlayCrop', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayMask', 'edOverlayMotion', 'edOverlayMblur', 'edOverlayTrack', 'edOverlayLayers', 'edOverlayTurn', 'edOverlayFlip', 'edOverlayReverse', 'edOverlayFreeze', 'edOverlayStab', 'edOverlayReplace', 'edOverlayMain', 'edOverlayPip', 'edOverlayEdit', 'edOverlayDup', 'edOverlayDel'];   // Naki:overlay-parity: CapCut's order
       var SUB = ['edOverlayCrop', 'edOverlayFlip', 'edOverlayTurn', 'edOverlayXform', 'edOverlayReplace'];   // Naki:overlay-toolbar: these live under Edit
       var rest = all.filter(function (it){ return !isAdd(it) && SUB.indexOf(it.id) < 0; }), by = {}; rest.forEach(function (it){ by[it.id] = it; });
       var ordered = ORDER.map(function (id){ return by[id]; }).filter(Boolean); rest.forEach(function (it){ if (ORDER.indexOf(it.id) < 0) ordered.push(it); });
@@ -1171,6 +1183,8 @@ function zoomToSel(){
         { id: 'edOverlayFreeze', label: 'Freeze', icon: G.freeze, run: freezeOverlaySel, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },
         { id: 'edOverlayStab', label: 'Stabilise', icon: G.stabilize || G.stab, run: function (){ openPanel('overlaystab'); }, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },
         { id: 'edOverlayXform', label: 'Transform', icon: G.pencil, run: function (){ openPanel('overlayedit'); }, disabled: !isO || !!selGen() },   // Naki:overlay-toolbar: exact numbers
+        { id: 'edOverlayFade', label: 'Fade', icon: G.fade, run: function (){ openPanel('overlayfade'); }, disabled: !isO },   // Naki:overlay-look
+        { id: 'edOverlayStyle', label: 'Style', icon: G.style, run: function (){ openPanel('overlaystyle'); }, disabled: !isO || !!selGen() },   // Naki:overlay-deco
         { id: 'edOverlayDup', label: 'Duplicate', icon: G.dup, run: duplicateSel, disabled: !isO },
         { id: 'edOverlayDel', label: 'Delete', icon: G.trash, run: deleteSel, disabled: !isO }
       ];
@@ -1916,13 +1930,44 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(sliderRow('Speed', 25, 400, 5, Math.round(sp * 100), function (v){ return (v / 100).toFixed(2) + 'x'; }, function (){}, function (v){ set(v / 100); }));
       body.appendChild(mk('div', 'ed-hint', 'Slower makes the overlay longer, faster makes it shorter. An overlay has no sound.'));
     } },
-    overlayadjust: { title: 'Adjust', build: function (body){
+    overlayadjust: { title: 'Adjust', build: function (body){   // Naki:overlay-look: the same sliders a picture clip has (the ones look.js can draw)
       var c = selOverlay(); if (!c || c.gen){ body.appendChild(mk('div', 'ed-hint', 'Tap a picture or video overlay on the timeline first.')); return; }
-      var L = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}), set = function (k){ return function (v){ var o = {}; o[k] = v / 100; return P.setOverlayLook(E.hist.cur, c.id, o); }; };
-      [['brightness', 'Brightness', 40, 160], ['contrast', 'Contrast', 40, 160], ['saturate', 'Saturation', 0, 200]].forEach(function (r){
-        body.appendChild(sliderRow(r[1], r[2], r[3], 1, Math.round(L[r[0]] * 100), pct, function (v){ live(set(r[0])(v)); }, function (v){ commit(set(r[0])(v)); }));
-      });
-      body.appendChild(actions([{ id: 'edOvAdjReset', label: 'Reset', run: function (){ commit(P.setOverlayLook(E.hist.cur, c.id, { brightness: 1, contrast: 1, saturate: 1 })); } }]));
+      var fl = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, P.clipLook(c) || {});
+      var DEF = [
+        { key: 'brightness', label: 'Brightness', min: 40, max: 160, neutral: 100 }, { key: 'contrast', label: 'Contrast', min: 40, max: 160, neutral: 100 },
+        { key: 'saturate', label: 'Colour', min: 0, max: 200, neutral: 100 }, { key: 'warmth', label: 'Warmth', min: -100, max: 100, neutral: 0 },
+        { key: 'sharpen', label: 'Sharpen', min: 0, max: 100, neutral: 0 }, { key: 'vignette', label: 'Vignette', min: 0, max: 100, neutral: 0 },
+        { key: 'matte', label: 'Faded', min: 0, max: 100, neutral: 0 }];
+      var cur = chipKey('overlayadjust', DEF, 'brightness'), d = DEF.filter(function (o){ return o.key === cur; })[0];
+      var one = function (v){ var o = {}; o[cur] = v / 100; return P.setOverlayLook(E.hist.cur, c.id, o); };
+      body.appendChild(chips(DEF, cur, pickChip('overlayadjust')));
+      body.appendChild(sliderRow(d.label, d.min, d.max, 5, Math.round((fl[cur] != null ? fl[cur] : d.neutral / 100) * 100), function (v){ return v; }, function (v){ live(one(v)); }, function (v){ commit(one(v)); }));
+      body.appendChild(actions([{ id: 'edOvAdjReset', label: 'Reset', run: function (){ commit(P.setOverlayLook(E.hist.cur, c.id, { brightness: 1, contrast: 1, saturate: 1, warmth: 0, sharpen: 0, vignette: 0, matte: 0 })); } }]));
+      body.appendChild(mk('div', 'ed-hint', 'Sharpen is made when you export. The preview shows the original.'));
+    } },
+    overlayfade: { title: 'Fade', build: function (body){   // Naki:overlay-look
+      var c = selOverlay(); if (!c){ body.appendChild(mk('div', 'ed-hint', 'Tap an overlay on the timeline or the picture first.')); return; }
+      var keys = [{ key: 'vFadeIn', label: 'Fade in' }, { key: 'vFadeOut', label: 'Fade out' }], cur = chipKey('overlayfade', keys, 'vFadeIn'), half = Math.min(3000, Math.floor(c.dur / 2));
+      body.appendChild(chips(keys, cur, pickChip('overlayfade')));
+      body.appendChild(sliderRow(cur === 'vFadeIn' ? 'Fade in' : 'Fade out', 0, half, 100, Math.min(half, c[cur] || 0), secs, null, function (v){ var o = {}; o[cur] = v; commit(P.setVFade(E.hist.cur, c.id, o)); }));
+      body.appendChild(mk('div', 'ed-hint', 'The overlay fades in or out of see-through. Its sound is set in Volume.'));
+    } },
+    overlaystyle: { title: 'Style', build: function (body){   // Naki:overlay-deco: corners, border and shadow, like CapCut
+      var c = selOverlay(); if (!c || c.gen){ body.appendChild(mk('div', 'ed-hint', 'Tap a picture or video overlay on the timeline first.')); return; }
+      var D = Object.assign({ r: 0, bw: 0, bc: '#ffffff', sa: 0, sb: 0.05, sd: 0.04, sg: 45 }, c.deco || {});
+      var DEF = [
+        { key: 'r', label: 'Corners', min: 0, max: 50, k: 100 }, { key: 'bw', label: 'Border', min: 0, max: 15, k: 100 },
+        { key: 'sa', label: 'Shadow', min: 0, max: 100, k: 100 }, { key: 'sb', label: 'Blur', min: 0, max: 30, k: 100 },
+        { key: 'sd', label: 'Distance', min: 0, max: 30, k: 100 }, { key: 'sg', label: 'Angle', min: -180, max: 180, k: 1 }];
+      var cur = chipKey('overlaystyle', DEF, 'r'), d = DEF.filter(function (o){ return o.key === cur; })[0];
+      var one = function (v){ var o = {}; o[cur] = v / d.k; return P.setOverlayDeco(E.hist.cur, c.id, o); };
+      body.appendChild(chips(DEF, cur, pickChip('overlaystyle')));
+      body.appendChild(sliderRow(d.label, d.min, d.max, 1, Math.round(D[cur] * d.k), function (v){ return v; }, function (v){ live(one(v)); }, function (v){ commit(one(v)); }));
+      var COL = [['#ffffff', 'White'], ['#000000', 'Black'], ['#ffd400', 'Yellow'], ['#ff3b30', 'Red'], ['#0a84ff', 'Blue'], ['#34c759', 'Green'], ['#ff2d92', 'Pink']].map(function (x){ return { key: x[0], label: x[1] }; });
+      body.appendChild(mk('div', 'ed-hint', 'Border colour'));
+      body.appendChild(chips(COL, D.bc, function (k){ commit(P.setOverlayDeco(E.hist.cur, c.id, { bc: k })); }));
+      body.appendChild(actions([{ id: 'edOvStyleReset', label: 'Reset', run: function (){ commit(P.setOverlayDeco(E.hist.cur, c.id, { reset: true })); } }]));
+      body.appendChild(mk('div', 'ed-hint', 'The border and shadow follow the frame of the overlay, not a cut-out shape.' + (c.crop ? ' With Crop on they show only in the exported video.' : '')));
     } },
     overlayvol: { title: 'Volume', build: function (body){   // Naki:overlay-rest
       var c = selOverlay(); if (!c || c.type !== 'video' || c.gen){ body.appendChild(mk('div', 'ed-hint', 'Tap a video overlay on the timeline first.')); return; }
@@ -2193,7 +2238,7 @@ crop: { title: 'Crop', build: function (body){
     } },
         speedcurve: { title: 'Speed curve', build: function (body){
       var c = needPicture(body); if (!c) return;
-      if (!NCV || c.type !== 'video' || c.reverse){ body.appendChild(mk('div', 'ed-hint', 'Pick a part where the movie plays forwards. A paused or reversed picture has no speed curve.')); return; }
+      if (!NCV || c.type !== 'video'){ body.appendChild(mk('div', 'ed-hint', 'Pick a part where the movie plays. A paused picture has no speed curve.')); return; }   // Naki:reverse-curve: a reversed clip can have one
       var info = P.speedCurveOf(E.hist.cur, c.id), key = info ? info.g : c.id;
       if (!E.cv || E.cv.key !== key) E.cv = { key: key, pts: info ? info.pts.map(function (p){ return p.slice(); }) : [[0, 1], [1, 1]], sel: -1, preset: info ? 'custom' : 'none' };
       var cv = E.cv, apply = function (){ var q = P.setSpeedCurve(E.hist.cur, c.id, cv.pts, 32); if (q === E.hist.cur) renderDock(); else commit(q); };
@@ -3297,10 +3342,11 @@ crop: { title: 'Crop', build: function (body){
   // Returns false when the file for that clip is missing.
   function resyncMedia(){ if (!E.isOpen) return; E.curAsset = ''; E.lastTransform = ''; E.boxKey = null; syncMedia(); }
   function swapSource(asset, m){
-    var url = asset === 'movie' ? (E.hooks.movieUrl && E.hooks.movieUrl()) : (E.hooks.videoUrl && E.hooks.videoUrl(asset));
+    var isRev = asset.indexOf('rev:') === 0, base = isRev ? asset.slice(4, asset.indexOf('|')) : asset;   // Naki:reverse-preview: 'rev:<asset>|<blob url>'
+    var url = isRev ? asset.slice(asset.indexOf('|') + 1) : (asset === 'movie' ? (E.hooks.movieUrl && E.hooks.movieUrl()) : (E.hooks.videoUrl && E.hooks.videoUrl(asset)));
     if (!url) return false;
     E.curAsset = asset; E.lastTransform = ''; E.boxKey = null; E.lastFilter = '';
-    m.style.objectFit = asset === 'movie' ? '' : 'contain';
+    m.style.objectFit = base === 'movie' ? '' : 'contain';
     if (m.src === url || m.currentSrc === url) return true;
     E.swapping = true;
     try { m.pause(); } catch (e) {}
@@ -3373,7 +3419,8 @@ crop: { title: 'Crop', build: function (body){
   function reverseOverlaySel(){
     var c = selOverlay(); if (!c || c.type !== 'video' || c.gen){ toast('Tap a video overlay first.'); return; }
     if (c.cut){ toast('Switch off Remove BG first: a cut-out overlay cannot be reversed.', 5000); return; }
-    commit(P.setOverlayReverse(E.hist.cur, c.id)); toast(c.reverse ? 'Plays forwards again.' : 'Reversed. The preview steps backwards; the exported video plays smoothly.', 5000);
+    var wasRev = !!c.reverse; commit(P.setOverlayReverse(E.hist.cur, c.id)); toast(wasRev ? 'Plays forwards again.' : 'Reversing... the preview plays it smoothly in a moment.', 5000);
+    var nfo = P.findClip(E.hist.cur, c.id); if (nfo) revCopy(nfo.clip);   // Naki:reverse-preview
   }
   function freezeOverlaySel(){
     var c = selOverlay(); if (!c || c.type !== 'video' || c.gen){ toast('Tap a video overlay first.'); return; }
@@ -3465,6 +3512,7 @@ crop: { title: 'Crop', build: function (body){
     var list = P.overlaysAt(E.proj, E.t), want = {};
     list.forEach(function (c){
       var url = (E.hooks.overlayUrl && !c.gen) ? E.hooks.overlayUrl(c.asset) : '', isImg = c.type === 'freeze';
+      var rcO = (!c.gen && !isImg && c.reverse) ? revCopy(c) : null, rvOk = !!(rcO && rcO.state === 'ready'); if (rvOk) url = rcO.url;   // Naki:reverse-preview
       want[c.id] = true;
       var d = E.overlayEls[c.id];
       if (!d){
@@ -3477,17 +3525,18 @@ crop: { title: 'Crop', build: function (body){
       var s = NANIM.overlayState(c, E.t - c.start);
       var cr = c.crop, ccx = cr ? cr.x + cr.w / 2 : 0.5, ccy = cr ? cr.y + cr.h / 2 : 0.5;   // Naki:overlay-rest: crop = the picture is drawn larger and only the cropped part shows, in the place the cropped picture would be
       d.style.left = (s.x * 100) + '%'; d.style.top = (s.y * 100) + '%'; d.style.width = (s.size * 100 / (cr ? cr.w : 1)) + '%';
-      d.style.transform = 'translate(-50%,-50%) rotate(' + s.rot + 'deg)' + (cr ? ' translate(' + ((c.flip ? ccx - 0.5 : 0.5 - ccx) * 100) + '%,' + ((0.5 - ccy) * 100) + '%)' : '') + (c.flip ? ' scaleX(-1)' : ''); d.style.opacity = String(s.opacity);   // Naki:overlay-tools
+      d.style.transform = 'translate(-50%,-50%) rotate(' + s.rot + 'deg)' + (cr ? ' translate(' + ((c.flip ? ccx - 0.5 : 0.5 - ccx) * 100) + '%,' + ((0.5 - ccy) * 100) + '%)' : '') + (c.flip ? ' scaleX(-1)' : ''); d.style.opacity = String(s.opacity * ovFadeLevel(c, E.t - c.start));   // Naki:overlay-tools, Naki:overlay-look
       d.style.filter = c.look ? ('brightness(' + c.look.brightness + ') contrast(' + c.look.contrast + ') saturate(' + c.look.saturate + ')') : '';
+      applyOverlayDeco(d, c, s, layer);   // Naki:overlay-deco
       if (!isImg && !c.gen){ var rt = c.speed || 1; if (d.playbackRate !== rt) d.playbackRate = rt; }
       applyOverlayFx(d, c);
       try { var zf = P.findClip(E.proj, c.id), zi = E.proj.tracks.indexOf(zf.track), zn = 1; E.proj.tracks.forEach(function (zt, zk){ if (zt.kind === 'overlay' && zk > zi) zn++; }); d.style.zIndex = String(Math.min(5, zn)); } catch (e) {}   // Naki:layer-tools: top row = in front
       d.classList.toggle('sel', c.id === E.sel);
       if (!isImg && url){
         var at = ((c.in || 0) + (E.t - c.start) * (c.speed || 1)) / 1000;
-        if (c.reverse) at = ((c.in || 0) + (c.dur - (E.t - c.start)) * (c.speed || 1)) / 1000;
-        d.muted = !(c.vol > 0) || !!c.reverse; try { d.volume = Math.min(1, c.vol || 0); } catch (e) {}
-        if (c.reverse){
+        if (c.reverse) at = rvOk ? window.NakiReversePreview.copyTime(rcO.range, (c.in || 0) + (c.dur - (E.t - c.start)) * (c.speed || 1)) / 1000 : ((c.in || 0) + (c.dur - (E.t - c.start)) * (c.speed || 1)) / 1000;
+        d.muted = !(c.vol > 0) || (!!c.reverse && !rvOk); try { d.volume = Math.min(1, c.vol || 0); } catch (e) {}
+        if (c.reverse && !rvOk){
           if (!d.paused) d.pause();
           if (Math.abs(d.currentTime - at) > (E.playing ? 0.12 : 0.04)) d.currentTime = at;
         } else if (E.playing){
@@ -3505,22 +3554,53 @@ crop: { title: 'Crop', build: function (body){
   }
   // The blend mode, the mask and the chroma key of an overlay, on the preview. With a mask or a key, the picture or video is drawn on a canvas laid exactly
   // where it is (the picture itself is hidden); it is keyed and cut with the same maths as the fast export.
+  // Naki:overlay-look: how visible an overlay is at relMs into it, from its fade in / fade out (the same names a picture clip uses)
+  function ovFadeLevel(c, rel){
+    var o = 1; if (c.vFadeIn && rel < c.vFadeIn) o = Math.min(o, rel / c.vFadeIn);
+    if (c.vFadeOut && c.dur - rel < c.vFadeOut) o = Math.min(o, (c.dur - rel) / c.vFadeOut);
+    return Math.max(0, Math.min(1, o));
+  }
+  // Warmth, faded look and vignette (look.js) drawn on the overlay's own canvas. Only the pixels that were already there are changed, so see-through stays see-through.
+  function ovExtras(g, W, H, look){
+    var LK = typeof window !== 'undefined' ? window.NakiLook : null; if (!LK) return; var x = LK.extras(look); if (!(x.warmth || x.matte || x.vignette)) return;
+    var snap = document.createElement('canvas'); snap.width = W; snap.height = H; snap.getContext('2d').drawImage(g.canvas, 0, 0);
+    g.save(); g.globalAlpha = 1;
+    if (x.warmth){ g.globalCompositeOperation = 'multiply'; g.fillStyle = LK.tintCss(x.warmth); g.fillRect(0, 0, W, H); }
+    g.globalCompositeOperation = 'source-over';
+    if (x.matte){ g.fillStyle = LK.matteCss(x.matte); g.fillRect(0, 0, W, H); }
+    if (x.vignette){ var gr = g.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.hypot(W / 2, H / 2)); LK.vignetteStops(x.vignette).forEach(function (st){ gr.addColorStop(st[0], 'rgba(0,0,0,' + st[1] + ')'); }); g.fillStyle = gr; g.fillRect(0, 0, W, H); }
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(snap, 0, 0); g.restore();
+  }
+  // Naki:overlay-deco: corners, border and shadow of an overlay on the preview (CSS). The sizes use the overlay's shorter side, the same as the exports.
+  function applyOverlayDeco(d, c, s, layer){
+    var D = c.deco;
+    if (!D || c.gen || c.crop){ d.style.borderRadius = ''; d.style.boxShadow = ''; return; }
+    var a = E.proj.assets[c.asset] || {}, asp = a.w > 0 && a.h > 0 ? a.h / a.w : 9 / 16, ow = (layer.clientWidth || 0) * s.size, m = Math.min(ow, ow * asp); if (!(m > 0)) return;
+    var rgba = function (h, al){ var q = /^#?([0-9a-f]{6})$/i.exec(String(h || '')), n = parseInt(q ? q[1] : '000000', 16); return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + al + ')'; };
+    var bp = (D.bw || 0) * m, sh = [];
+    d.style.borderRadius = ((D.r || 0) * m).toFixed(2) + 'px';
+    if (bp > 0) sh.push('0 0 0 ' + bp.toFixed(2) + 'px ' + (D.bc || '#ffffff'));
+    if (D.sa > 0){ var ang = (D.sg == null ? 45 : D.sg) * Math.PI / 180, dist = (D.sd || 0) * m; sh.push((Math.cos(ang) * dist).toFixed(2) + 'px ' + (Math.sin(ang) * dist).toFixed(2) + 'px ' + ((D.sb || 0) * m).toFixed(2) + 'px ' + bp.toFixed(2) + 'px ' + rgba(D.sc, D.sa)); }
+    d.style.boxShadow = sh.join(',');
+  }
   function keyOverlayFrame(d){
-    var cv = d._cv; if (!cv || !NFX || !(d._ch || d._mk || d._ct)) return;
+    var cv = d._cv; if (!cv || !NFX || !(d._ch || d._mk || d._ct || d._lx)) return;
     var w = d.videoWidth || d.naturalWidth || (d.getContext ? d.width : 0), h = d.videoHeight || d.naturalHeight || (d.getContext ? d.height : 0); if (!w || !h) return;
     var sc = Math.min(1, 480 / w), cw = Math.max(1, Math.round(w * sc)), chh = Math.max(1, Math.round(h * sc));
     if (cv.width !== cw) cv.width = cw;
     if (cv.height !== chh) cv.height = chh;
-    var fk = JSON.stringify([d._ch, d._mk, d._ct ? [d._ct.o, d._ct.m.n, d._ct.m.w] : 0]) + '|' + cw + 'x' + chh + '|' + (d.currentSrc || d.src || ''), kind = d.tagName;
+    var fk = JSON.stringify([d._ch, d._mk, d._lx || 0, d._ct ? [d._ct.o, d._ct.m.n, d._ct.m.w] : 0]) + '|' + cw + 'x' + chh + '|' + (d.currentSrc || d.src || ''), kind = d.tagName;
     if ((kind === 'IMG' || kind === 'VIDEO') && d._fk === fk && (kind === 'IMG' || d._ft === d.currentTime)) return;
     d._fk = fk; d._ft = d.currentTime;
     try { NFX.fxInto(cv, d, { chroma: d._ch, mask: d._mk, fast: true }); } catch (e) {}
+    if (d._lx){ try { ovExtras(cv.getContext('2d'), cv.width, cv.height, d._lx); } catch (e) {} }   // Naki:overlay-look
     if (d._ct && NMT){ try { NMT.cutInto(cv.getContext('2d'), cv.width, cv.height, d._ct.m, d.tagName === 'VIDEO' ? d.currentTime * 1000 : 0, d._ct.o, function (w, h){ var c2 = document.createElement('canvas'); c2.width = w; c2.height = h; return c2; }); } catch (e) {} }
   }
   function applyOverlayFx(d, c){
     var show = d, ch = NFX && c.chroma ? NFX.cleanChroma(c.chroma) : null, mkk = NFX && c.mask ? NFX.cleanMask(NANIM.maskAt(c.mask, c.kf, E.t - c.start)) : null;
     var ct = NMT && c.cut ? NMT.cleanCut(c.cut) : null, mm = ct ? matteOf(c) : null; d._ct = ct && mm ? { m: mm, o: ct } : null;   // Naki:video-cutout
-    if (ch || mkk || d._ct){
+    var LKx = typeof window !== 'undefined' ? window.NakiLook : null; d._lx = (LKx && c.look && (c.look.warmth || c.look.matte || c.look.vignette)) ? c.look : null;   // Naki:overlay-look
+    if (ch || mkk || d._ct || d._lx){
       var cv = d._cv;
       if (!cv){
         cv = d._cv = mk('canvas', 'ed-ovl'); cv.dataset.id = c.id; cv.addEventListener('pointerdown', overlayDown);
@@ -3528,7 +3608,7 @@ crop: { title: 'Crop', build: function (body){
         d.parentNode.appendChild(cv);
       }
       d._ch = ch; d._mk = mkk; keyOverlayFrame(d);
-      ['left', 'top', 'width', 'transform', 'opacity', 'filter'].forEach(function (k){ cv.style[k] = d.style[k]; });
+      ['left', 'top', 'width', 'transform', 'opacity', 'filter', 'borderRadius', 'boxShadow'].forEach(function (k){ cv.style[k] = d.style[k]; });
       d.style.visibility = 'hidden'; d.style.pointerEvents = 'none'; show = cv;
     } else if (d._cv){
       d._cv.remove(); d._cv = null; d._ch = null; d._mk = null; d._ct = null; d._fk = null; d.style.visibility = ''; d.style.pointerEvents = '';
@@ -4013,12 +4093,12 @@ crop: { title: 'Crop', build: function (body){
     if (all){
       var lane = q.tracks.filter(function (t){ return t.role === 'movie'; })[0];
       (lane ? lane.clips.slice().sort(function (a, b){ return a.start - b.start; }) : []).forEach(function (c){
-        if (c.type !== 'video' || c.reverse) return;
+        if (c.type !== 'video') return;   // Naki:reverse-ramp
         var g = c.curve && c.curve.g; if (g){ if (seen[g]) return; seen[g] = 1; }
         list.push(c);
       });
-    } else { var t = targetVideo(); if (t && t.type === 'video' && !t.reverse) list.push(t); }
-    if (!list.length){ toast('Pick a picture clip where the movie plays forwards.'); return; }
+    } else { var t = targetVideo(); if (t && t.type === 'video') list.push(t); }
+    if (!list.length){ toast('Pick a picture clip where the movie plays.'); return; }
     var done = 0;
     list.forEach(function (c, i){
       var q2;
@@ -4033,7 +4113,7 @@ crop: { title: 'Crop', build: function (body){
   PANELS.speedramp = { title: 'Auto speed ramp', build: function (body){
     if (!NRP || !NCV){ body.appendChild(mk('div', 'ed-hint', 'speedramp.js is not loaded. Add <script src="speedramp.js"></script> to index.html, before editor.js.')); return; }
     var c = needPicture(body); if (!c) return;
-    if (c.type !== 'video' || c.reverse){ body.appendChild(mk('div', 'ed-hint', 'Pick a part where the movie plays forwards. A paused or reversed picture has no speed ramp.')); return; }
+    if (c.type !== 'video'){ body.appendChild(mk('div', 'ed-hint', 'Pick a part where the movie plays. A paused picture has no speed ramp.')); return; }
     var o = E.chip.ramp || (E.chip.ramp = { all: false });
     body.appendChild(chips([{ key: 'clip', label: 'This clip' }, { key: 'all', label: 'Whole track' }], o.all ? 'all' : 'clip', function (k){ o.all = k === 'all'; renderDock(); }));
     body.appendChild(chips([{ key: 'auto', label: 'Auto' }].concat(NRP.PRESETS.map(function (p){ return { key: p.key, label: p.label }; }), [{ key: 'none', label: 'Normal' }]), null, function (k){ applyRamp(k, o.all); }));
@@ -5330,7 +5410,7 @@ crop: { title: 'Crop', build: function (body){
   // The box and the round handle around the chosen text / sticker / overlay (not while playing, not in crop or tracking).
   function syncHandles(){
     var lay = E.ui && E.ui.handles; if (!lay || !E.proj || !E.proj.tracks) return;
-    var tg = (gpOn() && !E.playing) ? gestureTarget() : null, fs = frameSize(), bx = (tg && tg.kind !== 'picture') ? boxOf(tg, fs.W, fs.H) : null, el = E.ui.hbox;
+    var tg = (gpOn() && !E.playing) ? gestureTarget() : null, fs = frameSize(), bx = (tg && tg.kind !== 'picture' && tg.kind !== 'text' /* Naki:text-naked */) ? boxOf(tg, fs.W, fs.H) : null, el = E.ui.hbox;
     if (!bx || !(bx.w > 0) || !(bx.h > 0)){ if (el) el.style.display = 'none'; return; }
     if (!el){
       el = E.ui.hbox = mk('div');
@@ -5541,11 +5621,14 @@ crop: { title: 'Crop', build: function (body){
     if (veilBg !== E.lastVeil){ E.ui.veil.style.background = veilBg; E.ui.veil.style.display = veilBg ? 'block' : 'none'; E.lastVeil = veilBg; }
     if (ex.sharpen !== E.lastSharp){ if (ex.sharpen) E.ui.sharpK.setAttribute('kernelMatrix', LK.sharpenKernel(ex.sharpen)); E.lastSharp = ex.sharpen; }
     // A clip from another file (Add video) swaps the file the preview's video element shows.
-    var photo = !!(vc && vc.type === 'freeze' && isPhotoClip(vc)), em = photo ? photoEl() : m, wantAsset = (vc && vc.asset) || 'movie', skipMedia = false;
+    var photo = !!(vc && vc.type === 'freeze' && isPhotoClip(vc)), em = photo ? photoEl() : m, rc = (vc && !photo) ? revCopy(vc) : null, rcOk = !!(rc && rc.state === 'ready'), wantAsset = rcOk ? revToken(rc) : ((vc && vc.asset) || 'movie'), skipMedia = false;   // Naki:reverse-preview
     photoSync(photo, vc);
     if (vc && !photo && wantAsset !== E.curAsset) skipMedia = !swapSource(wantAsset, m);
     if (photo && !(E.hooks.videoUrl && E.hooks.videoUrl(vc.asset))) skipMedia = true;
     if (skipMedia !== !!E.skipMsg){ E.skipMsg = skipMedia; E.ui.stageMsg.textContent = skipMedia ? 'The file for this part is missing. Use Add video to add it again.' : (movieReady() ? '' : 'Choose the movie for this session in Preview first, then come back to edit.'); }
+    if (rc && rc.state === 'busy'){ E.revShown = true; E.ui.stageMsg.textContent = 'Reversing... ' + rc.pct + '%'; }   // Naki:reverse-preview
+    else if (rc && rc.state === 'failed' && !E.revFailed){ E.revFailed = true; toast('Could not make the smooth preview of this reversed clip. It will step backwards in the editor; the export is not affected.', 6000); }
+    else if (E.revShown){ E.revShown = false; if (!E.skipMsg) E.ui.stageMsg.textContent = ''; }
     var op = vc ? String(vc.opacity != null ? vc.opacity : 1) : '0';
     var tcss = vc ? (E.cropOn ? framePicture(null, em, null) : framePicture((vc.kf && NANIM) ? NANIM.pictureTransform(vc.transform, vc.kf, E.t - vc.start) : vc.transform, em, vc.crop)) : '';
     if (tcss !== E.lastTransform){ em.style.transform = tcss; E.lastTransform = tcss; }
@@ -5553,8 +5636,8 @@ crop: { title: 'Crop', build: function (body){
     if (op !== E.lastOpacity){ em.style.opacity = op; E.lastOpacity = op; }
     if (photo){ if (!m.paused) m.pause(); } else if (movieReady() && !E.swapping && !skipMedia){
       if (s.video){
-        var target = s.video.movieMs / 1000, rate = s.video.clip.speed || 1;
-        var rev = !!s.video.clip.reverse;   // a video element cannot play backwards: for a reversed clip it is stepped from picture to picture
+        var target = rcOk ? window.NakiReversePreview.copyTime(rc.range, s.video.movieMs) / 1000 : s.video.movieMs / 1000, rate = s.video.clip.speed || 1;   // Naki:reverse-preview
+        var rev = !!s.video.clip.reverse && !rcOk;   // a video element cannot play backwards: for a reversed clip it is stepped from picture to picture
         if (E.playing && s.video.type === 'video' && !rev){
           if (rate !== E.lastRate){ try { m.playbackRate = rate; } catch (e) {} E.lastRate = rate; }
           if (m.paused){ var pr = m.play(); if (pr && pr.catch) pr.catch(function (){}); }
@@ -5571,7 +5654,7 @@ crop: { title: 'Crop', build: function (body){
     syncStickers(); syncOverlays(); syncHandles(); syncSfx(s); syncFx(); syncTransition(m, s, vc); syncScopes(); syncLayout(m, photo ? null : vc, css); syncGrade(m, photo ? null : vc, css);
     var ms = null, vo = null, mu = null;
     s.audio.forEach(function (a){ if (a.role === 'movieSound') ms = a; else if (a.role === 'voice') vo = a; else if (a.role === 'music') mu = a; });
-    h.setMovieGain(ms && !ms.clip.reverse ? ms.gain : 0);
+    h.setMovieGain(ms && (!ms.clip.reverse || rcOk) ? ms.gain : 0);   // Naki:reverse-preview: the copy carries the reversed sound
     if (!h.simple && h.getCtx && h.getCtx() && m.volume !== 1) { try { m.volume = 1; } catch (e) {} }   // Naki:overlay-playback: Web Audio sets the loudness; the element itself must be at full volume
     var ac0 = h.getCtx && h.getCtx();   // Naki:sound-resume: wake Web Audio up if the phone put it to sleep (an overlay with sound can do that)
     if (E.playing && ac0 && ac0.state && ac0.state !== 'running' && ac0.resume && !E.resuming){ E.resuming = true; try { var rp0 = ac0.resume(); if (rp0 && rp0.then) rp0.then(function (){ E.resuming = false; }, function (){ E.resuming = false; }); else E.resuming = false; } catch (e) { E.resuming = false; } }

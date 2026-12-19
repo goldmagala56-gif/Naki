@@ -71,7 +71,7 @@ ok('the back arrow lets go of the clip as well', () => {
 ok('Reverse is one tap, shows as on, and tells you about the preview once', () => {
   NakiEditor.select(playClip().id); toasts.length = 0; grp('motion'); click('#edReverse');
   assert.strictEqual(playClip().reverse, true); assert.strictEqual(cur().tracks[1].clips.find(c => c.start === 4000).reverse, true, 'its sound too');
-  assert($('#edReverse').className.includes('on')); assert(toasts.some(t => /choppy/.test(t)));
+  assert($('#edReverse').className.includes('on')); assert(toasts.some(t => /Reversing/.test(t)));
   click('#edReverse'); assert.strictEqual(playClip().reverse, undefined); assert(!$('#edReverse').className.includes('on')); key('Escape');
   NakiEditor.seek(1000); click('#edTool_edit'); toasts.length = 0; grp('motion'); click('#edReverse'); assert(toasts.some(t => /paused picture/.test(t)), 'a paused picture cannot be reversed'); click('#edBack');
 });

@@ -265,8 +265,9 @@ var JOINT_MS = 40;
 function jointTouches(tr, c, side){
   var sp = c.speed || 1;
   for (var i = 0; i < tr.clips.length; i++){
-    var x = tr.clips[i]; if (x === c || x.id === c.id || (x.asset || 'movie') !== (c.asset || 'movie') || x.reverse || c.reverse) continue;
+    var x = tr.clips[i]; if (x === c || x.id === c.id || (x.asset || 'movie') !== (c.asset || 'movie') || !!x.reverse !== !!c.reverse) continue;   // Naki:reverse-curve
     var xs = x.speed || 1;
+    if (c.reverse){ if (side < 0 ? (Math.abs(x.start + x.dur - c.start) <= 2 && Math.abs(c.in + c.dur * sp - x.in) <= 60) : (Math.abs(c.start + c.dur - x.start) <= 2 && Math.abs(x.in + x.dur * xs - c.in) <= 60)) return true; continue; }
     if (side < 0 ? (Math.abs(x.start + x.dur - c.start) <= 2 && Math.abs(x.in + x.dur * xs - c.in) <= 60) : (Math.abs(c.start + c.dur - x.start) <= 2 && Math.abs(c.in + c.dur * sp - x.in) <= 60)) return true;
   }
   return false;
@@ -418,8 +419,8 @@ function setClipSpeed(p, id, speed){
 
 // "Fade through black" at the start and/or end of a picture clip (ms). Sound is not touched.
 function setVFade(p, id, patch){
-  var q = cloneProject(p), f = findClip(q, id); if (!f || f.track.kind !== 'video') return p;
-  var maxF = Math.min(1500, Math.floor(f.clip.dur / 2));
+  var q = cloneProject(p), f = findClip(q, id); if (!f || (f.track.kind !== 'video' && f.track.kind !== 'overlay')) return p;   // Naki:overlay-look: overlays fade the same way
+  var maxF = Math.min(f.track.kind === 'overlay' ? 3000 : 1500, Math.floor(f.clip.dur / 2));
   ['vFadeIn', 'vFadeOut'].forEach(function (k){ if (patch[k] !== undefined){ var v = Math.max(0, Math.min(maxF, Math.round(+patch[k] || 0))); if (v) f.clip[k] = v; else delete f.clip[k]; } });
   return finish(q);
 }
@@ -879,12 +880,31 @@ function setKeyframeSeries(p, id, series){
 // Plays a movie clip backwards: the same stretch of the movie, last picture first. Its linked movie sound is
 // reversed with it. A paused picture has nothing to play backwards. on = true / false, or leave out to switch.
 function setReverse(p, id, on){
-  var f = findClip(p, id); if (!f || f.track.kind !== 'video' || f.clip.type !== 'video' || (f.clip.asset && f.clip.asset !== 'movie')) return p;
+  var f = findClip(p, id); if (!f || f.track.kind !== 'video' || f.clip.type !== 'video') return p;   // Naki:reverse-preview: added videos too
   var want = on === undefined ? !f.clip.reverse : !!on;
   if (want === !!f.clip.reverse) return p;
   var q = cloneProject(p);
+  if (f.clip.curve){   // Naki:reverse-curve: the whole speed-curve group turns round together
+    var grp = curvePieces(q, f.clip.curve.g);
+    if (grp.length && flipCurveGroup(q, grp, want)) return finish(q);
+  }
   linkedIds(q, id).forEach(function (cid){ var c = findClip(q, cid).clip; if (want) c.reverse = true; else delete c.reverse; });
   return finish(q);
+}
+
+// Naki:reverse-curve: a speed curve is a row of pieces, each with its own speed, side by side on the timeline. Reversing it keeps every piece in its slot and at its
+// speed, and re-points where each one reads: the first slot reads the END of the stretch, the next one the part before it, and so on. Turning back does the opposite.
+function flipCurveGroup(q, pieces, want){
+  var L = pieces.map(function (c){ return Math.round(c.dur * (c.speed || 1)); }), total = L.reduce(function (a, b){ return a + b; }, 0), i, cum;
+  var S = want ? pieces[0].in : pieces[pieces.length - 1].in;   // the stretch starts at the smallest 'in': the first piece going forwards, the last one going backwards
+  if (!(S >= 0)) return false;
+  var ins = [];
+  for (i = 0, cum = 0; i < pieces.length; i++){ cum += L[i]; ins.push(want ? S + total - cum : S + cum - L[i]); }
+  for (i = 0; i < ins.length; i++) if (ins[i] < 0) return false;
+  pieces.forEach(function (pc, k){
+    linkedIds(q, pc.id).forEach(function (cid){ var c = findClip(q, cid).clip; c.in = ins[k]; if (want) c.reverse = true; else delete c.reverse; });
+  });
+  return true;
 }
 
 // ---------- groups ----------
@@ -1370,11 +1390,11 @@ function closeGaps(p, atMs){
 // Can b (the clip right after a) become part of a? True when it is the same movie, the same speed and look, and it carries on exactly
 // where a stopped (so it is the same as before a split).
 function canMerge(a, b){
-  if (a.type !== b.type || a.asset !== b.asset || a.type === 'text' || a.reverse || b.reverse || clipEnd(a) !== b.start) return false;
+  if (a.type !== b.type || a.asset !== b.asset || a.type === 'text' || !!a.reverse !== !!b.reverse || clipEnd(a) !== b.start) return false;   // Naki:reverse-curve
   var sp = a.speed || 1;
   if (sp !== (b.speed || 1) || (a.volume != null ? a.volume : 1) !== (b.volume != null ? b.volume : 1)) return false;
   if (a.type === 'freeze'){ if (a.in !== b.in) return false; }
-  else if (Math.abs(a.in + a.dur * sp - b.in) > 2) return false;
+  else if (a.reverse ? Math.abs(b.in + b.dur * sp - a.in) > 2 : Math.abs(a.in + a.dur * sp - b.in) > 2) return false;   // reversed: the later piece reads the part BEFORE the earlier one
   if (JSON.stringify([a.filter || null, a.opacity, a.transform || null, a.crop || null, a.stabilize || null, !!a.smooth]) !== JSON.stringify([b.filter || null, b.opacity, b.transform || null, b.crop || null, b.stabilize || null, !!b.smooth])) return false;
   if (JSON.stringify(a.afx || null) !== JSON.stringify(b.afx || null)) return false;
   if (JSON.stringify(a.grade || null) !== JSON.stringify(b.grade || null)) return false;
@@ -1396,6 +1416,7 @@ function mergeInto(a, b){
   }
   a.fadeOut = b.fadeOut || 0; a.fadeOutOff = b.fadeOutOff || 0;
   if (b.vFadeOut) a.vFadeOut = b.vFadeOut; else delete a.vFadeOut;
+  if (a.reverse && a.type !== 'freeze' && a.type !== 'text') a.in = b.in;   // Naki:reverse-curve: the joined clip's stretch starts where the later piece's did
   a.dur += b.dur;
 }
 // Join: pulls the next clip up against this one when there is a gap, and when the two carry on from each other (a split that was
@@ -1704,13 +1725,21 @@ function setOverlayFlip(p, id){
   return finish(q);
 }
 // patch = { brightness 0.4..1.6, contrast 0.4..1.6, saturate 0..2 }: only what is mentioned changes. All neutral = the look is removed.
-function setOverlayLook(p, id, patch){
+function setOverlayLook(p, id, patch){   // Naki:overlay-look: same keys and ranges as setFilter (the ones look.js can draw)
   var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen) return p;
   var q = cloneProject(p), c = findClip(q, id).clip, l = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}, patch || {});
   l.brightness = r3(Math.max(0.4, Math.min(1.6, +l.brightness || 1))); l.contrast = r3(Math.max(0.4, Math.min(1.6, +l.contrast || 1))); l.saturate = r3(Math.max(0, Math.min(2, l.saturate == null ? 1 : +l.saturate)));
-  if (Math.abs(l.brightness - 1) < 0.001 && Math.abs(l.contrast - 1) < 0.001 && Math.abs(l.saturate - 1) < 0.001) delete c.look; else c.look = l;
+  var neutral = Math.abs(l.brightness - 1) < 0.001 && Math.abs(l.contrast - 1) < 0.001 && Math.abs(l.saturate - 1) < 0.001;
+  var RANGE = { warmth: [-1, 1], sharpen: [0, 1], vignette: [0, 1], matte: [0, 1] };
+  Object.keys(RANGE).forEach(function (k){
+    var v = +l[k]; if (isNaN(v)) v = 0; v = r3(Math.max(RANGE[k][0], Math.min(RANGE[k][1], v)));
+    if (Math.abs(v) < 0.001) delete l[k]; else { l[k] = v; neutral = false; }
+  });
+  if (neutral) delete c.look; else c.look = l;
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
+// The colour look of any clip: a picture clip keeps it in filter, an overlay in look (same keys). Null when there is none.
+function clipLook(c){ return (c && (c.filter || c.look)) || null; }
 // The file behind an overlay was swapped (same kind: video for video, photo for photo). Everything else on the clip stays; a video that is now shorter is trimmed to fit.
 function replaceOverlayAsset(p, id, info){
   info = info || {}; var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || f.clip.cut || !f.clip.asset) return p;
@@ -1725,6 +1754,18 @@ function replaceOverlayAsset(p, id, info){
   return finish(q);
 }
 // Naki:overlay-rest: crop, reverse, stabilise, sound and freeze for overlays
+// Naki:overlay-deco: rounded corners, a border and a drop shadow. patch = { r 0..0.5, bw 0..0.15, bc '#rrggbb', sa 0..1, sb 0..0.3, sd 0..0.3, sg degrees, sc '#rrggbb' } or { reset: true }.
+// Sizes are fractions of the overlay's shorter side. No corners, no border and no shadow = the style is removed.
+function setOverlayDeco(p, id, patch){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip; patch = patch || {};
+  if (patch.reset){ if (!c.deco) return p; delete c.deco; return finish(q); }
+  var d = Object.assign({ r: 0, bw: 0, bc: '#ffffff', sa: 0, sb: 0.05, sd: 0.04, sg: 45, sc: '#000000' }, c.deco || {}), cl = function (v, a, b){ return Math.max(a, Math.min(b, +v || 0)); }, hx = function (v, dflt){ var m = /^#?([0-9a-f]{6})$/i.exec(String(v == null ? '' : v).trim()); return m ? '#' + m[1].toLowerCase() : dflt; };
+  ['r', 'bw', 'bc', 'sa', 'sb', 'sd', 'sg', 'sc'].forEach(function (k){ if (patch[k] !== undefined) d[k] = patch[k]; });
+  d.r = r3(cl(d.r, 0, 0.5)); d.bw = r3(cl(d.bw, 0, 0.15)); d.sa = r3(cl(d.sa, 0, 1)); d.sb = r3(cl(d.sb, 0, 0.3)); d.sd = r3(cl(d.sd, 0, 0.3)); d.sg = Math.round(cl(d.sg, -180, 180)); d.bc = hx(d.bc, '#ffffff'); d.sc = hx(d.sc, '#000000');
+  if (d.r < 0.001 && d.bw < 0.001 && d.sa < 0.001) delete c.deco; else c.deco = d;
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
 function ovVideo(p, id){ var f = findClip(p, id); return (f && f.track.kind === 'overlay' && !f.clip.gen && f.clip.type === 'video') ? f : null; }
 // patch = { l, r, t, b } (how much to cut off each side, 0 to 0.9). Mentioned sides change; all zero removes the crop. Not with Remove BG.
 function setOverlayCrop(p, id, patch){
@@ -2231,7 +2272,7 @@ function speedCurveOf(p, id){
 }
 // pts = the curve. n (optional) = how many pieces a clip is cut into the first time (4 to 32, 16 usually, never pieces shorter than 0.12 s).
 function setSpeedCurve(p, id, pts, n){
-  var f = findClip(p, id); if (!f || f.track.role !== 'movie' || f.clip.type !== 'video' || f.clip.reverse || !_CV) return p;
+  var f = findClip(p, id); if (!f || f.track.role !== 'movie' || f.clip.type !== 'video' || !_CV) return p;   // Naki:reverse-curve: a reversed clip can have a curve too
   var cp = _CV.clean(pts); if (!cp) return p;
   var q = cloneProject(p), c0 = findClip(q, id).clip, g = c0.curve && c0.curve.g;
   if (!g){
@@ -2658,7 +2699,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
-  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, addDrawing: addDrawing, clipToOverlay: clipToOverlay, setBackgroundImage: setBackgroundImage, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
+  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, addDrawing: addDrawing, clipToOverlay: clipToOverlay, setBackgroundImage: setBackgroundImage, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, clipLook: clipLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayDeco: setOverlayDeco, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
   keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, keyframeSegment: keyframeSegment, segmentEase: segmentEase, setSegmentEase: setSegmentEase, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, restackClip: restackClip, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,

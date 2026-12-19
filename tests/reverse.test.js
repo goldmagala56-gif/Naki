@@ -65,7 +65,7 @@ ok('the export plan marks reversed parts; movieStart is then where the stretch S
   assert.deepStrictEqual([cut[1].movieStart, cut[1].sessionEnd - cut[1].sessionStart], [0, 16000], 'the second piece is the start of it');
   assert.strictEqual(PL.projectToPlan(P.setClipSpeed(P.setReverse(base, A.id), A.id, 2)).video.find(v => v.sessionStart === 4000).speed, 2);
 });
-ok('the fast engine leaves reversed clips to the ffmpeg engine', () => {
-  assert.strictEqual(W.canRender(PL.projectToPlan(base)), true); assert.strictEqual(W.canRender(PL.projectToPlan(rev)), false);
+ok('the fast engine makes reversed clips at normal speed; speed changes still go to ffmpeg', () => {
+  assert.strictEqual(W.canRender(PL.projectToPlan(base)), true); assert.strictEqual(W.canRender(PL.projectToPlan(rev)), true, 'reversed clips at normal speed are made by the fast engine'); assert.strictEqual(W.canRender(PL.projectToPlan(P.setClipSpeed(rev, A.id, 2))), false, 'reverse + speed still goes to ffmpeg');   // Naki:fast-reverse
 });
 console.log('\n' + n + ' checks passed');

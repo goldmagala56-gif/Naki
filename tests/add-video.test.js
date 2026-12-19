@@ -53,8 +53,8 @@ ok('freeze frame of an added video holds a picture of that video, not of the ori
   assert.deepStrictEqual([fr.asset, fr.in, fr.start, fr.dur], ['v1', 2000, 14000, 2000]);
   const f0 = P.insertFreeze(base, 3000, 1000); assert.strictEqual(lane(f0).clips.find(c => c.type === 'freeze').asset, 'movie');
 });
-ok('reverse is refused on an added video, and replacing the movie only looks at the original', () => {
-  const out = {}, p = P.addVideoClip(base, info, out); assert.strictEqual(P.setReverse(p, out.id), p); assert.notStrictEqual(P.setReverse(p, 'vA'), p);
+ok('reverse works on an added video, and replacing the movie only looks at the original', () => {
+  const out = {}, p = P.addVideoClip(base, info, out); assert.notStrictEqual(P.setReverse(p, out.id), p, 'an added video can play backwards now'); assert.notStrictEqual(P.setReverse(p, 'vA'), p);
   assert.strictEqual(P.movieNeeded(p), P.movieNeeded(base), 'an added video does not count as "movie used"');
 });
 

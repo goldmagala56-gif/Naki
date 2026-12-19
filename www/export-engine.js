@@ -485,6 +485,34 @@ function planToJobs(plan, movieInfo, opts) {
     parts.push('fps=' + FPS, "zoompan=z='" + ex('zoom', t.zoom || 1) + "':x='(iw-iw/zoom)/2*(1+(" + ex('x', t.x || 0) + "))':y='(ih-ih/zoom)/2*(1+(" + ex('y', t.y || 0) + "))':d=1:s=" + sw + 'x' + sh + ':fps=' + FPS);
     return parts.join(',');
   }
+/* Naki:overlay-deco begin */
+// Rounded corners, a border and a drop shadow for one overlay, as ffmpeg filters (rgba in, rgba out, centred: the frame only grows evenly on all sides).
+// D = { r, bw, bc, sa, sb, sd, sg, sc } (all sizes are fractions of the overlay's shorter side); ow, oh = the overlay's size in pixels.
+function ovDecoFilters(D, ow, oh) {
+  var cl = function (v, a, b) { return Math.max(a, Math.min(b, v)); }, m = Math.max(2, Math.min(ow, oh));
+  var r = cl((D.r || 0) * m, 0, m / 2), bw = Math.round(cl(D.bw || 0, 0, 0.15) * m), sa = cl(D.sa || 0, 0, 1), B = cl(D.sb || 0, 0, 0.3) * m;
+  var ang = (D.sg == null ? 45 : D.sg) * Math.PI / 180, dist = cl(D.sd || 0, 0, 0.3) * m, dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist;
+  var shadow = sa > 0.001;
+  if (r < 0.5 && !bw && !shadow) return [];
+  var M = 2 * Math.ceil((bw + (shadow ? Math.ceil(B + Math.max(Math.abs(dx), Math.abs(dy))) : 0)) / 2), f = [];
+  if (M > 0) f.push('pad=w=iw+' + 2 * M + ':h=ih+' + 2 * M + ':x=' + M + ':y=' + M + ':color=black@0');
+  var rgb = function (h, d) { var q = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); var n = parseInt(q ? q[1] : d, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  var BC = rgb(D.bc, 'ffffff'), SC = rgb(D.sc, '000000');
+  var HW = '((W-' + 2 * M + ')/2)', HH = '((H-' + 2 * M + ')/2)', R = 'min(' + r.toFixed(3) + ',min(' + HW + ',' + HH + '))';
+  // signed distance from the edge of a rounded box (negative inside), box = the picture grown by ex pixels, moved by (ox, oy)
+  var sd = function (ox, oy, ex) {
+    var a = '(' + HW + '+' + ex + ')', b = '(' + HH + '+' + ex + ')', rr = '(' + R + '+' + ex + ')';
+    var qx = '(abs(X+0.5-W/2-(' + ox + '))-(' + a + '-' + rr + '))', qy = '(abs(Y+0.5-H/2-(' + oy + '))-(' + b + '-' + rr + '))';
+    return '(hypot(max(' + qx + ',0),max(' + qy + ',0))+min(max(' + qx + ',' + qy + '),0)-' + rr + ')';
+  };
+  var ci = 'clip(0.5-' + sd(0, 0, 0) + ',0,1)', co = bw > 0 ? 'clip(0.5-' + sd(0, 0, bw) + ',0,1)' : ci;
+  var s = shadow ? '(' + sa.toFixed(3) + '*clip(0.5-' + sd(dx.toFixed(2), dy.toFixed(2), bw) + '/(2*' + Math.max(B, 0.5).toFixed(2) + '),0,1))' : '0';
+  var chan = function (c, i) { return bw > 0 ? co + '*(' + ci + '*' + c + '(X,Y)+(1-' + ci + ')*' + BC[i] + ')+(1-' + co + ')*' + SC[i] : ci + '*' + c + '(X,Y)+(1-' + ci + ')*' + SC[i]; };
+  var A1 = '(' + ci + '*alpha(X,Y)/255)', a = '255*(' + A1 + '+(1-' + A1 + ')*(' + (bw > 0 ? co + '*(1-' + ci + ')+' : '') + s + '*(1-' + co + ')))';
+  f.push("geq=r='" + chan('r', 0) + "':g='" + chan('g', 1) + "':b='" + chan('b', 2) + "':a='" + a + "'");
+  return f;
+}
+/* Naki:overlay-deco end */
   // One overlay laid over a picture part: cut to the part, sized, turned and faded (changing over time when it has keyframes) and placed.
   var ovRvN = 0;   // Naki:overlay-reverse: numbers the reversed pieces of overlays
   function overlayParts(o, sp) {
@@ -500,9 +528,9 @@ function planToJobs(plan, movieInfo, opts) {
     }
     var src = o.kind === 'image' ? ['-loop', '1', '-framerate', String(FPS), '-t', len, '-i', o.gen ? o.asset + '.png' : o.asset + '.in']
       : (rvOv ? rvOv.sourceArgs : ['-ss', iss, '-t', ilen, '-i', o.asset + '.in']);
-    var shift = o.startMs - sp.sessionStart, kf = o.kf || {}, asp = o.w > 0 && o.h > 0 ? o.h / o.w : 9 / 16;
+    var shift = (o.startMs - sp.sessionStart) / 1000, kf = o.kf || {}, asp = o.w > 0 && o.h > 0 ? o.h / o.w : 9 / 16;
     if (o.crop) asp *= o.crop.h / o.crop.w;   // Naki:overlay-rest
-    var anim = function (k, tv) { return kf[k] && kf[k].length ? _NA.kfExpr(kf[k], shift, 1, tv || 't') : null; };
+    var anim = function (k, tv) { return kf[k] && kf[k].length ? _NA.kfExpr(kf[k], shift * 1000, 1, tv || 't') : null; };
     var size = anim('size'), rot = anim('rot'), op = anim('opacity', 'T'), x = anim('x'), y = anim('y'), f = [];
     if (o.kind !== 'image' && o.stab > 0) { var sr = Math.max(4, Math.min(64, Math.round(8 + 56 * o.stab))); f.push('deshake=rx=' + sr + ':ry=' + sr + ':edge=mirror:blocksize=8:contrast=125'); }   // Naki:overlay-rest
     if (o.reverse && o.kind !== 'image' && !rvOv) f.push('reverse');
@@ -514,15 +542,25 @@ function planToJobs(plan, movieInfo, opts) {
     if (size) f.push("scale=w='trunc(" + width + '*(' + size + ")/2)*2':h='trunc(" + width + '*(' + size + ')*' + asp.toFixed(5) + "/2)*2':eval=frame");
     else f.push('scale=' + Math.max(2, Math.round(width * o.size / 2) * 2) + ':' + Math.max(2, Math.round(width * o.size * asp / 2) * 2));
     f.push('format=rgba');
+    if (o.look && _LK && _LK.extras) {   // Naki:overlay-look: warmth, sharpen, faded, vignette, each kept see-through-safe (the picture line's versions drop the alpha)
+      var lx = _LK.extras(o.look);
+      if (lx.warmth) f.push(_LK.ffmpegExtras({ warmth: lx.warmth })[0].replace(',format=yuv420p', ''));
+      if (lx.sharpen) f.push('format=yuva420p,' + _LK.ffmpegExtras({ sharpen: lx.sharpen })[0] + ',format=rgba');
+      if (lx.matte) f.push('format=yuva420p,' + _LK.ffmpegExtras({ matte: lx.matte })[0] + ',format=rgba');
+      if (lx.vignette) { var vg = 'pow(cos(min(1.5,' + _LK.vignetteAngle(lx.vignette).toFixed(4) + '*hypot(X-W/2,Y-H/2)/hypot(W/2,H/2))),4)'; f.push("geq=r='r(X,Y)*" + vg + "':g='g(X,Y)*" + vg + "':b='b(X,Y)*" + vg + "':a='alpha(X,Y)'"); }
+    }
     var preN = f.length;
     var maskP = null;   // Naki:mask-ui: an animated overlay mask
-    if (o.mask && o.kf && _NA) ['x', 'y', 'w', 'h', 'rot', 'feather'].forEach(function (k) { var pts = o.kf['mk_' + k]; if (pts && pts.length) { maskP = maskP || {}; maskP[k] = _NA.kfExpr(pts, shift, 1, 'T'); } });
+    if (o.mask && o.kf && _NA) ['x', 'y', 'w', 'h', 'rot', 'feather'].forEach(function (k) { var pts = o.kf['mk_' + k]; if (pts && pts.length) { maskP = maskP || {}; maskP[k] = _NA.kfExpr(pts, shift * 1000, 1, 'T'); } });
     var maskX = o.mask && _FX ? _FX.maskAlphaExpr(o.mask, maskP) : null;
     if (maskX) f.push("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(" + maskX + ")'");
+    if (o.deco && !o.gen) ovDecoFilters(o.deco, Math.max(2, Math.round(width * o.size / 2) * 2), Math.max(2, Math.round(width * o.size * asp / 2) * 2)).forEach(function (x) { f.push(x); });   // Naki:overlay-deco: corners, border, shadow (turned with the overlay)
     if (rot) f.push("rotate=a='(" + rot + ")*PI/180':c=none:ow='hypot(iw,ih)':oh=ow");
     else if (o.rot) { var rad = (o.rot * Math.PI / 180).toFixed(5); f.push('rotate=a=' + rad + ":c=none:ow='rotw(" + rad + ")':oh='roth(" + rad + ")'"); }
     if (op) f.push("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(" + op + ")'");
     else if (o.opacity != null && o.opacity < 1) f.push('colorchannelmixer=aa=' + o.opacity.toFixed(3));
+    if (o.vFadeIn) f.push('fade=t=in:st=' + shift.toFixed(3) + ':d=' + (o.vFadeIn / 1000).toFixed(3) + ':alpha=1');   // Naki:overlay-look: fade to see-through, timed from where the overlay really starts / ends
+    if (o.vFadeOut) f.push('fade=t=out:st=' + ((o.startMs + o.durMs - sp.sessionStart) / 1000 - o.vFadeOut / 1000).toFixed(3) + ':d=' + (o.vFadeOut / 1000).toFixed(3) + ':alpha=1');
     var cutIn = o.cut && o.cut.raw && o.cut.mw ? ['-ss', iss, '-t', ilen, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', o.cut.mw + 'x' + o.cut.mh, '-framerate', String(o.cut.fps), '-i', o.cut.raw] : null;   // Naki:video-cutout
     return { spd: spd, cutIn: cutIn, pre: f.slice(0, preN).join(','), post: f.slice(preN).join(','), blend: o.blend, inputs: src, chain: f.join(','), x: 'main_w*(' + (x || o.x) + ')-overlay_w/2', y: 'main_h*(' + (y || o.y) + ')-overlay_h/2', a: a, b: b };
   }
@@ -541,7 +579,7 @@ function planToJobs(plan, movieInfo, opts) {
     if (sp.type === 'play') {
       var speed = sp.speed && sp.speed !== 1 ? sp.speed : 1;
       if (sp.reverse) {
-        var rv = _RV.reversePicture(sp, { id: id, nFrames: nFrames, width: width, height: height, speed: speed, fitChain: transformFit(sp), enc: enc, ts: ts, clampSec: clampSec, chunkFrames: opts.reverseChunkFrames });
+        var rv = _RV.reversePicture(sp, { id: id, nFrames: nFrames, width: width, height: height, speed: speed, fitChain: transformFit(sp), enc: enc, ts: ts, clampSec: function (ms) { return clampFor(sp, ms); }, chunkFrames: opts.reverseChunkFrames, input: fileOf(sp) });   // Naki:reverse-preview
         rv.jobs.forEach(function (j) { jobs.push(j); });
         jobs.push({ label: 'picture ' + (i + 1), produces: vfile, files: rv.files, cleanup: rv.chunks,
           args: pictureArgs(rv.sourceArgs, 'null', nFrames, vfile, sp, spanSec, 1, 1, 0, sp.movieStart >= 100) });

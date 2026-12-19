@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="booting">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#111b24">
+<meta name="theme-color" content="#0c0d0f">
 <meta name="naki-build" content="__BUILD__">
 <meta name="description" content="Narrate a movie live. Pause to explain. Works offline.">
 <link rel="manifest" href="manifest.webmanifest">
@@ -16,7 +16,45 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Naki">
 <title>Naki</title>
-<link rel="stylesheet" href="editor.css">
+<style id="splash-css">
+/* ---- launch screen + motion (Naki) ---- */
+html.booting,html.booting body{background:#111b24}
+html.booting body>*:not(#splash){visibility:hidden}
+#splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;
+  background:#111b24;color:#f3eee3;transition:opacity .45s ease,transform .45s ease}
+#splash.out{opacity:0;transform:scale(1.05);pointer-events:none}
+#splash .sp-tile{width:120px;height:120px;display:block;animation:spTile .7s cubic-bezier(.2,.85,.25,1) both}
+.sp-n{transform-box:fill-box;transform-origin:50% 100%;animation:spN .6s .16s cubic-bezier(.2,.85,.25,1) both}
+.sp-dot{transform-box:fill-box;transform-origin:50% 50%;animation:spDot .65s .52s cubic-bezier(.3,1.7,.5,1) both,spBreath 1.8s 1.2s ease-in-out infinite}
+.sp-word{font:700 15px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.42em;text-indent:.42em;text-transform:uppercase;color:#cfd6dd;animation:spUp .5s .7s ease-out both}
+.sp-tag{font:500 13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#7f8f9d;letter-spacing:.04em;margin-top:-6px;animation:spUp .6s 1.25s ease-out both}
+.sp-bar{position:relative;width:110px;height:3px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;animation:spFade .4s .9s both}
+.sp-bar i{position:absolute;top:0;bottom:0;width:42%;border-radius:3px;background:#ff9f1c;animation:spBar 1.25s .9s ease-in-out infinite}
+@keyframes spTile{from{opacity:.0;transform:scale(.9)}to{opacity:1;transform:none}}
+@keyframes spN{from{opacity:0;transform:translateY(14%) scaleY(.82)}to{opacity:1;transform:none}}
+@keyframes spDot{from{opacity:0;transform:scale(0)}to{opacity:1;transform:scale(1)}}
+@keyframes spBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+@keyframes spUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes spFade{from{opacity:0}to{opacity:1}}
+@keyframes spBar{0%{left:-45%}100%{left:105%}}
+/* the app comes in after the launch screen, and screens fade in instead of snapping */
+@keyframes appIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes sheetIn{from{opacity:0;transform:translateY(22px) scale(.98)}to{opacity:1;transform:none}}
+html.entered main,html.entered .top{animation:appIn .5s ease-out both}
+html.entered .rail,html.entered .bottomnav{animation:fadeIn .5s ease-out both}
+#view-home:not([hidden]),#view-check:not([hidden]),#view-work:not([hidden]){animation:viewIn .26s ease-out}
+#editor:not([hidden]){animation:fadeIn .22s ease-out}
+.veil:not([hidden]),.modalWrap:not([hidden]){animation:fadeIn .2s ease-out}
+.veil:not([hidden]) .sheet,.modalWrap:not([hidden]) .modalCard{animation:sheetIn .28s cubic-bezier(.2,.85,.25,1)}
+@media (prefers-reduced-motion:reduce){
+  #splash *,#splash{animation:none!important;transition:opacity .2s!important}
+  html.entered main,html.entered .top,html.entered .rail,html.entered .bottomnav,#view-home,#view-check,#view-work,#editor,.veil,.sheet,.modalWrap,.modalCard{animation:none!important}
+}
+</style>
+
+<link rel="stylesheet" href="editor.css" media="print" onload="this.media='all'">
 <style>
 :root{
   --ink:#172938; --panel:#192733; --panel-2:#20313f; --line:#2f4556;
@@ -105,7 +143,7 @@ input[type=range]{accent-color:var(--mango);height:32px}
 /* icon-based navigation: circular icon buttons with a small caption underneath, used for
    Studio/Preview transport controls, so the main controls read as an app toolbar rather
    than a stack of big colored text buttons. */
-.btn[aria-pressed="true"]{background:var(--mango);color:#1d1300;border-color:transparent}
+.btn[aria-pressed="false"]{background:var(--mango);color:#1d1300;border-color:transparent}
 .icon-btn{display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;
   background:var(--panel-2);color:var(--chalk);cursor:pointer;touch-action:manipulation;flex:none;padding:0}
 .icon-btn svg{width:46%;height:46%;display:block}
@@ -141,29 +179,390 @@ details.opts summary{cursor:pointer;font-weight:650;padding:10px 0}
   #movie{max-height:70vh}
 }
 </style>
-<link rel="stylesheet" href="fonts/fonts.css">
-<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="theme.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="newui.css" media="print" onload="this.media='all'">
+<style id="home-css">
+/* ---- Home: a calmer, CapCut-style start screen ---- */
+html[data-view="home"] body{background:radial-gradient(900px 380px at 16% -80px,rgba(46,230,214,.11),transparent 70%),radial-gradient(700px 320px at 96% -60px,rgba(255,159,28,.07),transparent 70%),var(--ink)}
+html[data-view="home"] .top{background:transparent;border-bottom:0}
+html[data-view="home"] .top .brand{display:flex;align-items:center;gap:10px;letter-spacing:-.01em}
+html[data-view="home"] .top .brand::before{content:"";width:30px;height:30px;border-radius:9px;background:url(icon.svg) center/cover;flex:none}
+@media (min-width:900px){html[data-view="home"] .top .brand::before{display:none}}
+#view-home{max-width:1100px;margin:0 auto}
+#view-home .hm-intro h1{font-size:32px;line-height:1.1;letter-spacing:-.025em;margin:8px 0 8px}
+#view-home .hm-intro .lead{font-size:15px;color:var(--dim);max-width:52ch;margin:0 0 22px}
+.hm-actions{display:grid;gap:14px;grid-template-columns:1fr 1fr}
+.hm-actions .hm-card.pri{grid-column:1/-1}
+@media (min-width:900px){.hm-actions{grid-template-columns:1.5fr 1fr 1fr}.hm-actions .hm-card.pri{grid-column:auto}}
+.hm-actions .hm-card{appearance:none;-webkit-appearance:none;text-align:left;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:20px;
+  min-height:150px;margin:0;padding:18px;border-radius:20px;border:1px solid var(--line);background:linear-gradient(160deg,#1b1e23,#121417);color:var(--chalk);cursor:pointer;
+  transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;touch-action:manipulation}
+.hm-actions .hm-card:hover{border-color:var(--line-2);transform:translateY(-2px);box-shadow:0 16px 36px rgba(0,0,0,.38)}
+.hm-actions .hm-card:active{transform:scale(.985)}
+.hm-ic{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:rgba(255,255,255,.07);color:var(--chalk);flex:none;position:relative;z-index:1}
+.hm-ic svg{width:24px;height:24px}
+.hm-ic.amber{background:rgba(255,159,28,.15);color:#ffab2e}
+.hm-tx{position:relative;z-index:1}
+.hm-tx b{display:block;font-size:17px;letter-spacing:-.01em}
+.hm-tx small{display:block;margin-top:4px;color:var(--dim);font-size:13px;line-height:1.35}
+.hm-actions .hm-card.pri{background:linear-gradient(135deg,#3bf2e2 0%,#19c6b8 52%,#0f969d 100%);border-color:transparent;color:var(--on-accent)}
+.hm-actions .hm-card.pri:hover{box-shadow:0 18px 44px rgba(46,230,214,.25)}
+.hm-card.pri .hm-ic{background:rgba(3,32,29,.16);color:var(--on-accent)}
+.hm-card.pri .hm-tx small{color:rgba(3,32,29,.74)}
+.hm-card.pri::after{content:"";position:absolute;right:-46px;top:-56px;width:190px;height:190px;border-radius:50%;background:rgba(255,255,255,.17)}
+.hm-card.pri::before{content:"";position:absolute;right:46px;bottom:-70px;width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.1)}
+.hm-actions .hm-card.drop{border-style:dashed;border-color:var(--line-2);background:rgba(255,255,255,.02)}
+.hm-actions .hm-card.drop.over{border-color:var(--mango);background:rgba(46,230,214,.07)}
+@media (max-width:899px){
+  #view-home .hm-intro h1{font-size:28px}
+  .hm-actions .hm-card.pri{flex-direction:row;align-items:center;gap:16px;min-height:96px}
+  .hm-actions .hm-card{min-height:136px;padding:16px}
+}
+.hm-sec{display:flex;align-items:center;gap:12px;margin:34px 0 14px}
+#view-home .hm-sec h2{margin:0;font-size:18px;letter-spacing:-.01em;flex:1;display:flex;align-items:center;gap:8px}
+.hm-count{font-size:12px;font-weight:700;color:var(--dim);background:var(--panel-2);border-radius:999px;padding:2px 9px}
+.hm-count:empty{display:none}
+.hm-link{appearance:none;background:none;border:0;color:var(--dim);font-weight:650;font-size:13px;padding:8px 10px;border-radius:8px;cursor:pointer}
+.hm-link:hover{background:var(--panel-2);color:var(--chalk)}
+.hm-foot{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:30px;padding-top:14px;border-top:1px solid var(--line)}
+.hm-ver{margin:6px 0 0;opacity:.7}
+/* project cards */
+#sessList{grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));gap:22px 16px}
+.pj{min-width:0}
+@media (max-width:520px){#sessList{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px}}
+.pj{border:0;background:none;border-radius:0;overflow:visible}
+.pj:hover{border-color:transparent}
+.pj .th{border-radius:14px;border:1px solid rgba(255,255,255,.07);overflow:hidden;box-shadow:inset 0 -46px 40px -30px rgba(0,0,0,.6);background:linear-gradient(135deg,#25304f,#3b2a5e);transition:transform .18s ease,box-shadow .18s ease}
+.pj .th.g1{background:linear-gradient(135deg,#124a47,#1d6b4d)}.pj .th.g2{background:linear-gradient(135deg,#5a3418,#6b2530)}.pj .th.g3{background:linear-gradient(135deg,#243649,#16526b)}
+.pj .th:hover{transform:translateY(-2px);box-shadow:inset 0 -46px 40px -30px rgba(0,0,0,.6),0 14px 30px rgba(0,0,0,.4)}
+.pj .th::after{width:22px;height:25px;opacity:.6}
+.pj .th.has::after{display:none}
+.pj .dur{background:rgba(0,0,0,.62);backdrop-filter:blur(6px);border-radius:7px;padding:2px 7px;font-size:11.5px}
+.pj .kind{background:rgba(255,159,28,.9);color:#2a1700;border-radius:7px;font-size:10.5px;letter-spacing:.02em}
+.pj .pm{padding:10px 0 0 2px;gap:4px;align-items:flex-start}
+.pj .pm .t b{font-size:14px;font-weight:650}
+.pj .pm .t span{display:block;margin-top:2px;font-size:12.5px;color:var(--dim)}
+.pj .pm .mn{appearance:none;border:0;background:none;color:var(--dim);width:32px;height:32px;border-radius:50%;display:grid;place-items:center;cursor:pointer;flex:none;margin-top:-4px}
+.pj .pm .mn:hover{background:var(--panel-2);color:var(--chalk)}
+.pj .pm .mn svg{width:20px;height:20px}
+.hm-empty{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:40px 20px;border:1.5px dashed var(--line-2);border-radius:20px;color:var(--dim)}
+.hm-empty .hm-empty-ic{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:var(--panel-2);color:var(--dim);margin-bottom:8px}
+.hm-empty .hm-empty-ic svg{width:30px;height:30px}
+.hm-empty b{color:var(--chalk);font-size:16px}
+.pj-menu{position:fixed;z-index:70;min-width:200px;background:var(--panel-2);border:1px solid var(--line-2);border-radius:14px;padding:6px;box-shadow:0 20px 56px rgba(0,0,0,.6);animation:fadeIn .12s ease-out}
+.pj-menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:0 12px;border:0;background:none;color:var(--chalk);border-radius:9px;font-weight:600;font-size:14px;text-align:left;cursor:pointer}
+.pj-menu button:hover{background:var(--panel-3)}
+.pj-menu button.danger{color:#ff7a88}
+.pj-menu svg{width:18px;height:18px}
+</style>
+<style id="work-css">
+/* ---- Project screen: player on one side, tools as cards on the other ---- */
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+html[data-view="work"] .work{display:grid;gap:0;grid-template-columns:minmax(0,1fr);align-items:start}
+html[data-view="work"] .top{min-height:60px}
+.col-main{display:flex;flex-direction:column;gap:10px;padding:10px 14px 8px;position:sticky;top:60px;z-index:4;background:var(--ink)}
+.col-main .stage{margin:0;border-radius:18px;border:1px solid rgba(255,255,255,.08);box-shadow:0 18px 44px rgba(0,0,0,.45);align-self:auto;position:relative;top:auto}
+.col-main #movie{max-height:34vh;border-radius:0}
+.chip{backdrop-filter:blur(8px);background:rgba(12,13,15,.78);border:1px solid rgba(255,255,255,.1)}
+.count{background:rgba(12,13,15,.62);backdrop-filter:blur(4px)}
+/* player controls */
+.player{display:flex;flex-direction:column;gap:2px}
+.player .seekrow{gap:12px}
+.player .seekrow .num{font-size:12.5px;color:var(--dim);min-width:40px}
+.player .seekrow .num:last-child{text-align:right}
+.pl-ctl{display:flex;align-items:center;justify-content:center;gap:26px;padding:2px 0}
+.pl-btn{appearance:none;-webkit-appearance:none;border:0;background:none;color:var(--chalk);width:48px;height:48px;border-radius:50%;display:grid;place-items:center;position:relative;cursor:pointer;touch-action:manipulation;transition:background .12s,transform .08s}
+.pl-btn:hover{background:var(--panel-2)}
+.pl-btn:active{transform:scale(.92)}
+.pl-btn:disabled{opacity:.4;cursor:default}
+.pl-btn svg{width:30px;height:30px;grid-area:1/1}
+.pl-sub{grid-area:1/1;font-size:8px;font-weight:800;margin-top:1px;pointer-events:none;letter-spacing:-.02em}
+.pl-play{appearance:none;-webkit-appearance:none;border:0;width:58px;height:58px;border-radius:50%;background:var(--mango);color:var(--on-accent);display:grid;place-items:center;cursor:pointer;touch-action:manipulation;box-shadow:0 8px 22px rgba(46,230,214,.28);transition:transform .08s,filter .12s}
+.pl-play:hover{filter:brightness(1.08)}
+.pl-play:active{transform:scale(.94)}
+.pl-play:disabled{opacity:.4;cursor:default;box-shadow:none}
+.pl-play svg{width:28px;height:28px}
+/* sliders */
+#view-work input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:24px;margin:0;cursor:pointer;--v:0%}
+#view-work input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(to right,var(--mango) var(--v),#3a3e46 var(--v))}
+#view-work input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:#3a3e46}
+#view-work input[type=range]::-moz-range-progress{height:4px;border-radius:4px;background:var(--mango)}
+#view-work input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:0;margin-top:-6px;box-shadow:0 1px 5px rgba(0,0,0,.55)}
+#view-work input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#fff;border:0;box-shadow:0 1px 5px rgba(0,0,0,.55)}
+#view-work input[type=range]:disabled{opacity:.45;cursor:default}
+#view-work input[type=range]:focus-visible{outline:2px solid var(--mango);outline-offset:3px;border-radius:6px}
+/* side panel */
+.col-side.panel{background:var(--panel);border:0;border-top:1px solid var(--line);border-radius:22px 22px 0 0;margin-top:8px;padding:18px 16px calc(28px + env(safe-area-inset-bottom));min-height:0}
+.pcard{background:var(--panel-2);border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 12px}
+.pcard .field{margin:0}
+.pcard .field label{font-size:14px}
+.pcard .hint{margin-top:10px}
+.pcard .check{background:var(--panel);margin:12px 0}
+.status{display:flex;align-items:center;gap:10px;margin:0;min-height:30px}
+.status .recdot{width:10px;height:10px;flex:none}
+.status #recTime{font-size:22px;font-weight:700;letter-spacing:-.01em}
+.status #recState{font-size:13px;line-height:1.3}
+.rec-wrap{display:flex;flex-direction:column;align-items:center;gap:8px;margin:16px 0 18px}
+.rec-wrap #bRec{width:84px;height:84px;transition:transform .1s,box-shadow .2s}
+.rec-wrap #bRec:hover{box-shadow:0 0 0 8px rgba(255,77,94,.14)}
+.rec-wrap #bRec:active{transform:scale(.94)}
+.pv-btn{min-height:48px;border-radius:12px;font-size:14px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none}
+.pv-editbar{position:sticky;bottom:0;z-index:30;margin:0 -2px 12px;padding:10px 2px calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(to bottom,transparent,var(--bg,#0b0b0f) 35%)}   /* Naki:preview-page */
+.pv-editbar .pv-main{margin-bottom:0;box-shadow:0 6px 22px rgba(0,0,0,.45)}
+.pv-main{width:100%;min-height:54px;font-size:16px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;gap:10px;margin-bottom:10px}
+.pv-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pv-grid .pv-btn{width:100%;line-height:1.2;text-align:left;justify-content:flex-start}
+.pv-grid .pv-btn .lc{color:var(--dim)}
+.pv-home{display:block;margin:6px auto 0}
+.duckpreset{min-height:36px;padding:0 14px;font-size:13px;border-radius:999px;flex:none}
+details.pcard{padding:2px 16px}
+details.pcard summary{list-style:none;display:flex;justify-content:space-between;align-items:center;font-weight:650;font-size:14px;padding:14px 0;cursor:pointer}
+details.pcard summary::-webkit-details-marker{display:none}
+details.pcard summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(45deg);margin-right:4px;transition:transform .15s}
+details.pcard[open] summary::after{transform:rotate(-135deg)}
+details.pcard[open]{padding-bottom:10px}
+details.pcard .stats{margin:2px 0 8px}
+.notice{border-radius:16px;margin-bottom:12px}
+@media (min-width:900px){
+  html[data-view="work"] .work{grid-template-columns:minmax(0,1fr) 380px}
+  .col-main{padding:22px 26px;gap:14px;background:transparent}
+  .col-main #movie{max-height:calc(100vh - 250px)}
+  .col-side.panel{border-top:0;border-left:1px solid var(--line);border-radius:0;margin:0;padding:22px;min-height:calc(100vh - 60px)}
+  .pl-ctl{gap:34px}
+  .pl-play{width:64px;height:64px}
+}
+@media (prefers-reduced-motion:reduce){.pl-btn,.pl-play,.rec-wrap #bRec{transition:none}}
+</style>
+<style id="export-polish">
+/* ---- Export sheet: four cards, one line of facts, the rest folded ---- */
+.excards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:4px 0 12px}
+@media (min-width:560px){.excards{grid-template-columns:repeat(4,1fr)}}
+.excards button{appearance:none;border:1px solid var(--line);background:var(--panel-2);color:var(--chalk);border-radius:14px;padding:12px 10px;min-height:64px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;touch-action:manipulation;transition:border-color .12s,background .12s}
+.excards button b{font-size:15px;font-weight:750}
+.excards button span{font-size:12.5px;color:var(--dim)}
+.excards button[aria-pressed="true"]{border-color:var(--mango);background:rgba(255,159,28,.12);box-shadow:inset 0 0 0 1px var(--mango)}
+.excards button:active{transform:scale(.98)}
+#exportSheet .est{margin:2px 0 12px;font-size:14px}
+.exmore{margin:0 0 12px;border:1px solid var(--line);border-radius:14px;padding:0 12px}
+.exmore>summary{cursor:pointer;list-style:none;min-height:46px;display:flex;align-items:center;gap:10px;font-weight:650}
+.exmore>summary::-webkit-details-marker{display:none}
+.exmore>summary::after{content:"\203A";margin-left:auto;font-size:20px;color:var(--dim);transition:transform .15s}
+.exmore[open]>summary::after{transform:rotate(90deg)}
+.exmore[open]{padding-bottom:6px}
+@media (prefers-reduced-motion:reduce){.excards button,.exmore>summary::after{transition:none}}
+</style>
+<style id="export-simple">
+/* Export started from the editor: only the progress, then the finished video */
+#exportSheet.exrun .excards,#exportSheet.exrun .est,#exportSheet.exrun .exmore,#exportSheet.exrun .foot,#exportSheet.exrun .sheet>p,
+#exportSheet.exdone .excards,#exportSheet.exdone .est,#exportSheet.exdone .exmore,#exportSheet.exdone #bExport,#exportSheet.exdone .sheet>p{display:none!important}
+</style>
+<style id="editor-polish">
+/* ---- Editor: calmer and cleaner, CapCut-style. Look only: every tool, button and panel is still there. ---- */
+.ed{--edbg:#0b0c0e;--edpanel:#14161a;--edcard:#1c1f24;--edline:#272b31;background:var(--edbg)}
+/* top bar */
+.ed .ed-top{background:var(--edpanel);border-bottom:1px solid var(--edline);padding:8px 12px;gap:8px;min-height:56px}
+.ed .ed-top .ed-btn{min-height:38px;border-radius:10px;background:transparent;border-color:var(--edline);transition:background .12s,border-color .12s}
+.ed .ed-top .ed-btn:hover:not(:disabled){background:var(--edcard);border-color:#3a3e46}
+.ed #edClose{border-color:transparent;padding:0 14px 0 8px;font-size:15px;font-weight:700}
+.ed .ed-title{font-size:15px;font-weight:700;letter-spacing:-.005em}
+.ed .ed-saved{font-size:12px;color:var(--dim)}
+.ed #edExport{background:linear-gradient(135deg,#3bf2e2,#19c6b8);border-color:transparent;color:var(--on-accent);padding:0 20px;border-radius:999px;font-weight:750;box-shadow:0 6px 18px rgba(46,230,214,.22)}
+.ed #edExport:hover:not(:disabled){filter:brightness(1.07);background:linear-gradient(135deg,#3bf2e2,#19c6b8)}
+/* preview */
+.ed .ed-stage{background:radial-gradient(120% 100% at 50% 40%,#101318 0%,#000 72%);border-bottom:0}
+/* play row */
+.ed .ed-bar{background:var(--edpanel);border-top:1px solid var(--edline);padding:8px 14px;gap:12px}
+.ed .ed-ibtn{background:transparent;border:1px solid var(--edline);color:var(--chalk);transition:background .12s,transform .08s}
+.ed .ed-ibtn:hover:not(:disabled){background:var(--edcard)}
+.ed .ed-ibtn.on,.ed .ed-spacerbtn.on{background:var(--mango);border-color:transparent;color:var(--on-accent)}
+.ed .ed-play{width:46px;height:46px;background:var(--mango);border-color:transparent;color:var(--on-accent);box-shadow:0 6px 18px rgba(46,230,214,.25)}
+.ed .ed-play:hover:not(:disabled){background:var(--mango);filter:brightness(1.08)}
+.ed .ed-stagebtn{background:rgba(10,11,13,.6);border:1px solid rgba(255,255,255,.16);opacity:1;backdrop-filter:blur(8px)}
+.ed .ed-stagebtn.on{background:var(--mango);color:var(--on-accent);border-color:transparent}
+.ed .ed-time{font-size:12.5px;color:var(--chalk);opacity:.85;min-width:7.5em}
+.ed .ed-note{font-size:12.5px}
+/* sliders */
+.ed input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:24px;margin:0;cursor:pointer;--v:0%}
+.ed input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(to right,var(--mango) var(--v),#3a3e46 var(--v))}
+.ed input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:#3a3e46}
+.ed input[type=range]::-moz-range-progress{height:4px;border-radius:4px;background:var(--mango)}
+.ed input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:0;margin-top:-6px;box-shadow:0 1px 5px rgba(0,0,0,.55)}
+.ed input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#fff;border:0;box-shadow:0 1px 5px rgba(0,0,0,.55)}
+.ed input[type=range]:disabled{opacity:.45;cursor:default}
+.ed input[type=range]:focus-visible{outline:2px solid var(--mango);outline-offset:3px;border-radius:6px}
+/* timeline */
+.ed .ed-tl{background:var(--edbg);border-top:1px solid var(--edline)}
+.ed .ed-ruler,.ed .ed-labels .ed-spacer{background:#0f1115}
+.ed .ed-ruler{border-bottom:1px solid var(--edline)}
+.ed .ed-tick{color:#707a86;font-size:10.5px;border-left-color:rgba(255,255,255,.09);font-variant-numeric:tabular-nums}
+.ed .ed-labels{background:#0f1115;border-right:1px solid var(--edline)}
+.ed .ed-label{background:var(--edcard);margin-bottom:3px}
+.ed .ed-row{background:rgba(255,255,255,.025);margin-bottom:3px;border-radius:8px}
+.ed .ed-clip{border-radius:8px;border:1px solid rgba(255,255,255,.14);box-shadow:0 1px 2px rgba(0,0,0,.4)}
+.ed .ed-clip .ed-cl{font-weight:600;font-size:11.5px}
+.ed .ed-clip.sel{outline:2px solid #fff;outline-offset:0}
+.ed .ed-head{box-shadow:0 0 8px rgba(255,255,255,.35)}
+.ed .ed-add{border-radius:12px}
+.ed .ed-spacerbtn:hover{color:var(--chalk)}
+/* the bottom dock: tools */
+.ed .ed-dock{background:var(--edpanel);border-top:1px solid var(--edline)}
+.ed .ed-toolbar{padding:8px 6px 10px;gap:4px}
+.ed .ed-tool{border-radius:12px;padding:7px 0 6px;gap:4px;color:#a3abb6;transition:background .12s,color .12s}
+.ed .ed-tool span{font-size:11px;font-weight:650}
+.ed .ed-tool:hover{background:var(--edcard);color:var(--chalk)}
+.ed .ed-tool.on{background:var(--edcard);color:var(--mango)}
+.ed .ed-trow{padding:8px 8px 10px}
+.ed .ed-tbtn{border-radius:12px;padding:6px 0;transition:background .12s}
+.ed .ed-tbtn:hover:not(:disabled){background:var(--edcard)}
+.ed .ed-back{border-radius:12px}
+.ed .ed-sarr.l{background:linear-gradient(90deg,var(--edpanel) 35%,transparent)}
+.ed .ed-sarr.r{background:linear-gradient(270deg,var(--edpanel) 35%,transparent)}
+.ed .ed-selbar,.ed .ed-kfbar{background:var(--edcard);border-bottom:1px solid var(--edline)}
+/* tool settings panel */
+.ed .ed-panel{padding:6px 16px 14px}
+.ed .ed-phead{border-bottom:1px solid var(--edline);margin-bottom:10px;padding-bottom:6px}
+.ed .ed-ptitle{font-size:15px}
+.ed .ed-pdone{width:40px;height:40px;border-radius:50%;padding:0;background:var(--mango);border-color:transparent;color:var(--on-accent)}
+.ed .ed-pbody{gap:10px}
+.ed .ed-chip{min-height:34px;padding:0 14px;background:var(--edcard);border-color:var(--edline);transition:border-color .12s}
+.ed .ed-chip:hover{border-color:#3a3e46}
+.ed .ed-chip.on{background:var(--mango);border-color:transparent;color:var(--on-accent)}
+.ed .ed-btn{transition:background .12s,border-color .12s}
+.ed .ed-btn.ed-small{border-radius:9px}
+.ed .ed-textin{background:var(--edbg);border-color:var(--edline);border-radius:12px;min-height:46px}
+.ed .ed-textin:focus{outline:none;border-color:var(--mango);box-shadow:0 0 0 3px rgba(46,230,214,.18)}
+.ed .ed-gbtn,.ed .ed-tpl{background-color:var(--edcard);border-color:var(--edline)}
+.ed .ed-curve,.ed .ed-ease,.ed .ed-scopecv,.ed .ed-meterpad{background-color:var(--edbg);border-color:var(--edline)}
+/* desktop side panel */
+.ed .ed-insp{background:var(--edpanel);border-left:1px solid var(--edline);padding:18px 16px}
+.ed .ed-insp h3{font-size:11.5px;letter-spacing:.12em;margin:0 0 10px}
+.ed .ed-insp h3:not(:first-child){margin-top:22px}
+.ed .ed-mixrow{background:var(--edcard);border:1px solid var(--edline);border-radius:12px;padding:8px 12px;margin:8px 0}
+.ed .ed-selinfo{background:var(--edcard);border:1px solid var(--edline);border-radius:12px;padding:12px 14px;line-height:1.5}
+@media (min-width:900px){
+  .ed:has(.ed-dock>.ed-sw>.ed-toolbar):not(:has(.ed-kfbar)) .ed-dock{background:var(--edpanel);border-right:1px solid var(--edline);max-height:none}   /* the tool column is as tall as the preview, so all tools show */
+}
+@media (max-width:520px){
+  .ed .ed-bar{gap:8px;padding:8px 10px}
+  .ed .ed-time{min-width:0}
+  .ed .ed-ibtn{width:34px;height:34px}
+  .ed .ed-play{width:42px;height:42px}
+}
+@media (prefers-reduced-motion:reduce){.ed .ed-btn,.ed .ed-ibtn,.ed .ed-tool,.ed .ed-tbtn,.ed .ed-chip{transition:none}}
+</style>
+<style id="curves-polish">
+/* ---- The three kinds of curve, each with its own look so they cannot be mistaken for one another ----
+   SPEED CURVE   amber and blue   how fast the clip plays, from its start to its end   (Edit > Curve)
+   COLOUR CURVE  the channel colour   how dark or bright each tone becomes             (Edit > Colour > Curves)
+   EASING        violet               how a change travels between two keyframes       (the easing graph)
+   Looks only: the graphs work exactly as before. */
+
+/* the label above each graph */
+.ed-pbody:has(> svg.ed-curve)::before,
+.ed-pbody:has(> svg[aria-label="Colour curve"])::before,
+.ed-easebox::before{display:block;white-space:pre-line;padding:9px 12px;border-radius:10px;font:600 11.5px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.01em}
+.ed-pbody:has(> svg.ed-curve)::before{content:"SPEED CURVE\A How fast the clip plays, from its start to its end. Above the dashed 1\00d7  line it plays faster, below it slower.";color:#ffd9a0;background:linear-gradient(#ffab2e,#4da3ff) left/3px 100% no-repeat,rgba(255,171,46,.08);padding-left:15px}
+.ed-pbody:has(> svg[aria-label="Colour curve"])::before{content:"COLOUR CURVE\A Along the bottom: the tone the picture has now (dark to bright). Up the side: what it becomes.";color:#dfe3e8;background:linear-gradient(#ff5a5a,#5adf7a,#5aa0ff) left/3px 100% no-repeat,rgba(255,255,255,.05);padding-left:15px}
+.ed-easebox::before{content:"EASING\A How the change travels from this keyframe to the next: steep = fast, flat = slow.";color:#d9ccff;background:linear-gradient(#a78bfa,#a78bfa) left/3px 100% no-repeat,rgba(167,139,250,.09);padding-left:15px}
+.ed-pbody:has(> svg.ed-curve)::before,.ed-pbody:has(> svg[aria-label="Colour curve"])::before{margin-bottom:2px}
+
+/* 1. speed curve: warm above the 1x line (faster), cool below it (slower) */
+.ed-pbody > svg.ed-curve{background:linear-gradient(to bottom,rgba(255,171,46,.10) 0 49.2%,rgba(77,163,255,.10) 49.2% 100%),#0b0c0e;border:1px solid rgba(255,171,46,.3)}
+svg.ed-curve .ed-cg{stroke:rgba(255,255,255,.07)}
+svg.ed-curve .ed-cg.one{stroke:rgba(255,255,255,.55);stroke-dasharray:5 4}
+svg.ed-curve .ed-ct{fill:#9aa3ae;font-size:9px;font-weight:600}
+svg.ed-curve .ed-cpath{stroke:#ffab2e;stroke-width:2.6;filter:drop-shadow(0 0 4px rgba(255,171,46,.55))}
+svg.ed-curve .ed-cdot{fill:#0b0c0e;stroke:#ffab2e;stroke-width:2.5}
+svg.ed-curve .ed-cdot.sel{fill:#ffab2e;stroke:#fff}
+
+/* 2. colour curve: square, with a dark-to-bright ramp along the bottom (the tone now) and up the side (the tone it becomes) */
+.ed-pbody > svg[aria-label="Colour curve"]{background:
+    linear-gradient(to right,#000,#fff) right 5% bottom 0.6%/90% 3.2% no-repeat,
+    linear-gradient(to top,#000,#fff) left 0.6% top 5%/3.2% 90% no-repeat,
+    #0b0c0e !important;border:1px solid #2a2d33;border-radius:10px !important;max-width:250px !important}
+svg[aria-label="Colour curve"] path{stroke-width:3;stroke-linecap:round;filter:drop-shadow(0 0 3px rgba(255,255,255,.35))}
+svg[aria-label="Colour curve"] circle[fill="#111b24"]{fill:#0b0c0e}
+svg[aria-label="Colour curve"] circle{stroke-width:2.5}
+
+/* 3. easing: violet, with the two handles drawn as lines to their dots */
+.ed-easebox svg.ed-ease{background:radial-gradient(120% 100% at 0% 100%,rgba(167,139,250,.14),transparent 70%),#0b0c0e;border:1px solid rgba(167,139,250,.35)}
+.ed-easebox svg.ed-ease .ed-ezbox{fill:none;stroke:rgba(167,139,250,.35)}
+.ed-easebox svg.ed-ease .ed-ezdiag{stroke:rgba(255,255,255,.25);stroke-dasharray:4 4}
+.ed-easebox svg.ed-ease .ed-ezh{stroke:#a78bfa;stroke-width:1.5}
+.ed-easebox svg.ed-ease .ed-ezpath{stroke:#c4b5fd;stroke-width:2.6;filter:drop-shadow(0 0 4px rgba(167,139,250,.6))}
+.ed-easebox svg.ed-ease .ed-ezdot{fill:#a78bfa;stroke:#fff;stroke-width:2}
+</style>
 </head>
 <body>
+<div id="splash" role="status" aria-label="Loading Naki">
+  <svg class="sp-tile" viewBox="0 0 512 512" aria-hidden="true">
+    <rect width="512" height="512" rx="112" fill="#111b24"/>
+    <g class="sp-n" fill="#f3eee3">
+      <rect x="116.736" y="133.12" width="81.92" height="245.76"/>
+      <path d="M 313.344,133.12 L 355.264,133.12 A 40,40 0 0 0 395.264,173.12 L 395.264,378.88 L 313.344,378.88 Z"/>
+      <polygon points="116.736,133.12 210.944,133.12 395.264,378.88 301.056,378.88"/>
+    </g>
+    <circle class="sp-dot" cx="395.264" cy="133.12" r="40" fill="#ff9f1c"/>
+  </svg>
+  <div class="sp-word">Naki</div>
+  <div class="sp-tag">Narrate. Edit. Export.</div>
+  <div class="sp-bar"><i></i></div>
+</div>
+<nav class="rail" id="rail" aria-label="Main">
+    <img class="logo" src="icon.svg" alt="Naki" onerror="this.remove()">
+    <button class="nb" data-noskin data-go="home" aria-label="Home"><span data-ic="house"></span>Home</button>
+    <button class="nb" data-noskin data-go="session" aria-label="Session"><span data-ic="mic-vocal"></span>Session</button>
+    <button class="nb" data-noskin data-go="editor" aria-label="Editor"><span data-ic="scissors"></span>Editor</button>
+    <button class="nb" data-noskin data-go="settings" aria-label="Settings"><span data-ic="settings"></span>Settings</button>
+  </nav>
+<nav class="bottomnav" id="bottomnav" aria-label="Main">
+    <button class="nb" data-noskin data-go="home" aria-label="Home"><span data-ic="house"></span>Home</button>
+    <button class="nb" data-noskin data-go="session" aria-label="Session"><span data-ic="mic-vocal"></span>Session</button>
+    <button class="nb" data-noskin data-go="editor" aria-label="Editor"><span data-ic="scissors"></span>Editor</button>
+    <button class="nb" data-noskin data-go="settings" aria-label="Settings"><span data-ic="settings"></span>Settings</button>
+  </nav>
 <header class="top">
   <button id="btnBack" class="back" hidden aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5l-7.5 7.5 7.5 7.5"/></svg></button>
   <div class="brand">Naki<i></i></div>
+  <div id="topTitle" class="ttl"></div>
+  <span id="recPill" class="rec" hidden><i></i><span id="recPillT">Recording</span></span>
+  <span id="offlineChip" class="chip2" hidden><span data-ic="wifi-off" data-s="14"></span>Works offline</span>
+  <button id="btnSettingsTop" class="back" data-noskin aria-label="Device check"><span data-ic="settings"></span></button>
 </header>
 
 <main>
   <!-- Home -->
   <section id="view-home">
-    <h1>Narrate your movie live.</h1>
-    <p class="lead">Play a movie, talk over it, and pause whenever you want to explain more. Naki records your voice and every pause, and works without internet.</p>
-    <div class="stack">
-      <button id="btnNew" class="btn primary big">New session</button>
-      <button id="btnCheck" class="btn">Check this device</button>
+    <div class="hm-intro">
+      <h1>Create</h1>
+      <p class="lead">Edit a video, narrate a movie, or import one. Everything stays on this device and works offline.</p>
+    </div>
+    <div class="hm-actions">
+      <button id="btnEditor" data-noskin type="button" class="hm-card pri">
+        <span class="hm-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span class="hm-tx"><b>New edit</b><small>Cut, text, captions, effects and music on the timeline</small></span>
+      </button>
+      <button id="btnNew" data-noskin type="button" class="hm-card">
+        <span class="hm-ic amber" data-ic="mic-vocal" data-s="24"></span>
+        <span class="hm-tx"><b>Narrate a movie</b><small>Talk over it live and pause to explain</small></span>
+      </button>
+      <button id="btnImport" data-noskin type="button" class="hm-card drop">
+        <span class="hm-ic" data-ic="file-up" data-s="24"></span>
+        <span class="hm-tx"><b>Import a video</b><small>Choose a file or drop it here</small></span>
+      </button>
+    </div>
+    <div class="hm-sec">
+      <h2>Projects <span id="pjCount" class="hm-count"></span></h2>
+      <button id="btnRestore" type="button" class="hm-link">Restore backup</button>
+      <input type="file" id="restorePick" hidden>
+    </div>
+    <div id="sessList"></div>
+    <div class="hm-foot">
+      <button id="btnCheck" type="button" class="hm-link">Check this device</button>
       <button id="btnInstall" class="btn" hidden>Install Naki on this phone</button>
     </div>
-    <div class="tip">Wear headphones or earphones while you record. Without them, the movie sound leaks into your microphone.</div>
-    <h2>Your sessions</h2>
-    <div id="sessList"></div>
-    <p id="verLine" class="dim small" style="margin-top:28px"></p>
+    <p id="verLine" class="dim small hm-ver"></p>
   </section>
 
   <!-- Device check -->
@@ -177,67 +576,76 @@ details.opts summary{cursor:pointer;font-weight:650;padding:10px 0}
   <!-- Studio and preview -->
   <section id="view-work" hidden>
     <div class="work">
-      <div class="stage" id="stage">
-        <video id="movie" playsinline preload="auto"></video>
-        <div id="chip" class="chip" hidden><b></b><span id="chipText"></span></div>
-        <div id="count" class="count" hidden></div>
-      </div>
-
-      <div class="panel">
-        <!-- Studio -->
-        <div id="studio">
+      <div class="col-main">
+        <div class="stage" id="stage">
+          <video id="movie" playsinline preload="auto"></video>
+          <div id="chip" class="chip" hidden><b></b><span id="chipText"></span></div>
+          <div id="count" class="count" hidden></div>
+        </div>
+        <!-- player controls: one set while recording a session, one while watching it back -->
+        <div id="trStudio" class="player">
           <div class="seekrow">
             <span id="tNow" class="num">0:00</span>
             <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Movie position">
             <span id="tDur" class="num">0:00</span>
           </div>
-          <div class="status">
-            <span id="recDot" class="recdot"></span>
-            <span id="recTime" class="num">0:00</span>
-            <span id="recState" class="dim">Ready</span>
+          <div class="pl-ctl">
+            <button id="bBack" data-noskin type="button" class="pl-btn" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 103-6.7L3 8"/><path d="M3 3v5h5"/></svg><span class="pl-sub">10</span></button>
+            <button id="bPlay" data-noskin type="button" class="pl-play" aria-label="Play"><svg id="bPlayIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+            <button id="bFwd" data-noskin type="button" class="pl-btn" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span class="pl-sub">10</span></button>
+            <span id="bPlayLabel" class="vh">Play</span>
           </div>
-          <div class="meter" aria-label="Microphone level"><div id="meterFill"></div><div id="meterThr"></div></div>
-          <div class="dim small" style="margin-top:4px">Speak to test the mic. The movie lowers when the bar passes the white line.</div>
-          <label class="check" style="margin-top:14px"><input id="cRemember" type="checkbox" checked><span>Remember this movie on this device, so you don't have to choose it again next time (uses more storage)</span></label>
+        </div>
+        <div id="trPreview" class="player" hidden>
+          <div class="seekrow">
+            <span id="pNow" class="num">0:00</span>
+            <input id="pSeek" type="range" min="0" max="1000" value="0" aria-label="Session position">
+            <span id="pDur" class="num">0:00</span>
+          </div>
+          <div class="pl-ctl">
+            <button id="pPlay" data-noskin type="button" class="pl-play" aria-label="Play session"><svg id="pPlayIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+            <span id="pPlayLabel" class="vh">Play session</span>
+          </div>
+        </div>
+      </div>
 
-          <div class="icon-row">
-            <div class="icon-col">
-              <button id="bBack" class="icon-btn md" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 5V1.3L6.3 6 12 10.7V7a5 5 0 11-4.9 6H4.9A7.1 7.1 0 1012 5z"/></svg></button>
-              <span class="icon-label">10s</span>
+      <div class="col-side panel">
+        <!-- Studio -->
+        <div id="studio">
+          <section class="pcard rec-card">
+            <div class="status">
+              <span id="recDot" class="recdot"></span>
+              <span id="recTime" class="num">0:00</span>
+              <span id="recState" class="dim">Ready</span>
             </div>
-            <div class="icon-col">
-              <button id="bPlay" data-noskin class="icon-btn lg accent" aria-label="Play"><svg id="bPlayIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></button>
-              <span id="bPlayLabel" class="icon-label">Play</span>
+            <div class="rec-wrap">
+              <button id="bRec" data-noskin type="button" class="icon-btn lg danger" aria-label="Record"><svg id="bRecIcon" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6.2"/></svg></button>
+              <span id="bRecLabel" class="icon-label">Record</span>
+              <button id="bTakeBack" data-noskin type="button" class="btn pv-btn" hidden>Take back 5s</button>
             </div>
-            <div class="icon-col">
-              <button id="bFwd" class="icon-btn md" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 5V1.3L17.7 6 12 10.7V7a5 5 0 104.9 6h2.2A7.1 7.1 0 1012 5z"/></svg></button>
-              <span class="icon-label">10s</span>
-            </div>
-          </div>
-          <div class="icon-col" style="margin:8px auto 4px">
-            <button id="bRec" data-noskin class="icon-btn lg danger" aria-label="Record"><svg id="bRecIcon" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6.2"/></svg></button>
-            <span id="bRecLabel" class="icon-label">Record</span>
-          </div>
-          <div class="row wrap" style="justify-content:center;margin-top:2px">
-            <button id="bTakeBack" class="btn" hidden>Take back 5s</button>
-          </div>
+            <div class="meter" aria-label="Microphone level"><div id="meterFill"></div><div id="meterThr"></div></div>
+            <div class="dim small hint">Speak to test the mic. The movie lowers when the bar passes the white line.</div>
+            <label hidden class="check" style="margin-top:14px"><input id="cRemember" type="checkbox" checked><span>Remember this movie on this device, so you don't have to choose it again next time (uses more storage)</span></label>
+          </section>
 
-          <div class="field">
-            <label for="rVol">Movie volume <span id="volVal">100%</span></label>
-            <input id="rVol" type="range" min="0" max="100" value="100" style="width:100%">
-          </div>
+          <section class="pcard">
+            <div class="field">
+              <label for="rVol">Movie volume <span id="volVal">100%</span></label>
+              <input id="rVol" type="range" min="0" max="100" value="100" style="width:100%">
+            </div>
+          </section>
 
-          <details class="opts">
+          <details class="opts pcard">
             <summary>Sound options</summary>
             <label class="check"><input id="cDuck" type="checkbox" checked><span>Lower the movie when I speak</span></label>
             <div class="field">
               <label for="rDuck">Movie level while I speak <span id="duckVal">6%</span></label>
               <input id="rDuck" type="range" min="0" max="60" value="6" style="width:100%">
-              <div class="row wrap" style="margin-top:6px">
-                <button type="button" class="btn duckpreset" data-v="0">Mute</button>
-                <button type="button" class="btn duckpreset" data-v="6">Almost mute</button>
-                <button type="button" class="btn duckpreset" data-v="18">Light</button>
-                <button type="button" class="btn duckpreset" data-v="35">Subtle</button>
+              <div class="row wrap" style="margin-top:8px">
+                <button type="button" data-noskin class="btn duckpreset" data-v="0">Mute</button>
+                <button type="button" data-noskin class="btn duckpreset" data-v="6">Almost mute</button>
+                <button type="button" data-noskin class="btn duckpreset" data-v="18">Light</button>
+                <button type="button" data-noskin class="btn duckpreset" data-v="35">Subtle</button>
               </div>
             </div>
             <div class="field">
@@ -254,87 +662,91 @@ details.opts summary{cursor:pointer;font-weight:650;padding:10px 0}
           <div id="needMovie" class="notice" hidden>
             <div>Choose the movie file for this session to watch it back.</div>
             <div id="needName" class="dim small" style="margin:4px 0 10px"></div>
-            <button id="bPickMovie" class="btn primary">Choose movie</button>
+            <button id="bPickMovie" data-noskin type="button" class="btn primary">Choose movie</button>
           </div>
-          <div class="seekrow">
-            <span id="pNow" class="num">0:00</span>
-            <input id="pSeek" type="range" min="0" max="1000" value="0" aria-label="Session position">
-            <span id="pDur" class="num">0:00</span>
-          </div>
-          <div class="icon-col" style="margin:8px auto 6px">
-            <button id="pPlay" data-noskin class="icon-btn lg accent" aria-label="Play session"><svg id="pPlayIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></button>
-            <span id="pPlayLabel" class="icon-label">Play session</span>
-          </div>
-          <div class="field">
-            <label for="rOff">Voice timing <span id="offVal">0 ms</span></label>
-            <input id="rOff" type="range" min="-500" max="500" step="10" value="0" style="width:100%">
-          </div>
-          <div class="dim small">If your voice comes early or late against the pictures, move this until it matches.</div>
-          <dl id="pStats" class="stats"></dl>
-          <div class="row">
-            <button id="bAgain" class="btn">Record again</button>
-            <button id="bTakeBackHere" class="btn">Take back from here</button>
-            <button id="bEdit" class="btn primary">Edit video</button>
-            <button id="bCover" class="btn">Cover image</button>
-            <button id="bHome" class="btn">Home</button>
-          </div>
-          <h3>Export</h3>
-          <div class="row wrap" style="margin-bottom:4px">
-            <button type="button" id="bShapeLandscape" class="btn" aria-pressed="true">Landscape</button>
-            <button type="button" id="bShapeVertical" class="btn">Vertical (TikTok)</button>
-          </div>
-          <div class="row wrap" style="margin-bottom:4px">
-            <button type="button" id="bQualityFaster" class="btn" aria-pressed="true">Faster export</button>
-            <button type="button" id="bQualitySharper" class="btn">Sharper (slower)</button>
-          </div>
-          <p class="dim small" style="margin:2px 0 8px">Faster finishes in roughly the time it used to. Sharper looks noticeably better but can take much longer on an older phone -- try Faster first if you're not sure.</p>
-          <div class="row wrap" style="margin-bottom:10px">
-            <button type="button" id="bPickLogo" class="btn">Add logo (optional)</button>
-            <span id="logoName" class="dim small" style="align-self:center"></span>
-            <button type="button" id="bClearLogo" class="btn" hidden>Remove logo</button>
-          </div>
-          <div class="icon-col" style="margin:6px auto 4px">
-            <button id="bExport" class="icon-btn lg accent" aria-label="Export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11.5m0 0l-4-4m4 4l4-4"/><path d="M5 16.5V19a2 2 0 002 2h10a2 2 0 002-2v-2.5"/></svg></button>
-            <span class="icon-label">Export</span>
-          </div>
-          <div id="exportBox" hidden>
+
+          <div class="pv-editbar"><button id="bEdit" data-noskin type="button" class="btn primary pv-main"><svg class="lc" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"/></svg>Edit video</button></div>
+          <section class="pcard">
+            <div class="pv-grid">
+              <button id="bOpenExport" data-noskin type="button" class="btn pv-btn"><svg class="lc" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Export</button>
+              <button id="bCover" data-noskin type="button" class="btn pv-btn"><svg class="lc" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>Cover image</button>
+              <button id="bAgain" data-noskin type="button" class="btn pv-btn"><svg class="lc" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v4"/></svg>Record again</button>
+              <button id="bTakeBackHere" data-noskin type="button" class="btn pv-btn"><svg class="lc" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>Take back from here</button>
+            </div>
+          </section>
+
+          <section class="pcard">
             <div class="field">
-              <label for="exportStatus" style="margin-bottom:6px">
-                <span id="exportStatus">Working...</span>
-                <span id="exportPct" class="num"></span>
-              </label>
-              <div class="meter"><div id="exportBar" style="position:absolute;left:0;top:0;bottom:0;width:0;background:var(--mango);border-radius:8px"></div></div>
+              <label for="rOff">Voice timing <span id="offVal">0 ms</span></label>
+              <input id="rOff" type="range" min="-500" max="500" step="10" value="0" style="width:100%">
             </div>
-            <div id="exportDone" hidden>
-              <video id="exportPreview" controls playsinline style="width:100%;border-radius:12px;background:#000;margin:10px 0"></video>
-              <div class="row wrap">
-                <button id="bShareVideo" class="btn primary" hidden>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px;vertical-align:-4px;margin-right:6px"><path d="M12 15V4.5m0 0L8.2 8.3M12 4.5l3.8 3.8"/><path d="M5 12v6.5a2 2 0 002 2h10a2 2 0 002-2V12"/></svg>Share / save to gallery
-                </button>
-                <a id="exportDownload" class="btn" download="naki.mp4">Download file</a>
-              </div>
-              <p class="dim small">You can review your video right here before saving it anywhere. If "Share" isn't available on this device, use Download instead — it saves to your normal Downloads.</p>
-            </div>
-          </div>
-          <p class="dim small">Builds your finished video on this device and saves it. The first time, it needs internet once (about 30&nbsp;MB); after that it works offline.</p>
-          <details class="opts">
+            <div class="dim small hint">If your voice comes early or late against the pictures, move this until it matches.</div>
+          </section>
+
+          <details class="opts pcard">
+            <summary>Session details</summary>
+            <dl id="pStats" class="stats"></dl>
+          </details>
+
+          <details class="opts pcard">
             <summary>Advanced (not needed for normal use)</summary>
             <p class="dim small">These are extra tools for troubleshooting and for computer-based export. Most people never need this section.</p>
-            <div class="row"><button id="dAll" class="btn">Save plan and voice files</button></div>
+            <div class="row"><button id="dAll" data-noskin class="btn">Save plan and voice files</button></div>
             <p class="dim small">For the separate computer export tool (see the README in tools/export). Downloads two raw files, not a video.</p>
             <div class="row wrap">
-              <button id="dVoice" class="btn">Download voice only</button>
-              <button id="dSess" class="btn">Download session data</button>
-              <button id="dPlan" class="btn">Download export plan (data file)</button>
+              <button id="dVoice" data-noskin class="btn">Download voice only</button>
+              <button id="dSess" data-noskin class="btn">Download session data</button>
+              <button id="dPlan" data-noskin class="btn">Download export plan (data file)</button>
             </div>
-            <div class="row"><button id="bReport" class="btn">Copy test report</button></div>
+            <div class="row"><button id="bBackup" data-noskin class="btn">Back up this project (.naki file)</button></div>
+            <div class="row"><button id="bReport" data-noskin class="btn">Copy test report</button></div>
           </details>
+
+          <button id="bHome" data-noskin type="button" class="hm-link pv-home">Back to Home</button>
         </div>
       </div>
     </div>
   </section>
 </main>
 
+<div id="exportSheet" class="veil" hidden><div class="sheet" role="dialog" aria-label="Export">
+  <h3>Export <button id="bSheetClose" class="btn icon ghost" data-noskin aria-label="Close"><span data-ic="x"></span></button></h3>
+  <div class="pv"><div class="pvth"></div><div style="min-width:0"><b id="shName"></b><div id="shMeta" class="dim small"></div></div></div>
+  <div id="exCards" class="excards" role="group" aria-label="Quick choices">
+    <button type="button" data-card="share" aria-pressed="false"><b>Share</b><span>720p · quick</span></button>
+    <button type="button" data-card="best" aria-pressed="false"><b>Best quality</b><span>1080p · sharper</span></button>
+    <button type="button" data-card="sound" aria-pressed="false"><b>Sound only</b><span>M4A file</span></button>
+    <button type="button" data-card="gif" aria-pressed="false"><b>GIF</b><span>short loop</span></button>
+  </div>
+  <div class="est"><span data-ic="info" data-s="18"></span><span id="shEst"></span></div>
+  <details id="exMore" class="exmore"><summary>More options <span class="dim small">shape, size, frame rate, logo</span></summary>
+  <div class="opt"><label>Shape <span>TikTok is tall</span></label><div class="seg"><button type="button" id="bShapeLandscape" aria-pressed="true">Landscape</button><button type="button" id="bShapeVertical" aria-pressed="false">Vertical (TikTok)</button></div></div>
+  <div class="opt"><label>Resolution <span>Original = the movie's own size</span></label><div class="seg" id="segRes"><button type="button" data-res="480" aria-pressed="false">480p</button><button type="button" data-res="720" aria-pressed="true">720p</button><button type="button" data-res="1080" aria-pressed="true">1080p</button><button type="button" data-res="orig" aria-pressed="false">Original</button></div></div>
+  <div class="opt"><label>Quality <span>bigger file, sharper picture</span></label><div class="seg"><button type="button" id="bQualityFaster" aria-pressed="true">Recommended</button><button type="button" id="bQualitySharper" aria-pressed="false">Higher (slower)</button></div></div>
+  <div class="opt"><label>Preset <span>sets the choices below</span></label><div class="seg" id="segPreset"><button type="button" data-preset="tiktok">TikTok</button><button type="button" data-preset="youtube">YouTube</button><button type="button" data-preset="status">WhatsApp</button><button type="button" data-preset="small">Small file</button></div></div>
+  <div class="opt"><label>Frame rate <span>Auto keeps the movie's own</span></label><div class="seg" id="segFps"><button type="button" data-fps="auto" aria-pressed="true">Auto</button><button type="button" data-fps="24" aria-pressed="false">24</button><button type="button" data-fps="30" aria-pressed="false">30</button><button type="button" data-fps="60" aria-pressed="false">60</button></div></div>
+  <div class="opt"><label>Save as <span>Sound only gives an M4A</span></label><div class="seg" id="segKind"><button type="button" data-kind="video" aria-pressed="true">Video</button><button type="button" data-kind="audio" aria-pressed="false">Sound only</button><button type="button" data-kind="gif" aria-pressed="false">GIF</button></div></div>
+  <div class="opt"><label>Logo <span>optional</span></label><div class="row wrap" style="margin:0"><button type="button" id="bPickLogo" class="btn">Add logo</button><span id="logoName" class="dim small" style="align-self:center"></span><button type="button" id="bClearLogo" class="btn" hidden>Remove logo</button></div></div>
+  </details>
+  <div id="exportBox" hidden>
+    <div class="field">
+      <label for="exportStatus" style="margin-bottom:6px"><span id="exportStatus">Working...</span> <span id="exportPct" class="num"></span></label>
+      <div class="meter"><div id="exportBar" style="position:absolute;left:0;top:0;bottom:0;width:0;background:var(--mango);border-radius:8px"></div></div>
+    </div>
+    <p id="exportAwake" class="dim small" style="margin:6px 0">Keep Naki open and the screen on until it finishes. Naki asks your phone not to sleep while it works.</p>
+    <button id="bCancelExport" class="btn" hidden>Cancel export</button>
+            <div id="exportDone" hidden>
+      <video id="exportPreview" controls playsinline style="width:100%;border-radius:12px;background:#000;margin:10px 0"></video>
+      <div class="row wrap">
+        <button id="bShareVideo" class="btn primary" hidden>Share / save to gallery</button>
+        <a id="exportDownload" class="btn" download="naki.mp4">Download file</a>
+      </div>
+      <p class="dim small">Watch it here before saving it anywhere. If "Share" isn't available on this device, use Download.</p>
+    </div>
+  </div>
+  <p class="dim small">Builds your finished video on this device. The first time it needs internet once (about 30&nbsp;MB); after that it works offline. The size above is an estimate.</p>
+  <div class="foot"><button id="bSheetCancel" class="btn">Close</button><button id="bExport" data-noskin class="btn primary big"><span data-ic="download"></span>Export video</button></div>
+</div></div>
 <input type="file" id="filePick" accept="video/*,.mkv,.avi,.mov,.mp4,.webm" hidden>
 <input type="file" id="logoPick" accept="image/*" hidden>
 <input type="file" id="replacePick" accept="video/*,.mkv,.avi,.mov,.mp4,.webm" hidden>
@@ -358,11 +770,77 @@ details.opts summary{cursor:pointer;font-weight:650;padding:10px 0}
     </div>
   </div>
 </div>
+<div id="importModal" class="modalWrap" hidden>
+  <div class="modalCard">
+    <h3 style="margin-top:0">What do you want to do?</h3>
+    <p id="importName" class="dim small" style="overflow-wrap:anywhere"></p>
+    <div class="row wrap"><button id="bImportEdit" class="btn primary" data-noskin>Edit it</button><button id="bImportNarrate" class="btn" data-noskin>Narrate it</button></div>
+    <p class="dim small">Edit opens the timeline with the video and its own sound. Narrate lets you record your voice over it.</p>
+    <div class="row"><button id="bImportCancel" class="btn ghost" data-noskin>Cancel</button></div>
+  </div>
+</div>
 <audio id="voice" preload="auto"></audio>
 <audio id="music" preload="auto"></audio>
 <div id="toast" class="toast" hidden></div>
 
 <script src="core.js"></script>
+<script>
+/* Naki:boot-guard - tells you when part of the app did not load, and offers Repair (keeps all your projects) */
+(function(){
+  var t0 = Date.now(), problems = [], shown = false;
+  function banner(){
+    if (shown || !document.body) return; shown = true;
+    var d = document.createElement('div'); d.id = 'bootGuard';
+    d.style.cssText = 'position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#1b2630;color:#f3eee3;border:1px solid #ff9f1c;border-radius:14px;padding:12px 14px;font:14px/1.45 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.5)';
+    d.innerHTML = '<b>Part of Naki did not start properly.</b><div style="opacity:.8;margin:4px 0 10px">Repair refreshes the app\u2019s saved files. Your projects and recordings stay safe.</div>' +
+      '<div id="bgMsg" style="color:#ffb347;margin-bottom:8px;display:none"></div>' +
+      '<button id="bgFix" style="min-height:40px;padding:0 16px;border:0;border-radius:10px;background:#ff9f1c;color:#1d1300;font-weight:700">Repair</button> ' +
+      '<button id="bgHide" style="min-height:40px;padding:0 14px;border:1px solid #3a4854;border-radius:10px;background:transparent;color:#f3eee3">Not now</button>' +
+      '<div style="opacity:.5;font-size:11px;margin-top:8px;word-break:break-all">' + problems.slice(0, 3).join(' | ').replace(/</g, '&lt;') + '</div>';
+    document.body.appendChild(d);
+    document.getElementById('bgHide').onclick = function(){ d.parentNode.removeChild(d); };
+    document.getElementById('bgFix').onclick = function(){
+      var m = document.getElementById('bgMsg');
+      if (navigator.onLine === false){ m.style.display = 'block'; m.textContent = 'You are offline. Connect to the internet first, because Repair downloads the app files again.'; return; }
+      this.disabled = true; this.textContent = 'Repairing...';
+      var jobs = [];
+      try { if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){ return Promise.all(rs.map(function(r){ return r.unregister(); })); })); } catch (e) {}
+      try { if (window.caches && caches.keys) jobs.push(caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); })); } catch (e) {}
+      Promise.all(jobs).catch(function(){}).then(function(){ location.reload(); });
+    };
+  }
+  window.addEventListener('error', function(e){
+    var t = e && e.target;
+    if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) problems.push('did not load: ' + (t.src || t.href || '').split('/').pop());
+    else if (Date.now() - t0 < 20000) problems.push((e && e.message ? e.message : 'error') + (e && e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : ''));
+    else return;
+    setTimeout(banner, 300);
+  }, true);
+  window.addEventListener('unhandledrejection', function(e){
+    if (Date.now() - t0 < 20000){ problems.push('promise: ' + String(e && e.reason && e.reason.message || e.reason || '').slice(0, 120)); }
+  });
+})();
+</script>
+<script>
+/* launch screen: stays until the app is really ready (storage open, project list drawn, style sheets and fonts loaded), never less than MIN ms, never more than MAX ms */
+(function(){
+  var t0 = Date.now(), MIN = 2800, MAX = 10000, homeReady = false, gone = false;
+  var root = document.documentElement, el = document.getElementById('splash');
+  function finish(){
+    if (gone) return; gone = true;
+    root.classList.remove('booting'); root.classList.add('entered');
+    if (el) el.classList.add('out');
+    setTimeout(function(){ if (el && el.parentNode) el.parentNode.removeChild(el); root.classList.remove('entered'); }, 650);
+  }
+  window.nakiBooted = function(){ homeReady = true; };
+  (function check(){
+    var age = Date.now() - t0, restoring = window.nakiRestoring && window.S && window.S.view === 'home';
+    var sheets = document.querySelectorAll('link[rel="stylesheet"][media="print"]').length === 0;
+    var fonts = !(document.fonts && document.fonts.status === 'loading');
+    if (age > MAX || (homeReady && sheets && fonts && age > MIN && !restoring)) finish(); else setTimeout(check, 60);
+  })();
+})();
+</script>
 <script src="reverse.js"></script>
 <script src="look.js"></script>
 <script src="format.js"></script>
@@ -371,10 +849,12 @@ details.opts summary{cursor:pointer;font-weight:650;padding:10px 0}
 <script src="motion.js"></script>
 <script src="anim.js"></script>
 <script src="fx.js"></script>
+<script src="matte.js"></script>
 <script src="speedcurve.js"></script>
 <script src="thumbs.js"></script>
 <script src="peaks.js"></script>
 <script src="sfx.js"></script>
+<script src="sfx-more.js"></script>
 <script src="captions.js"></script>
 <script src="subtitles.js"></script>
 <script src="pip.js"></script>
@@ -382,6 +862,9 @@ details.opts summary{cursor:pointer;font-weight:650;padding:10px 0}
 <script src="music.js"></script>
 <script src="look2.js"></script>
 <script src="templates.js"></script>
+<script src="templates-more.js"></script>
+<script src="layout.js"></script>
+<script src="colour.js"></script>
 <script src="project.js"></script>
 <script src="voice.js"></script>
 <script src="plan.js"></script>
@@ -389,7 +872,18 @@ details.opts summary{cursor:pointer;font-weight:650;padding:10px 0}
 <script src="projtemplate.js"></script>
 <script src="beatsync.js"></script>
 <script src="cover.js"></script>
+<script src="quickbrush.js"></script>
 <script src="removebg.js"></script>
+<script src="markers.js"></script>
+<script src="tracker.js"></script>
+<script src="reframe.js"></script>
+<script src="autocut.js"></script>
+<script src="smartcut.js"></script>
+<script src="speedramp.js"></script>
+<script src="scopes.js"></script>
+<script src="tts.js"></script>
+<script src="multicam.js"></script>
+<script src="backup.js"></script>
 <script src="editor.js"></script>
 <script>
 'use strict';
@@ -448,6 +942,30 @@ function h(tag, props){
   return n;
 }
 
+/* ---------- Naki:file-links: keep a link to the original file instead of a copy (browsers that have the file picker API) ---------- */
+var LINK = (function(){
+  var who = new WeakMap(), told = false;
+  // Naki:phone-picker: phones and tablets use the normal picker (gallery apps, no permission questions, no copying into memory); links are for computers
+  var phone = false; try { phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && window.matchMedia && matchMedia('(pointer: coarse)').matches); } catch (e) {}
+  var ok = typeof window.showOpenFilePicker === 'function' && !phone;
+  var VID = { 'video/*': ['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi'] };
+  function pick(kind){
+    var accept = kind === 'overlay' ? { 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif'], 'video/*': VID['video/*'] } : VID;
+    return window.showOpenFilePicker({ multiple: false, types: [{ description: kind === 'overlay' ? 'Pictures and videos' : 'Videos', accept: accept }] }).then(function(hs){
+      var h = hs[0]; return h.getFile().then(function(f){ who.set(f, h); return { handle: h, file: f }; });
+    });
+  }
+  // The file behind a stored link, or null (moved, renamed, or access not allowed). ask = may show the browser's permission question (needs a tap).
+  function open(handle, ask){
+    if (!handle || typeof handle.getFile !== 'function') return Promise.resolve(null);
+    var opt = { mode: 'read' };
+    return Promise.resolve(handle.queryPermission ? handle.queryPermission(opt) : 'granted').then(function(st){
+      if (st === 'granted') return st;
+      return ask && handle.requestPermission ? handle.requestPermission(opt) : st;
+    }).then(function(st){ return st === 'granted' ? handle.getFile() : null; }).then(function(f){ if (f) who.set(f, handle); return f; }, function(){ return null; });
+  }
+  return { ok: ok, pick: pick, open: open, adopt: function(h, f){ who.set(f, h); }, of: function(f){ return (f && who.get(f)) || null; }, tell: function(){ if (told) return; told = true; toast('Saved in Naki on this device, so it will still be here next time, even if you move or rename the original file.', 9000); } };
+})();
 /* ---------- storage (IndexedDB) ---------- */
 var DB = {
   db: null, ok: false,
@@ -505,11 +1023,21 @@ var DB = {
   loadProject: function(sid){ if (!this.ok) return Promise.resolve(null); return this.get('projects', sid).then(function(r){ return r || null; }, function(){ return null; }); }
 };
 
+// A backup needs the real files, so for a backup the links are opened and read (needs the permission).
+function DBB(){
+  var b = Object.create(DB);
+  function mat(r){ return (r && r.link && !r.blob) ? LINK.open(r.link, true).then(function(f){ return f ? Object.assign({}, r, { blob: f }) : r; }) : r; }
+  b.get = function(store, key){ return DB.get(store, key).then(mat); };
+  b.range = function(store, sid){ return DB.range(store, sid).then(function(l){ return Promise.all((l || []).map(mat)); }); };
+  b.all = function(store){ return DB.all(store).then(function(l){ return Promise.all((l || []).map(mat)); }); };
+  return b;
+}
+function movieRec(sid, file){ var h = LINK.of(file), r = { sid: sid, name: file.name, size: file.size, blob: file }; if (h) r.link = h; return r; }   // Naki:keep-copy: always a real copy; the link is only an extra
 function sessionRecord(s){
   return { id: s.id, name: s.name, created: s.created, status: s.status, movieName: s.movieName, movieSize: s.movieSize,
     movieDurMs: s.movieDurMs, events: s.events, durationMs: s.durationMs, voiceMime: s.voiceMime,
     voiceOffsetMs: s.voiceOffsetMs, voiceNudgeMs: s.voiceNudgeMs, stats: s.stats, warnings: s.warnings,
-    chunkCount: s.chunks.length, chunkTimes: s.chunkTimes, baseChunks: s.baseChunks || 0, voiceRanges: s.voiceRanges || null };
+    chunkCount: s.chunks.length, chunkTimes: s.chunkTimes, baseChunks: s.baseChunks || 0, voiceRanges: s.voiceRanges || null, thumb: s.thumb || null };
 }
 
 function levelChunks(s, from){
@@ -580,11 +1108,14 @@ function show(view){
   S.view = view;
   ['home', 'check', 'work'].forEach(function(v){ $('view-' + v).hidden = (v !== view); });
   $('btnBack').hidden = (view === 'home');
+  document.documentElement.setAttribute('data-view', view); if (window.markNav) window.markNav(view);
 }
 function setMode(m){
   S.mode = m;
   $('studio').hidden = (m !== 'studio');
   $('preview').hidden = (m !== 'preview');
+  $('trStudio').hidden = (m !== 'studio');
+  $('trPreview').hidden = (m !== 'preview');
   updateChip();
 }
 function updateChip(){
@@ -612,12 +1143,14 @@ function ensureAudio(){
     var g = ctx.createGain();
     src.connect(g); g.connect(ctx.destination);
     S.audio.gain = g;
+    try { el.movie.volume = 1; } catch (e) {} S.audio.last = -1;   // Naki:movie-volume: Web Audio sets the loudness now; the element must be at full volume or it stays silent
   }
 }
 function applyGain(v){
   if (Math.abs(v - S.audio.last) < 0.004) return;
   S.audio.last = v;
   if (SIMPLE || !S.audio.gain){ el.movie.volume = Math.max(0, Math.min(1, v)); return; }
+  if (el.movie.volume !== 1) { try { el.movie.volume = 1; } catch (e) {} }   // Naki:movie-volume
   S.audio.gain.gain.setTargetAtTime(v, S.audio.ctx.currentTime, 0.02);
 }
 function openMic(){
@@ -659,14 +1192,39 @@ function pickMime(){
   return '';
 }
 function keepAwake(){
-  try { if ('wakeLock' in navigator) navigator.wakeLock.request('screen').then(function(w){ S.wake = w; }, function(){}); } catch (e) {}
+  wakeOn('rec');
 }
-function releaseWake(){ try { if (S.wake) S.wake.release(); } catch (e) {} S.wake = null; }
+function releaseWake(){ wakeOff('rec'); }
+/* ---------- keeping the screen on: recording, exporting and converting each ask for it; the lock is held while any of them still does ---------- */
+/*wake:start*/
+function wakeAny(){ return Object.keys(S.wakeUsers || {}).length > 0; }
+function wakeOn(who){ S.wakeUsers = S.wakeUsers || {}; S.wakeUsers[who] = 1; wakeSync(); }
+function wakeOff(who){ if (S.wakeUsers) delete S.wakeUsers[who]; wakeSync(); }
+function wakeSync(){
+  if (!wakeAny()){
+    if (S.wake){ var old = S.wake; S.wake = null; try { old.release(); } catch (e) {} }
+    return;
+  }
+  if (S.wake || S.wakeAsking || !('wakeLock' in navigator)) return;
+  S.wakeAsking = true;
+  var p;
+  try { p = navigator.wakeLock.request('screen'); } catch (e) { S.wakeAsking = false; return; }
+  p.then(function(w){
+    S.wakeAsking = false;
+    if (!wakeAny()){ try { w.release(); } catch (e) {} return; }   // everyone let go while we were asking
+    S.wake = w;
+    try { w.addEventListener('release', function(){ if (S.wake === w) S.wake = null; }); } catch (e) {}
+  }, function(){ S.wakeAsking = false; });
+}
+/*wake:end*/
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) wakeSync(); });   // the phone drops the lock when the page is hidden: ask again when it is back
+try { if (!('wakeLock' in navigator) && $('exportAwake')) $('exportAwake').textContent = 'Keep Naki open and turn off screen sleep until it finishes. This browser cannot keep the screen on for you.'; } catch (e) {}
 
 /* ---------- movie ---------- */
 function loadMovie(file){
   return new Promise(function(res, rej){
     if (S.movieUrl) URL.revokeObjectURL(S.movieUrl);
+    if (typeof PX !== 'undefined' && PX && PX.key && PX.key !== pxKey(file)) pxDrop();   // a different movie: its light copy is no use
     S.movieFile = file; S.movieUrl = URL.createObjectURL(file); S.audioWarned = false;
     var v = el.movie;
     function done(){ v.removeEventListener('loadedmetadata', ok); v.removeEventListener('error', bad); }
@@ -677,12 +1235,21 @@ function loadMovie(file){
   });
 }
 function movieMsNow(){ return Math.round(el.movie.currentTime * 1000); }
-function chooseMovie(purpose){ S.pickPurpose = purpose; el.pick.click(); }
+function chooseMovie(purpose){
+  S.pickPurpose = purpose;
+  if (LINK.ok){   // Naki:file-links
+    LINK.pick('video').then(function(r){ LINK.tell(); onMoviePicked(r.file); }, function(e){ if (!(e && e.name === 'AbortError')) el.pick.click(); });
+    return;
+  }
+  el.pick.click();
+}
 
 el.pick.addEventListener('change', function(){
   var f = el.pick.files && el.pick.files[0];
   el.pick.value = '';
-  if (!f) return;
+  if (f) onMoviePicked(f);
+});
+function onMoviePicked(f){
   if (S.pickPurpose === 'preview' && S.sess && S.sess.movieName){
     var nameMismatch = f.name !== S.sess.movieName;
     var sizeKnown = S.sess.movieSize != null;
@@ -701,11 +1268,13 @@ el.pick.addEventListener('change', function(){
   loadMovie(f).then(function(){
     if (!el.movie.videoWidth){ offerConvert(f); return; }
     if (S.pickPurpose === 'new') return enterStudio();
+    if (S.pickPurpose === 'edit') return startEditOnly();
+    if (S.pickPurpose === 'import') return askImport();
     $('needMovie').hidden = true; updatePreviewUI();
   }).catch(function(){
     offerConvert(f);
   });
-});
+}
 
 function offerConvert(file){
   S.prepareFile = file;
@@ -719,7 +1288,7 @@ $('bPrepareCancel').onclick = function(){ $('prepareModal').hidden = true; S.pre
 $('bPrepareConvert').onclick = function(){
   var file = S.prepareFile; if (!file) return;
   $('prepareButtons').hidden = true; $('prepareProgressWrap').hidden = false;
-  $('prepareStatus').textContent = 'Starting...';
+  $('prepareStatus').textContent = 'Starting...'; wakeOn('convert');
   loadExportEngine().then(function(){
     return NakiExport.convertToMp4(file, {}, {
       onStatus: function(t){ $('prepareStatus').textContent = t; },
@@ -727,15 +1296,17 @@ $('bPrepareConvert').onclick = function(){
     });
   }).then(function(blob){
     var newName = file.name.replace(/\.[^.]+$/, '') + '_prepared.mp4';
-    var newFile = new File([blob], newName, { type: 'video/mp4' });
+    wakeOff('convert'); var newFile = new File([blob], newName, { type: 'video/mp4' });
     return loadMovie(newFile).then(function(){
       $('prepareModal').hidden = true; S.prepareFile = null;
       if (S.pickPurpose === 'new') return enterStudio();
+      if (S.pickPurpose === 'edit') return startEditOnly();
+      if (S.pickPurpose === 'import') return askImport();
       $('needMovie').hidden = true; updatePreviewUI();
       toast('Converted and ready.');
     });
   }).catch(function(err){
-    console.error('convert failed', err);
+    wakeOff('convert'); console.error('convert failed', err);
     $('prepareStatus').textContent = 'Conversion failed: ' + (err && err.message ? err.message : String(err));
     $('prepareButtons').hidden = false;
   });
@@ -803,6 +1374,7 @@ function updateStudioUI(){
   var pLabel = $('bPlayLabel'); if (pLabel) pLabel.textContent = el.movie.paused ? 'Play' : 'Pause';
   var rIcon = $('bRecIcon'); if (rIcon) rIcon.innerHTML = on ? ICON_STOP : ICON_RECORD;
   var rBtn = $('bRec'); if (rBtn) rBtn.setAttribute('aria-label', on ? 'Stop' : 'Record');
+  var rLabel = $('bRecLabel'); if (rLabel) rLabel.textContent = on ? 'Stop' : 'Record';
   $('bTakeBack').hidden = !on;
   $('seek').disabled = on;
   $('recDot').className = 'recdot' + (on ? ' on' : '');
@@ -829,7 +1401,7 @@ function assembleVoice(pieces){
 // Creates and wires a MediaRecorder writing into sess. Shared by starting fresh and by carrying on after Take Back.
 function attachRecorder(sess, isFirst){
   var mime = pickMime(), mr;
-  try { mr = new MediaRecorder(S.mic.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 }); }
+  try { mr = new MediaRecorder(S.mic.stream, mime ? { mimeType: mime, audioBitsPerSecond: 96000 } : { audioBitsPerSecond: 96000 }); }
   catch (e) { return null; }
   var st = S.mic.settings || {};
   sess.stats.mic = { echoCancellation: st.echoCancellation, noiseSuppression: st.noiseSuppression,
@@ -963,7 +1535,7 @@ function startRec(){
       showCount(null);
       var sess = newSession(); S.rec.sess = sess; S.rec.playing = false; S.rec.everPlayed = false; S.rec.playNudged = false; S.ducker.reset();
       if ($('cRemember').checked && DB.ok){
-        DB.put('movies', { sid: sess.id, name: S.movieFile.name, size: S.movieFile.size, blob: S.movieFile }).catch(function(e){
+        DB.put('movies', movieRec(sess.id, S.movieFile)).catch(function(e){
           console.warn('could not remember movie', e);
           sess.warnings.push({ t: Math.round(performance.now() - S.rec.t0), type: 'movie_not_remembered' });
           toast('This movie is too large to remember on this device. You will need to choose it again next time you open this session.', 8000);
@@ -1111,7 +1683,9 @@ function openPreview(sess){
   preparePreview(sess);
 }
 function preparePreview(s){
+  try { if (s.voiceBlob && s.voiceMime === 'audio/wav' && (s.warnings || []).some(function(w){ return w.type === 'no_narration'; }) && window.NakiSilentWav && s.voiceBlob.size < s.durationMs / 1000 * 7000){ var lw = window.NakiSilentWav(Math.ceil(s.durationMs / 1000) + 1); s.voiceBlob = lw; s.chunks = [lw]; s.chunkTimes = [s.durationMs]; persistTrimmed(s); } } catch (e) {}   // Naki:preview-page: old video-only projects had a 1 second silent file
   S.sess = s;
+  try { localStorage.setItem('naki.last', s.id); } catch (e) {}
   if (S.voiceUrl) URL.revokeObjectURL(S.voiceUrl);
   S.voiceUrl = URL.createObjectURL(s.voiceBlob);
   var a = el.voice;
@@ -1173,24 +1747,60 @@ el.voice.addEventListener('play', updatePreviewUI);
 el.voice.addEventListener('pause', updatePreviewUI);
 
 /* ---------- home ---------- */
+var MORE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg>';
+var FILM_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9.5l5 2.5-5 2.5z"/></svg>';
+function closePjMenu(){ var m = document.querySelector('.pj-menu'); if (m) m.remove(); document.removeEventListener('pointerdown', pjOutside, true); }
+function pjOutside(e){ var m = document.querySelector('.pj-menu'); if (m && !m.contains(e.target)) closePjMenu(); }
+function openPjMenu(btn, acts){
+  closePjMenu();
+  function item(ic, label, real, danger){
+    return h('button', { type: 'button', role: 'menuitem', class: danger ? 'danger' : '', onclick: function(){ closePjMenu(); real.click(); } }, h('span', { 'data-ic': ic, 'data-s': '18' }), label);
+  }
+  var m = h('div', { class: 'pj-menu', role: 'menu' },
+    item('pencil', 'Edit video', acts.edit),
+    item('download', 'Back up', acts.backup),
+    item('trash-2', 'Delete', acts.del, true));
+  document.body.appendChild(m);
+  var r = btn.getBoundingClientRect(), w = m.offsetWidth, hh = m.offsetHeight;
+  var left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)), top = r.bottom + 6;
+  if (top + hh > window.innerHeight - 8) top = Math.max(8, r.top - hh - 6);
+  m.style.left = left + 'px'; m.style.top = top + 'px';
+  setTimeout(function(){ document.addEventListener('pointerdown', pjOutside, true); }, 0);
+}
+window.addEventListener('scroll', closePjMenu, true); window.addEventListener('resize', closePjMenu);
+document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closePjMenu(); });
 function refreshHome(){
-  var list = $('sessList');
-  list.textContent = '';
+  closePjMenu();
+  var list = $('sessList'), cnt = $('pjCount');
+  list.textContent = ''; if (cnt) cnt.textContent = '';
   if (!DB.ok){
     list.appendChild(h('p', { class: 'dim' }, 'Saving is not available here, so sessions are not kept after you close Naki.'));
     return Promise.resolve();
   }
   return DB.all('sessions').then(function(all){
     all.sort(function(a, b){ return b.created - a.created; });
-    if (!all.length){ list.appendChild(h('p', { class: 'dim' }, 'No sessions yet. Start one and it will appear here.')); return; }
-    all.forEach(function(s){
-      var label = s.status === 'stopped' ? 'Saved' : 'Recovered';
-      list.appendChild(h('div', { class: 'card' },
-        h('div', { class: 'ct' }, s.name),
-        h('div', { class: 'meta' }, h('span', null, new Date(s.created).toLocaleString()), h('span', null, fmt(s.durationMs || 0)), h('span', null, label)),
-        h('div', { class: 'row' },
-          h('button', { class: 'btn', onclick: function(){ openSaved(s.id); } }, 'Open'),
-          h('button', { class: 'btn', onclick: function(){ delSaved(s); } }, 'Delete'))));
+    if (!all.length){
+      var ic = h('span', { class: 'hm-empty-ic' }); ic.innerHTML = FILM_SVG;
+      list.appendChild(h('div', { class: 'hm-empty' }, ic, h('b', null, 'No projects yet'), h('span', null, 'Edit a video or narrate a movie and it will show up here.')));
+      return;
+    }
+    if (cnt) cnt.textContent = all.length;
+    all.forEach(function(s, i){
+      var open = function(){ openSaved(s.id); };
+      var acts = {
+        edit: h('button', { class: 'btn icon ghost', 'data-noskin': '', 'aria-label': 'Edit', onclick: function(){ openAndEdit(s.id); } }, h('span', { 'data-ic': 'pencil', 'data-s': '18' }, h('span', { class: 'lbl' }, 'Edit'))),
+        backup: h('button', { class: 'btn icon ghost', 'data-noskin': '', 'aria-label': 'Back up', onclick: function(){ backupSaved(s); } }, h('span', { 'data-ic': 'download', 'data-s': '18' }, h('span', { class: 'lbl' }, 'Back up'))),
+        del: h('button', { class: 'btn icon ghost', 'data-noskin': '', 'aria-label': 'Delete', onclick: function(){ delSaved(s); } }, h('span', { 'data-ic': 'trash-2', 'data-s': '18' }, h('span', { class: 'lbl' }, 'Delete')))
+      };
+      var more = h('button', { class: 'mn', type: 'button', 'aria-label': 'More for ' + s.name, 'aria-haspopup': 'menu', onclick: function(e){ e.stopPropagation(); openPjMenu(more, acts); } });
+      more.innerHTML = MORE_SVG;
+      list.appendChild(h('div', { class: 'pj' },
+        h('div', { class: 'th g' + (i % 4) + (s.thumb ? ' has' : ''), 'data-sid': s.id, style: s.thumb ? 'background-image:url(' + s.thumb + ');background-size:cover;background-position:center' : '', role: 'button', tabindex: '0', 'aria-label': 'Open ' + s.name, onclick: open, onkeydown: function(e){ if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); open(); } } },
+          s.status === 'stopped' ? null : h('span', { class: 'kind' }, 'Recovered'), h('span', { class: 'dur' }, fmt(s.durationMs || 0))),
+        h('div', { class: 'pm' },
+          h('div', { class: 't' }, h('b', null, s.name), h('span', null, new Date(s.created).toLocaleDateString())),
+          more),
+        h('div', { class: 'pj-acts', hidden: '' }, acts.edit, acts.backup, acts.del)));
     });
   }).catch(function(){ list.appendChild(h('p', { class: 'dim' }, 'Could not read saved sessions.')); });
 }
@@ -1199,6 +1809,13 @@ function openSaved(id){
     show('work'); setMode('preview');
     if (!DB.ok) return preparePreview(s);
     return DB.get('movies', id).then(function(rec){
+      if (rec && rec.link && !rec.blob){   // Naki:file-links: the movie is a link to the file on this device
+        return LINK.open(rec.link, true).then(function(file){
+          if (file) { try { DB.put('movies', Object.assign({}, rec, { blob: file })).catch(function(){}); } catch (e) {} }   // Naki:keep-copy: an older link-only project gets its copy now
+          if (!file){ toast('Naki could not open the linked movie "' + (rec.name || s.movieName) + '". Choose it again (it may have been moved or renamed, or access was not allowed).', 9000); return preparePreview(s); }
+          return loadMovie(file).then(function(){ preparePreview(s); }).catch(function(){ preparePreview(s); });
+        });
+      }
       if (rec && rec.blob){
         var file = new File([rec.blob], rec.name || s.movieName, { type: rec.blob.type });
         return loadMovie(file).then(function(){ preparePreview(s); }).catch(function(){ preparePreview(s); });
@@ -1207,6 +1824,43 @@ function openSaved(id){
     }, function(){ preparePreview(s); });
   }).catch(function(){ toast('This session could not be opened.'); });
 }
+// ---------- backup and restore (.naki file) ----------
+if (navigator.storage && navigator.storage.persist) { try { navigator.storage.persist(); } catch (e) {} }
+function backupSaved(s){
+  if (!window.NakiBackup){ toast('backup.js is not loaded.'); return; }
+  toast('Making the backup...', 4000);
+  backupPrepare(s).then(function(){ return NakiBackup.exportSession(DBB(), s.id, { app: NAKI_VERSION }); }).then(function(blob){
+    var name = safeName(s.name) + '.naki', a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+    toast('Backup saved as ' + name + ' (' + fmtBytes(blob.size) + '). Keep it somewhere safe.' + backupWarn, 10000);
+  }, function(err){ toast('The backup could not be made: ' + (err && err.message ? err.message : err), 9000); });
+}
+// Before a backup: save the latest edits, and find out whether the movie is in it (a movie too big to remember is not).
+var backupWarn = '';
+function backupPrepare(s){
+  backupWarn = '';
+  var jobs = [];
+  try { if (window.NakiEditor && NakiEditor.isOpen()) jobs.push(NakiEditor.flushSave()); } catch (e) {}
+  if (S.sess && S.sess.id === s.id && !S.rec.on) jobs.push(persistSession(S.sess, false));
+  jobs.push(DB.get('movies', s.id).then(function(rec){
+    if (!(rec && (rec.blob || rec.link))) backupWarn = ' This backup has no copy of the movie, so you will need to choose the movie again after restoring.';
+  }, function(){}));
+  return Promise.all(jobs);
+}
+var restoring = false;
+$('btnRestore').onclick = function(){ if (!restoring) $('restorePick').click(); };
+$('bBackup').onclick = function(){ if (!S.sess){ toast('Open a project first.'); return; } backupSaved(S.sess); };
+$('restorePick').addEventListener('change', function(){
+  var f = this.files && this.files[0]; this.value = '';
+  if (!f || restoring) return;
+  if (!window.NakiBackup || !DB.ok){ toast('Restoring is not available here (saving is off).', 7000); return; }
+  restoring = true; toast('Restoring "' + f.name + '"...', 4000);
+  NakiBackup.importSession(DB, f).then(function(r){
+    toast('Restored "' + r.name + '". It is in Your sessions.', 7000); return refreshHome();
+  }, function(err){ toast('Could not restore: ' + (err && err.message ? err.message : err), 10000); })
+  .then(function(){ restoring = false; });
+});
 function delSaved(s){
   if (!confirm('Delete "' + s.name + '"? This cannot be undone.')) return;
   DB.delSession(s.id).then(refreshHome);
@@ -1406,34 +2060,50 @@ $('dAll').onclick = function(){
   setTimeout(function(){ $('dVoice').click(); toast('Saved the plan and the voice. Copy them next to your movie.', 6000); }, 400);
 };
 
-var exportEngineLoaded = false;
+function loadScriptOnce(src){
+  return new Promise(function(resolve, reject){
+    var n = 0;
+    (function go(){
+      var s = document.createElement('script');
+      s.src = src + (n ? '?r=' + Date.now() : '');
+      s.onload = function(){ resolve(); };
+      s.onerror = function(){
+        try { s.remove(); } catch (e) {}
+        if (++n < 2) { setTimeout(go, 700); return; }
+        reject(new Error(navigator.onLine === false
+          ? 'You are offline. Connect to the internet once so Naki can save its export tools, then export works offline too.'
+          : 'Naki could not load its export tools (' + src + '). Check your connection and try again.'));
+      };
+      document.head.appendChild(s);
+    })();
+  });
+}
+var exportEngineLoaded = false, exportEnginePromise = null;
 function loadExportEngine(){
-  if (exportEngineLoaded) return Promise.resolve();
-  return new Promise(function(resolve, reject){
-    var s = document.createElement('script');
-    s.src = 'export-engine.js';
-    s.onload = function(){ exportEngineLoaded = true; resolve(); };
-    s.onerror = function(){ reject(new Error('The video engine could not be loaded. Check your connection and try again.')); };
-    document.head.appendChild(s);
-  });
+  if (exportEngineLoaded || typeof NakiExport !== 'undefined'){ exportEngineLoaded = true; return Promise.resolve(); }
+  if (!exportEnginePromise) exportEnginePromise = loadScriptOnce('export-engine.js').then(function(){ exportEngineLoaded = true; }, function(e){ exportEnginePromise = null; throw e; });
+  return exportEnginePromise;
 }
-var webcodecsEngineLoaded = false;
+var webcodecsEngineLoaded = false, webcodecsEnginePromise = null;
 function loadWebCodecsEngine(){
-  if (webcodecsEngineLoaded) return Promise.resolve();
-  return new Promise(function(resolve, reject){
-    var s = document.createElement('script');
-    s.src = 'webcodecs-export.js';
-    s.onload = function(){ webcodecsEngineLoaded = true; resolve(); };
-    s.onerror = function(){ reject(new Error('could not load webcodecs-export.js')); };
-    document.head.appendChild(s);
-  });
+  if (webcodecsEngineLoaded || typeof WebCodecsExport !== 'undefined'){ webcodecsEngineLoaded = true; return Promise.resolve(); }
+  if (!webcodecsEnginePromise) webcodecsEnginePromise = loadScriptOnce('webcodecs-export.js').then(function(){ webcodecsEngineLoaded = true; }, function(e){ webcodecsEnginePromise = null; throw e; });
+  return webcodecsEnginePromise;
 }
+// Fetch both export tools quietly while you edit, so they are ready (and saved for offline use) before Export is pressed.
+function warmExportTools(){
+  if (navigator.onLine === false) return;
+  loadWebCodecsEngine().catch(function(){});
+  setTimeout(function(){ loadExportEngine().catch(function(){}); }, 3000);
+}
+setTimeout(warmExportTools, 2500);
+window.addEventListener('online', warmExportTools);
 // Tries the hardware-accelerated engine first; falls back to the ffmpeg.wasm engine
 // automatically if WebCodecs/hardware encoding isn't available on this device, or if the
 // hardware path throws for any reason -- so nobody's export just stops working.
 function runExport(plan, ffmpegOpts, webcodecsOpts, movieFile, voiceBlob, callbacks){
   callbacks = callbacks || {};
-  S.ffLog = []; callbacks = Object.assign({}, callbacks, { onLog: function(l){ S.ffLog.push(l); if (S.ffLog.length > 40) S.ffLog.shift(); } });
+  S.ffLog = []; callbacks = Object.assign({}, callbacks, { isCancelled: function(){ return !!(S.xc && S.xc.cancelled); }, onEngine: function(e){ if (S.xc) S.xc.engine = e; }, onLog: function(l){ S.ffLog.push(l); if (S.ffLog.length > 40) S.ffLog.shift(); } });
   // Music: use the file attached to this session. If the timeline has music but the file is gone, say so
   // instead of quietly leaving it out.
   var music = S.sess && S.sess.musicFile;
@@ -1453,13 +2123,14 @@ function runExport(plan, ffmpegOpts, webcodecsOpts, movieFile, voiceBlob, callba
   // cannot, so a project that uses any of those goes straight to ffmpeg, or those edits would vanish.
   function viaFfmpeg(why){
     console.warn('using the compatible export engine:', why);
+    if ((plan.video || []).some(function(s){ return s.cut && s.reverse; })) toast('This export method cannot cut out the background of a REVERSED video on the picture line, so that video shows uncut. A phone or computer with the fast export shows it cut.', 12000);   // Naki:cut-main-ffmpeg   // Naki:tidy
     S.lastExport.engine = 'compatible'; S.lastExport.why = why;
     toast('Using the compatible export engine so all your edits are included. This can take longer.', 6000);
-    return loadExportEngine().then(function(){ return NakiExport.run(movieFile, voiceBlob, plan, ffmpegOpts, callbacks); }).catch(function(err){
+    return loadExportEngine().then(function(){ return NakiExport.run(movieFile, voiceBlob, plan, ffmpegOpts, callbacks); }).catch(function(err){ if (typeof NakiExport === 'undefined') throw err;
       // If transitions are what this device's video engine cannot do, make the video without them rather than not at all.
-      if (!plan.video.some(function(s){ return s.transitionIn; }) && !(plan.fx && plan.fx.length)) throw err;
+      if ((S.xc && S.xc.cancelled) || (!plan.video.some(function(s){ return s.transitionIn || s.stabilize; }) && !(plan.fx && plan.fx.length))) throw err;
       console.warn('transitions failed, trying again without them:', err);
-      plan.video.forEach(function(s){ delete s.transitionIn; }); delete plan.fx;
+      plan.video.forEach(function(s){ delete s.transitionIn; delete s.stabilize; }); delete plan.fx;
       S.lastExport.effectsDropped = String(err && err.message ? err.message : err);
       toast('Transitions or effects could not be made, so they were left out. Reason: ' + S.lastExport.effectsDropped.slice(0, 140) + ' (Copy test report has more.)', 14000);
       return NakiExport.run(movieFile, voiceBlob, plan, ffmpegOpts, callbacks);
@@ -1472,7 +2143,7 @@ function runExport(plan, ffmpegOpts, webcodecsOpts, movieFile, voiceBlob, callba
     if (!supported) throw new Error('fast export is not available on this device');
     S.lastExport.engine = 'fast';
     return WebCodecsExport.run(movieFile, voiceBlob, plan, webcodecsOpts, callbacks);
-  }).catch(function(err){ return viaFfmpeg(err && err.message ? err.message : String(err)); });
+  }).catch(function(err){ if (S.xc && S.xc.cancelled) throw err; return viaFfmpeg(err && err.message ? err.message : String(err)); });
 }
 S.exportVertical = false;
 S.exportQuality = 'faster';
@@ -1509,10 +2180,12 @@ $('bExport').onclick = function(){
   var box = $('exportBox'), bar = $('exportBar'), statusEl = $('exportStatus'), pctEl = $('exportPct'),
       doneRow = $('exportDone'), dl = $('exportDownload'), shareBtn = $('bShareVideo'), preview = $('exportPreview');
   box.hidden = false; doneRow.hidden = true; bar.style.width = '0%'; pctEl.textContent = '';
-  statusEl.textContent = 'Starting...'; $('bExport').disabled = true;
+  statusEl.textContent = 'Starting...'; $('bExport').disabled = true; S.xc = { cancelled: false, engine: null }; $('bCancelExport').hidden = false;
     var vd = el.voice.duration;
     var plan = NakiEditor.planFor(S.sess, { voiceDurMs: isFinite(vd) && vd > 0 ? Math.round(vd * 1000) : null, saved: S.sess.savedProject });
   if (!S.sess.musicFile) plan.audio = plan.audio.filter(function(a){ return a.src !== 'music'; });
+  // Sound only: export a tiny black picture (fast), then take the sound out of it afterwards.
+  if (S.exportKind === 'audio'){ plan.video = [{ type: 'black', sessionStart: 0, sessionEnd: plan.durationMs }]; ['texts', 'stickers', 'overlays', 'fx', 'layouts'].forEach(function(k){ delete plan[k]; }); }
   // Match the source movie's own resolution instead of a fixed tier, so a higher-res
   // source isn't needlessly softened -- but cap it per the speed/quality choice, since
   // the fallback ffmpeg.wasm engine is single-threaded and a phone can be far slower
@@ -1520,31 +2193,40 @@ $('bExport').onclick = function(){
   // same target size is used for both so Faster/Sharper mean the same thing either way).
   var sourceH = el.movie.videoHeight || 720;
   var sharper = S.exportQuality === 'sharper';
-  var cap = sharper ? 1080 : 720;
-  var targetH = Math.max(480, Math.min(cap, sourceH));
-  var ffmpegOpts = { height: targetH, crf: sharper ? 20 : 23, preset: sharper ? 'veryfast' : 'superfast', vertical: S.exportVertical };
-  var webcodecsOpts = { height: targetH, quality: S.exportQuality, vertical: S.exportVertical };
+  var targetH = S.exportRes === 'orig' ? sourceH : Math.max(240, Math.min(+S.exportRes || 720, sourceH));
+  targetH -= targetH % 2;
+  if (S.exportKind === 'audio') targetH = 240; else if (S.exportKind === 'gif') targetH = Math.min(targetH, 480);
+  var ffmpegOpts = { height: targetH, crf: sharper ? 17 : 20, preset: 'veryfast', vertical: S.exportVertical };
+    var webcodecsOpts = { height: targetH, exact: true, quality: S.exportQuality, vertical: S.exportVertical };
   // The shape chosen in the editor (Format) wins; otherwise the Landscape / Vertical buttons decide.
   var fmt0 = plan.format, ratio0 = (fmt0 && fmt0.ratio && fmt0.ratio !== 'original') ? fmt0.ratio : (S.exportVertical ? '9:16' : 'original');
   ffmpegOpts.ratio = webcodecsOpts.ratio = ratio0; ffmpegOpts.bg = webcodecsOpts.bg = (fmt0 && fmt0.bg) || null;
+  if (S.exportFps && S.exportFps !== 'auto'){ ffmpegOpts.fps = webcodecsOpts.fps = +S.exportFps; }
   // The files behind the overlays. An overlay whose file is missing is left out, and you are told.
   var ovFiles = {};
   (plan.overlays || []).forEach(function(o){ var f = S.overlays[o.asset]; if (f && f.file) ovFiles[o.asset] = f.file; });
+  (plan.overlays || []).forEach(function(o){ if (!o.cut) return; var mf = S.overlays[o.cut.m]; if (mf && mf.file) ovFiles[o.cut.m] = mf.file; else { delete o.cut; toast('The cut-out of a video overlay is missing, so it is shown uncut. Open Edit, Overlay, Remove BG and run it again.', 9000); } });   // Naki:video-cutout
+  (plan.video || []).forEach(function(sp){ if (!sp.cut) return; var mf = S.overlays[sp.cut.m]; if (mf && mf.file) ovFiles[sp.cut.m] = mf.file; else { delete sp.cut; toast('The cut-out of a video is missing, so it is shown uncut. Open Edit, Remove BG and run it again.', 9000); } });   // Naki:cut-main
   if (plan.overlays && plan.overlays.some(function(o){ return !o.gen && !ovFiles[o.asset]; })){
     plan.overlays = plan.overlays.filter(function(o){ return o.gen || ovFiles[o.asset]; }); if (!plan.overlays.length) delete plan.overlays;
     toast('An overlay file is missing, so it was left out. Open Edit, Overlay and add it again.', 9000);
   }
+  if (plan.format && plan.format.bg && plan.format.bg.type === 'image') {   // Naki:bg-image
+    var bgf = S.overlays[plan.format.bg.img];
+    if (bgf && bgf.file) ovFiles[plan.format.bg.img] = bgf.file; else { plan.format.bg = { type: 'navy' }; ffmpegOpts.bg = webcodecsOpts.bg = plan.format.bg; toast('The background photo is missing, so the dark background is used.'); }
+  }
   ffmpegOpts.overlayFiles = webcodecsOpts.overlayFiles = ovFiles;
   // The sound files behind the effects. An effect whose file is missing is left out, and you are told.
-  var sfxFiles = {}, lostFx = false;
+  var sfxFiles = {}, lostFx = false, webcodecsOnly = {};
   plan.audio = (plan.audio || []).filter(function(a){
     if (!a.file) return true;
+    if (a.ov){ var of = S.overlays[a.file.replace(/\.in$/, '')]; if (of && of.file){ webcodecsOnly[a.file] = of.file; return true; } return false; }   // Naki:overlay-rest: the sound of a video overlay
     var f = S.sfx[a.file.replace(/\.in$/, '')];
     if (f && f.file){ sfxFiles[a.file] = f.file; return true; }
     lostFx = true; return false;
   });
   if (lostFx) toast('A sound effect file is missing, so it was left out.', 9000);
-  ffmpegOpts.sfxFiles = webcodecsOpts.sfxFiles = sfxFiles;
+  ffmpegOpts.sfxFiles = sfxFiles; webcodecsOpts.sfxFiles = Object.assign({}, sfxFiles, webcodecsOnly);   // the ffmpeg engine already holds the overlay files
 
   // The files behind the videos added to the picture line. A part whose file is missing is left blank, and you are told.
   var vidFiles = {}, lostVid = false;
@@ -1555,6 +2237,7 @@ $('bExport').onclick = function(){
     lostVid = true; sp.type = 'black';
     ['movieStart', 'movieAt', 'speed', 'reverse', 'transitionIn', 'kf', 'asset'].forEach(function(k){ delete sp[k]; });
   });
+  if (S.exportKind === 'audio') plan.audio.forEach(function(a){ var f = a.asset && S.videos[a.asset]; if (f && f.file) vidFiles[a.asset] = f.file; });   // sound only still needs the sound of added videos
   plan.audio = plan.audio.filter(function(a){ return !a.asset || vidFiles[a.asset]; });
   if (lostVid) toast('A video you added is missing, so that part is blank. Open Edit and use Add video to add it again.', 9000);
   ffmpegOpts.videoFiles = webcodecsOpts.videoFiles = vidFiles;
@@ -1563,16 +2246,20 @@ $('bExport').onclick = function(){
 
   if (S.logoFile) { ffmpegOpts.logoFile = S.logoFile; webcodecsOpts.logoFile = S.logoFile; }
     if (S.sess.musicFile) { ffmpegOpts.musicFile = S.sess.musicFile; webcodecsOpts.musicFile = S.sess.musicFile; }
+  wakeOn('export');
   runExport(plan, ffmpegOpts, webcodecsOpts, S.movieFile, S.sess.voiceBlob, {
-    onStatus: function(t){ statusEl.textContent = t; },
+    onStatus: function(t){ statusEl.textContent = window.friendlyStatus ? window.friendlyStatus(t) : t; },
     onProgress: function(p){ var pct = Math.round(p * 100); bar.style.width = pct + '%'; pctEl.textContent = pct + '%'; }
   }).then(function(blob){
+    return postExport(blob, statusEl, bar, pctEl);
+  }).then(function(res){
+    var blob = res.blob;
     if (S.exportUrl) { try { URL.revokeObjectURL(S.exportUrl); } catch (e) {} }
     var url = URL.createObjectURL(blob); S.exportUrl = url;
-    var filename = safeName(S.sess.name) + '_naki.mp4';
-    preview.src = url;
+    var filename = safeName(S.sess.name) + '_naki.' + res.ext;
+    preview.hidden = (res.ext === 'gif'); preview.src = url;
     dl.href = url; dl.download = filename;
-    var file = new File([blob], filename, { type: 'video/mp4' });
+    var file = new File([blob], filename, { type: res.type });
     if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })){
       shareBtn.hidden = false;
       shareBtn.onclick = function(){
@@ -1584,11 +2271,12 @@ $('bExport').onclick = function(){
     doneRow.hidden = false; statusEl.textContent = 'Done.';
     toast('Your video is ready — you can watch it right here, then save or share it.');
   }).catch(function(err){
+    if (S.xc && S.xc.cancelled){ statusEl.textContent = 'Export cancelled.'; bar.style.width = '0%'; pctEl.textContent = ''; toast('Export cancelled.'); return; }
     console.error('export failed', err);
     statusEl.textContent = 'Something went wrong: ' + (err && err.message ? err.message : String(err));
     toast('Export did not finish. You can also try the computer-based export below.', 8000);
   }).then(function(){
-    $('bExport').disabled = false;
+    $('bExport').disabled = false; $('bCancelExport').hidden = true; wakeOff('export');
   });
 };
   (function(){
@@ -1598,6 +2286,11 @@ $('bExport').onclick = function(){
       Promise.resolve(s.editsReady).then(function(){ if (S.sess === s) runExport0(); });
     };
     })();
+$('bCancelExport').onclick = function(){
+  if (!S.xc || S.xc.cancelled) return;
+  S.xc.cancelled = true; $('exportStatus').textContent = 'Cancelling...';
+  try { if (S.xc.engine && S.xc.engine.terminate) S.xc.engine.terminate(); } catch (e) {}
+};
 $('bReport').onclick = function(){
   storageLine().then(function(line){
     var L = deviceLines(); if (line) L.push(line);
@@ -1633,6 +2326,13 @@ document.addEventListener('visibilitychange', function(){
 });
 window.addEventListener('beforeunload', function(e){ if (S.rec.on){ e.preventDefault(); e.returnValue = ''; } });
 
+function flushNow(){
+  try { if (window.NakiEditor && NakiEditor.isOpen()) NakiEditor.flushSave(); } catch (e) {}
+  try { if (S.sess && !S.rec.on) persistSession(S.sess, false); } catch (e) {}
+}
+document.addEventListener('visibilitychange', function(){ if (document.hidden) flushNow(); });
+window.addEventListener('pagehide', flushNow);
+
 var deferredInstall = null;
 window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferredInstall = e; $('btnInstall').hidden = false; });
 window.addEventListener('appinstalled', function(){ deferredInstall = null; $('btnInstall').hidden = true; toast('Naki is installed.'); });
@@ -1643,7 +2343,7 @@ $('btnInstall').onclick = function(){
 };
 $('verLine').textContent = 'Naki ' + NAKI_VERSION + ' (build ' + BUILD + ')';
 (function(){
-  var want = { 'speedcurve.js': 'curve', 'thumbs.js': 'timeline', 'peaks.js': 'timeline', 'editor.js': 'timeline', 'project.js': 'look2', 'plan.js': 'look2', 'anim.js': 'ease', 'fx.js': 'masks-fx2+shapes', 'sfx.js': 'sound', 'captions.js': 'sound', 'look2.js': 'look2', 'templates.js': 'look2', 'motion.js': 'motion', 'format.js': 'format-bg', 'stickers.js': 'effects', 'presets.js': 'effects', 'look.js': 'fonts', 'reverse.js': 'reverse' };
+  var want = { 'speedcurve.js': 'curve', 'thumbs.js': 'timeline', 'peaks.js': 'timeline', 'editor.js': 'timeline', 'project.js': 'look2', 'plan.js': 'look2', 'anim.js': 'ease', 'fx.js': 'masks-fx2+shapes', 'sfx.js': 'sound', 'captions.js': 'sound', 'look2.js': 'look2', 'templates.js': 'look2', 'motion.js': 'motion', 'format.js': 'format-bg', 'stickers.js': 'effects', 'presets.js': 'effects', 'look.js': 'textfx', 'scopes.js': 'scopes', 'layout.js': 'layout', 'reverse.js': 'reverse', 'markers.js': 'markers', 'tracker.js': 'track', 'backup.js': 'backup1' };
   var have = window.NakiVersions || {}, bad = [];
   Object.keys(want).forEach(function(k){ if (have[k] !== want[k]) bad.push(k + (have[k] ? ' (found ' + have[k] + ')' : ' (old copy, or not loaded)')); });
   var line = $('verLine'); line.style.whiteSpace = 'pre-line';
@@ -1678,12 +2378,29 @@ function setMusicFile(f, noStore){
   }
 }
 // ---------- overlays: the files behind the overlay clips (kept on this device with the session) ----------
+// Naki:one-clip: saving a big video or photo on this device happens one file at a time, after a short pause, and only when there is room.
+// (Saving several big copies at once while the editor is also working is what made phones run out of memory and reload.)
+(function(){
+  var orig = DB.put, chain = Promise.resolve();
+  function room(size){
+    try { if (navigator.storage && navigator.storage.estimate) return navigator.storage.estimate().then(function(e){ return !(e && e.quota) || (e.quota - (e.usage || 0)) > size * 1.3; }, function(){ return true; }); } catch (e) {}
+    return Promise.resolve(true);
+  }
+  DB.put = function(store, val){
+    var self = this, big = val && val.blob && val.blob.size > 8 * 1024 * 1024;
+    if (!big) return orig.call(self, store, val);
+    var run = chain.then(function(){ return new Promise(function(r){ setTimeout(r, 700); }); }).then(function(){ return room(val.blob.size); }).then(function(ok){ if (!ok) throw new Error('no room'); return orig.call(self, store, val); });
+    chain = run.catch(function(){});
+    return run;
+  };
+})();
+function lateRevoke(u){ setTimeout(function(){ try { URL.revokeObjectURL(u); } catch (e) {} }, 6000); }   // Naki:late-revoke
 S.overlays = {};
-function overlayUrl(id){ var o = S.overlays[id]; return o ? o.url : ''; }
+function overlayUrl(id){ var o = S.overlays[id]; if (!o) return ''; return pxvUrlFor(o.file) || o.url; }   // Naki:light-copies
 function setOverlayFile(id, file){
-  var old = S.overlays[id]; if (old && old.url) URL.revokeObjectURL(old.url);
+  var old = S.overlays[id]; if (old && old.url) lateRevoke(old.url);
   S.overlays[id] = { file: file, url: URL.createObjectURL(file) };
-  if (DB.ok && S.sess) DB.put('overlays', { sid: S.sess.id, n: +String(id).replace('ov', ''), id: id, name: file.name, blob: file }).catch(function(){
+  if (DB.ok && S.sess) DB.put('overlays', Object.assign({ sid: S.sess.id, n: +String(id).replace('ov', ''), id: id, name: file.name }, LINK.of(file) ? { link: LINK.of(file), blob: file } : { blob: file })).catch(function(){
     toast('This overlay is too large to remember on this device. You will need to add it again next time.', 8000);
   });
 }
@@ -1695,6 +2412,7 @@ function loadOverlays(s){
   if (!DB.ok) return;
   DB.range('overlays', s.id).then(function(list){
     list.forEach(function(r){
+      if (r && r.link && !r.blob){ LINK.open(r.link, true).then(function(lf){ if (lf) { try { DB.put('overlays', Object.assign({}, r, { blob: lf })).catch(function(){}); } catch (e) {} } if (lf) S.overlays[r.id] = { file: lf, url: URL.createObjectURL(lf) }; }); return; }   // Naki:file-links
       if (!r || !r.blob) return;
       var f = new File([r.blob], r.name || r.id, { type: r.blob.type });
       S.overlays[r.id] = { file: f, url: URL.createObjectURL(f) };
@@ -1725,6 +2443,7 @@ function pickOverlay(){
   return new Promise(function(resolve){
     var inp = $('overlayPick'); inp.value = '';
     inp.onchange = function(){ var f = inp.files && inp.files[0]; if (!f) return resolve(null); readOverlayInfo(f).then(resolve); };
+    if (LINK.ok){ LINK.pick('overlay').then(function(r){ LINK.tell(); readOverlayInfo(r.file).then(resolve); }, function(e){ if (e && e.name === 'AbortError') return resolve(null); inp.click(); }); return; }   // Naki:file-links
     inp.click();
   });
 }
@@ -1733,7 +2452,7 @@ function pickOverlay(){
 S.sfx = {};
 function sfxUrl(id){ var o = S.sfx[id]; return o ? o.url : ''; }
 function setSfxFile(id, file){
-  var old = S.sfx[id]; if (old && old.url) URL.revokeObjectURL(old.url);
+  var old = S.sfx[id]; if (old && old.url) lateRevoke(old.url);
   S.sfx[id] = { file: file, url: URL.createObjectURL(file) };
   if (DB.ok && S.sess) DB.put('sfx', { sid: S.sess.id, n: +String(id).replace('fx', ''), id: id, name: file.name, blob: file }).catch(function(){
     toast('This sound is too large to remember on this device. You will need to add it again next time.', 8000);
@@ -1770,11 +2489,11 @@ function getVoiceBlob(){ return S.sess ? S.sess.voiceBlob : null; }
 
 // ---------- added videos: the files behind the clips added with "Add video" (kept on this device with the session) ----------
 S.videos = {};
-function videoUrl(id){ var o = S.videos[id]; return o ? o.url : ''; }
+function videoUrl(id){ var o = S.videos[id]; if (!o) return ''; return pxvUrlFor(o.file) || o.url; }   // Naki:light-copies
 function setVideoFile(id, file){
-  var old = S.videos[id]; if (old && old.url) URL.revokeObjectURL(old.url);
+  var old = S.videos[id]; if (old && old.url) lateRevoke(old.url);
   S.videos[id] = { file: file, url: URL.createObjectURL(file) };
-  if (DB.ok && S.sess) DB.put('videos', { sid: S.sess.id, n: +String(id).replace('v', ''), id: id, name: file.name, blob: file }).catch(function(){
+  if (DB.ok && S.sess) DB.put('videos', Object.assign({ sid: S.sess.id, n: +String(id).replace('v', ''), id: id, name: file.name }, LINK.of(file) ? { link: LINK.of(file), blob: file } : { blob: file })).catch(function(){
     toast('This video is too large to remember on this device. You will need to add it again next time.', 8000);
   });
 }
@@ -1786,6 +2505,7 @@ function loadVideos(s){
   if (!DB.ok) return;
   DB.range('videos', s.id).then(function(list){
     list.forEach(function(r){
+      if (r && r.link && !r.blob){ LINK.open(r.link, true).then(function(lf){ if (lf) { try { DB.put('videos', Object.assign({}, r, { blob: lf })).catch(function(){}); } catch (e) {} } if (lf) S.videos[r.id] = { file: lf, url: URL.createObjectURL(lf) }; }); return; }   // Naki:file-links
       if (!r || !r.blob) return;
       var f = new File([r.blob], r.name || r.id, { type: r.blob.type });
       S.videos[r.id] = { file: f, url: URL.createObjectURL(f) };
@@ -1809,6 +2529,7 @@ function pickVideo(){
   return new Promise(function(resolve){
     var inp = $('videoPick'); inp.value = '';
     inp.onchange = function(){ var f = inp.files && inp.files[0]; if (!f) return resolve(null); readVideoInfo(f).then(resolve); };
+    if (LINK.ok){ LINK.pick('video').then(function(r){ LINK.tell(); readVideoInfo(r.file).then(resolve); }, function(e){ if (e && e.name === 'AbortError') return resolve(null); inp.click(); }); return; }   // Naki:file-links
     inp.click();
   });
 }
@@ -1843,7 +2564,7 @@ function replaceMovie(){
             sess.movieName = f.name; sess.movieSize = f.size; sess.movieDurMs = S.movieDurMs;
             sess.warnings = (sess.warnings || []).filter(function(w){ return w.type.indexOf('movie_not_remembered') !== 0; });
             persistSession(sess, false);
-            if (DB.ok) DB.put('movies', { sid: sess.id, name: f.name, size: f.size, blob: f }).catch(function(){ toast('This movie is too large to remember on this device. You will need to choose it again next time.', 8000); });
+            if (DB.ok) DB.put('movies', movieRec(sess.id, f)).catch(function(){ toast('This movie is too large to remember on this device. You will need to choose it again next time.', 8000); });
           },
           revert: function(){ return old ? loadMovie(old).catch(function(){}) : Promise.resolve(); } });
       }).catch(function(){
@@ -1855,21 +2576,128 @@ function replaceMovie(){
   });
 }
 
+// ---------- smooth editing: a light copy of the movie for the editor's preview ----------
+// The copy is small (about 640 px on the long side), with a key frame every second so seeking is quick. Only the editor's preview shows it;
+// the export reads S.movieFile, the original. The copy is kept on the device (the movies store, under the name proxy:...) so it is made only once.
+var PX = { key: '', blob: null, url: null, on: false, busy: false, conv: null, pct: 0, onProgress: null, advisedFor: '' };
+function pxKey(f){ return f ? f.name + '|' + f.size + '|' + (f.lastModified || 0) : ''; }
+function pxUrl(){ return (PX.on && PX.url) ? PX.url : S.movieUrl; }
+function pxDrop(){
+  if (PX.conv){ try { PX.conv.cancel(); } catch (e) {} }
+  if (PX.url) URL.revokeObjectURL(PX.url);
+  PX.key = ''; PX.blob = null; PX.url = null; PX.on = false; PX.busy = false; PX.conv = null; PX.pct = 0;
+}
+function pxBig(){
+  var v = el.movie, f = S.movieFile;
+  return !!f && (Math.max(v.videoWidth || 0, v.videoHeight || 0) > 1280 || f.size > 250 * 1024 * 1024);
+}
+function pxState(){
+  return { canMake: !!S.movieFile, have: !!PX.url && PX.key === pxKey(S.movieFile), on: !!(PX.on && PX.url), busy: PX.busy, pct: PX.pct, big: pxBig(), advised: PX.advisedFor === pxKey(S.movieFile) };
+}
+function pxLoad(){
+  var f = S.movieFile; if (!f) return Promise.resolve(pxState());
+  var key = pxKey(f);
+  if (PX.url && PX.key === key) return Promise.resolve(pxState());
+  if (!DB.ok) return Promise.resolve(pxState());
+  return DB.get('movies', 'proxy:' + key).then(function(rec){
+    if (rec && rec.blob && pxKey(S.movieFile) === key && !PX.url){ PX.blob = rec.blob; PX.key = key; PX.url = URL.createObjectURL(rec.blob); }
+    return pxState();
+  }).catch(function(){ return pxState(); });
+}
+function pxBuild(){
+  var file = S.movieFile; if (!file || PX.busy) return Promise.resolve(false);
+  if (typeof VideoEncoder === 'undefined'){ toast('This browser cannot make a light copy.', 6000); return Promise.resolve(false); }
+  PX.busy = true; PX.pct = 0; var key = pxKey(file);
+  return import(new URL('vendor/mediabunny/mediabunny.min.mjs', location.href).href).then(function(M){
+    var input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+    return input.getPrimaryVideoTrack().then(function(vt){
+      if (!vt) throw new Error('this file has no picture');
+      var w = vt.displayWidth, h = vt.displayHeight, k = Math.min(1, 640 / Math.max(w, h));
+      var ow = Math.max(2, Math.round(w * k / 2) * 2), oh = Math.max(2, Math.round(h * k / 2) * 2);
+      var output = new M.Output({ format: new M.Mp4OutputFormat(), target: new M.BufferTarget() });
+      return M.Conversion.init({ input: input, output: output, video: { width: ow, height: oh, fit: 'fill', frameRate: 30, bitrate: 1200000, keyFrameInterval: 1, forceTranscode: true } }).then(function(conv){
+        if (!conv.isValid) throw new Error('this movie cannot be converted here');
+        PX.conv = conv;
+        conv.onProgress = function(p){ PX.pct = Math.round(p * 100); if (PX.onProgress) PX.onProgress(PX.pct); };
+        return conv.execute().then(function(){ return new Blob([output.target.buffer], { type: 'video/mp4' }); });
+      });
+    });
+  }).then(function(blob){
+    if (pxKey(S.movieFile) !== key) return false;   // another movie was chosen while it was being made
+    if (PX.url) URL.revokeObjectURL(PX.url);
+    PX.blob = blob; PX.key = key; PX.url = URL.createObjectURL(blob);
+    if (DB.ok) DB.put('movies', { sid: 'proxy:' + key, name: file.name, size: blob.size, blob: blob }).catch(function(){});
+    return true;
+  }).catch(function(err){
+    if (!(err && err.name === 'ConversionCanceledError')){ console.error('light copy failed', err); toast('Could not make the light copy: ' + (err && err.message ? err.message : String(err)), 8000); }
+    return false;
+  }).then(function(ok){ PX.busy = false; PX.conv = null; return ok; });
+}
+var PXHOOK = {
+  state: pxState, load: pxLoad,
+  make: function(onProgress){ PX.onProgress = onProgress || null; return pxBuild().then(function(ok){ PX.onProgress = null; return ok; }); },
+  cancel: function(){ if (PX.conv){ try { PX.conv.cancel(); } catch (e) {} } },
+  set: function(on){ PX.on = !!on && !!PX.url; return PX.on; },
+  advised: function(){ PX.advisedFor = pxKey(S.movieFile); }
+};
+// ---------- end smooth editing ----------
+
+// ---------- Naki:light-copies: light copies of added videos and overlays, for the editor's preview only ----------
+var PXV = { map: {}, pending: {}, chain: Promise.resolve(), told: false };
+function pxvKey(f){ return f ? 'pv:' + f.name + '|' + f.size : ''; }
+function pxvUrlFor(file){
+  if (!file) return null;
+  var key = pxvKey(file), r = PXV.map[key];
+  if (r) return r.url || null;
+  if (!PXV.pending[key]) pxvEnsure(file);
+  return null;
+}
+function pxvEnsure(file){
+  var key = pxvKey(file);
+  if (!file || !key || PXV.pending[key] || PXV.map[key]) return;
+  if (typeof VideoEncoder === 'undefined' || !file.type || file.type.indexOf('video') !== 0) { PXV.map[key] = { url: null }; return; }   // photos and browsers that cannot make one
+  PXV.pending[key] = 1;
+  PXV.chain = PXV.chain.then(function(){
+    var load = DB.ok ? DB.get('movies', 'proxy:' + key).catch(function(){ return null; }) : Promise.resolve(null);
+    return load.then(function(rec){
+      if (rec && rec.blob){ PXV.map[key] = { url: URL.createObjectURL(rec.blob) }; return; }
+      return import(new URL('vendor/mediabunny/mediabunny.min.mjs', location.href).href).then(function(M){
+        var input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+        return input.getPrimaryVideoTrack().then(function(vt){
+          if (!vt) throw new Error('no picture');
+          var w = vt.displayWidth, h = vt.displayHeight;
+          if (Math.max(w, h) <= 960 && file.size < 60 * 1024 * 1024){ PXV.map[key] = { url: null }; return; }   // already light: play it as it is
+          if (!PXV.told){ PXV.told = true; toast('Making a smooth preview of your added videos in the background. The editor may stutter on them until it is ready (your export is not affected).', 7000); }
+          var k = Math.min(1, 640 / Math.max(w, h)), ow = Math.max(2, Math.round(w * k / 2) * 2), oh = Math.max(2, Math.round(h * k / 2) * 2);
+          var output = new M.Output({ format: new M.Mp4OutputFormat(), target: new M.BufferTarget() });
+          return M.Conversion.init({ input: input, output: output, video: { width: ow, height: oh, fit: 'fill', frameRate: 30, bitrate: 1200000, keyFrameInterval: 1, forceTranscode: true } }).then(function(conv){
+            if (!conv.isValid) throw new Error('cannot convert');
+            return conv.execute().then(function(){
+              var blob = new Blob([output.target.buffer], { type: 'video/mp4' });
+              PXV.map[key] = { url: URL.createObjectURL(blob) };
+              if (DB.ok) DB.put('movies', { sid: 'proxy:' + key, name: file.name, size: blob.size, blob: blob }).catch(function(){});
+            });
+          });
+        });
+      });
+    }).catch(function(err){ console.warn('light copy of an added video failed', err); PXV.map[key] = { url: null }; });
+  }).then(function(){ delete PXV.pending[key]; });
+}
+// ---------- end light copies ----------
+
 NakiEditor.init({
   movie: el.movie, voice: el.voice, simple: SIMPLE,
   ensureAudio: ensureAudio, getCtx: function(){ return S.audio.ctx; },
   setMovieGain: applyGain, replaceMovie: replaceMovie, movieReady: function(){ return !!S.movieFile; },
     toast: toast, onClose: function(){ if (S.sess) preparePreview(S.sess); },
-      onExport: function(){
-    var b = $('bExport'); if (!b || b.disabled) return;
-    b.click();
-    var box = $('exportBox'); if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  },
+      onCover: function(){ var b = document.getElementById('bCover'); if (b) b.click(); },
+      onExport: function(){ openExportSheet({ auto: true }); },
+      onExportSettings: function(){ openExportSheet({ settings: true, fromEditor: true }); },
   music: $('music'),
   overlayUrl: overlayUrl, pickOverlay: pickOverlay, setOverlayFile: setOverlayFile,
   sfxUrl: sfxUrl, pickSfx: pickSfx, setSfxFile: setSfxFile, getVoiceBlob: getVoiceBlob,
   getAssetFile: function(id){ if (id === 'movie') return S.movieFile; if (id === 'music') return S.sess ? S.sess.musicFile : null; var o = S.sfx[id] || S.videos[id] || S.overlays[id]; return o ? o.file : null; },
-  videoUrl: videoUrl, pickVideo: pickVideo, setVideoFile: setVideoFile, movieUrl: function(){ return S.movieUrl; },
+  videoUrl: videoUrl, pickVideo: pickVideo, setVideoFile: setVideoFile, movieUrl: function(){ return pxUrl(); }, proxy: PXHOOK,
   saveProject: function(sid, rec){ return DB.saveProject(sid, rec); },
   setMusicFile: function(f){ setMusicFile(f); },
   pickMusic: function(){ return new Promise(function(resolve){
@@ -1901,7 +2729,7 @@ function coverFrameAt(ms){
   var s = S.sess; if (!s || !S.movieUrl) return Promise.resolve(null);
   var plan = NakiEditor.planFor(s, { voiceDurMs: null, saved: s.savedProject }), sp = null;
   plan.video.forEach(function(x){ if (ms >= x.sessionStart && ms < x.sessionEnd) sp = x; });
-  if (!sp || sp.type === 'black' || sp.asset || sp.reverse) return Promise.resolve(null);
+  if (!sp || sp.type === 'black' || sp.asset || sp.reverse || sp.crop) return Promise.resolve(null);
   var at = sp.type === 'freeze' ? sp.movieAt : sp.movieStart + (ms - sp.sessionStart) * (sp.speed || 1);
   var v = S.coverVid;
   if (!v){ v = S.coverVid = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.setAttribute('playsinline', ''); }
@@ -1929,7 +2757,431 @@ $('bCover').onclick = function(){
 };
 
 placeThr();
-DB.open().then(function(){}, function(){ DB.ok = false; }).then(function(){ show('home'); return refreshHome(); });
+DB.open().then(function(){}, function(){ DB.ok = false; }).then(function(){ show('home'); return refreshHome(); }).then(function(){ if (window.nakiBooted) nakiBooted(); }, function(){ if (window.nakiBooted) nakiBooted(); });
+</script>
+<script>
+/* new interface: navigation, icons, project buttons, export sheet */
+(function(){
+  S.exportRes = '1080';
+  function icons(){
+    var I = window.NakiIcons; if (!I) return;
+    [].forEach.call(document.querySelectorAll('[data-ic]'), function(e){
+      var n = e.getAttribute('data-ic'); if (!I.has(n)) return;
+      e.innerHTML = I.svg(n, { size: +e.getAttribute('data-s') || 22 }); e.removeAttribute('data-ic');
+    });
+  }
+  window.markNav = function(view){
+    var on = view === 'home' ? 'home' : view === 'check' ? 'settings' : '';
+    [].forEach.call(document.querySelectorAll('.nb'), function(b){ b.classList.toggle('on', b.getAttribute('data-go') === on); });
+  };
+  window.openAndEdit = function(id){
+    openSaved(id);
+    var n = 0, iv = setInterval(function(){
+      if (S.sess && S.sess.id === id && S.mode === 'preview' && S.view === 'work'){ clearInterval(iv); $('bEdit').click(); }
+      else if (++n > 100) clearInterval(iv);
+    }, 100);
+  };
+  /* ---- video only: edit a video with no narration ---- */
+  function silentWav(sec){   // Naki:preview-page: 8-bit silence of the full length, so the preview does not stop early
+    var sr = 8000, n = Math.max(1, Math.round(sr * sec)), b = new ArrayBuffer(44 + n), v = new DataView(b), u = new Uint8Array(b, 44);
+    function w(o, t){ for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
+    w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+    u.fill(128);
+    return new Blob([b], { type: 'audio/wav' });
+  }
+  window.NakiSilentWav = silentWav;
+  function dropVoiceClips(){
+    var guard = 0;
+    (function step(){
+      var c = null; NakiEditor.project().tracks.forEach(function(t){ if (!c && t.role === 'voice' && t.clips.length) c = t.clips[0]; });
+      if (!c || ++guard > 20) return;
+      NakiEditor.select(c.id); NakiEditor.deleteSel(); step();
+    })();
+  }
+  window.startEditOnly = function(){
+    if (!S.movieFile){ toast('Choose a video first.'); return; }
+    var dur = S.movieDurMs || 0; if (dur < 300){ toast('This video has no length that Naki can read.'); return; }
+    el.voice.pause(); S.sess = null;
+    var sess = newSession(), nLv = Math.ceil(dur / LEVEL_STEP_MS) + 1, lv = [];
+    for (var i = 0; i < nLv; i++) lv.push(0);
+    var wav = silentWav(Math.ceil(dur / 1000) + 1);   // Naki:preview-page
+    sess.status = 'stopped'; sess.durationMs = dur; sess.levels = lv; sess.voiceMime = 'audio/wav'; sess.voiceBlob = wav; sess.chunks = [wav]; sess.chunkTimes = [dur];
+    sess.events = [{ t: 0, type: 'rec_start', movieMs: 0 }, { t: 0, type: 'vol', value: 1 }, { t: 0, type: 'duck', enabled: false, thresholdDb: -42, duckedGain: 1 },
+      { t: 0, type: 'play', movieMs: 0 }, { t: dur, type: 'pause', movieMs: dur }, { t: dur, type: 'rec_stop' }];
+    sess.warnings = [{ t: 0, type: 'no_narration' }];
+    if (DB.ok){
+      DB.put('movies', movieRec(sess.id, S.movieFile)).catch(function(){
+        sess.warnings.push({ t: 0, type: 'movie_not_remembered' });
+        toast('This video is too large to remember on this device. You will need to choose it again next time you open this project.', 8000);
+      });
+    } else sess.warnings.push({ t: 0, type: 'movie_not_remembered_no_db' });
+    persistTrimmed(sess).then(function(){
+      openPreview(sess); $('bEdit').click();
+      var n = 0, iv = setInterval(function(){
+        if (NakiEditor.isOpen()){ clearInterval(iv); try { dropVoiceClips(); } catch (e) { console.warn('could not remove the empty voice row', e); } }
+        else if (++n > 60) clearInterval(iv);
+      }, 100);
+    });
+  };
+  window.askImport = function(){
+    $('importName').textContent = S.movieFile ? S.movieFile.name : '';
+    $('importModal').hidden = false;
+  };
+  $('bImportEdit').onclick = function(){ $('importModal').hidden = true; startEditOnly(); };
+  $('bImportNarrate').onclick = function(){ $('importModal').hidden = true; enterStudio(); };
+  $('bImportCancel').onclick = function(){ $('importModal').hidden = true; };
+  // the empty "Your voice" row is hidden when a project has no narration
+  setInterval(function(){
+    if (!NakiEditor.isOpen() || !S.sess || !(S.sess.warnings || []).some(function(w){ return w.type === 'no_narration'; })) return;
+    var ed = document.getElementById('editor'); if (!ed) return;
+    var rows = ed.querySelectorAll('.ed-row'), labs = ed.querySelectorAll('.ed-labels .ed-label');
+    for (var i = 0; i < rows.length; i++){
+      var empty = rows[i].classList.contains('k-voice') && !rows[i].querySelector('.ed-clip'), d = empty ? 'none' : '';
+      if (rows[i].style.display !== d) rows[i].style.display = d;
+      if (labs[i] && labs[i].style.display !== d) labs[i].style.display = d;
+    }
+  }, 400);
+  $('btnEditor').onclick = function(){ chooseMovie('edit'); };
+  $('btnImport').onclick = function(){ chooseMovie('import'); };
+  var dz = document.querySelector('.drop');
+  ['dragenter', 'dragover'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function(t){ dz.addEventListener(t, function(e){ e.preventDefault(); dz.classList.remove('over'); }); });
+  dz.addEventListener('drop', function(e){
+    var it0 = e.dataTransfer && e.dataTransfer.items && e.dataTransfer.items[0], f0 = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];   // Naki:drop-link: a dropped file is linked, not copied
+    if (f0 && LINK.ok && it0 && typeof it0.getAsFileSystemHandle === 'function'){
+      S.pickPurpose = 'import';
+      Promise.resolve(it0.getAsFileSystemHandle()).then(function(h){
+        if (h && h.kind === 'file') return h.getFile().then(function(f){ LINK.adopt(h, f); LINK.tell(); onMoviePicked(f); });
+        onMoviePicked(f0);
+      }).catch(function(){ onMoviePicked(f0); });
+      return;
+    }
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return;
+    S.pickPurpose = 'import';
+    try { el.pick.files = e.dataTransfer.files; el.pick.dispatchEvent(new Event('change')); } catch (er) { toast('Could not take that file. Use Choose video instead.'); }
+  });
+  /* ---- real frames instead of placeholder colours on the project cards ---- */
+  function captureThumb(blob){
+    return new Promise(function(res){
+      var v = document.createElement('video'), u = URL.createObjectURL(blob), done = false;
+      function fin(x){ if (done) return; done = true; try { URL.revokeObjectURL(u); } catch (e) {} res(x); }
+      v.muted = true; v.preload = 'auto'; v.setAttribute('playsinline', '');
+      v.onerror = function(){ fin(null); };
+      v.onloadedmetadata = function(){ try { v.currentTime = Math.min(1, (v.duration || 2) * 0.1); } catch (e) { fin(null); } };
+      v.onseeked = function(){
+        try {
+          var w = 320, h = Math.max(1, Math.round(w * (v.videoHeight || 9) / (v.videoWidth || 16))), c = document.createElement('canvas');
+          c.width = w; c.height = h; c.getContext('2d').drawImage(v, 0, 0, w, h); fin(c.toDataURL('image/jpeg', 0.7));
+        } catch (e) { fin(null); }
+      };
+      setTimeout(function(){ fin(null); }, 8000);
+      v.src = u;
+    });
+  }
+  var tried = {};
+  function fillThumbs(){
+    if (!DB.ok) return;
+    DB.all('sessions').then(function(all){
+      var todo = all.filter(function(x){ return !x.thumb && x.status !== 'recording' && !tried[x.id]; });
+      (function next(){
+        var x = todo.shift(); if (!x) return; tried[x.id] = 1;
+        DB.get('movies', x.id).then(function(rec){ return rec && rec.blob ? captureThumb(rec.blob) : null; }).then(function(t){
+          if (!t) return;
+          return DB.get('sessions', x.id).then(function(r){
+            if (!r) return; r.thumb = t;
+            return DB.put('sessions', r).then(function(){
+              var card = document.querySelector('[data-sid="' + x.id + '"]');
+              if (card){ card.classList.add('has'); card.style.backgroundImage = 'url(' + t + ')'; card.style.backgroundSize = 'cover'; card.style.backgroundPosition = 'center'; }
+            });
+          });
+        }).then(next, next);
+      })();
+    }, function(){});
+  }
+  var rh0 = refreshHome;
+  refreshHome = function(){ return Promise.resolve(rh0.apply(this, arguments)).then(fillThumbs); };
+  $('btnSettingsTop').onclick = function(){ if (S.rec.on || S.rec.starting){ toast('Stop the recording first.'); return; } runCheck(); };
+  [].forEach.call(document.querySelectorAll('.nb'), function(b){
+    b.addEventListener('click', function(){
+      var g = b.getAttribute('data-go');
+      if (S.rec.on || S.rec.starting){ toast('Stop the recording first.'); return; }
+      if (g === 'settings'){ runCheck(); return; }
+      if (S.view !== 'home') $('btnBack').click();
+      if (g === 'session') $('btnNew').click(); else if (g === 'editor') $('btnEditor').click();
+    });
+  });
+  // export sheet
+  function planMs(){
+    var s = S.sess, vd = el.voice.duration;
+    try { return NakiEditor.planFor(s, { voiceDurMs: isFinite(vd) && vd > 0 ? Math.round(vd * 1000) : null, saved: s.savedProject }).durationMs; } catch (e) { return s.durationMs || 0; }
+  }
+  function est(){
+    if (!S.sess) return;
+    var ms = planMs(), src = el.movie.videoHeight || 720;
+    var h0 = S.exportRes === 'orig' ? src : Math.min(+S.exportRes || 720, src);
+    var mbps = Math.min(16, h0 * (h0 * 16 / 9) * 30 * (S.exportQuality === 'sharper' ? 0.28 : 0.17) / 1e6);
+    var mb = Math.max(1, Math.round(ms / 1000 * mbps / 8));
+    var secs = Math.max(5, Math.round(ms / 1000 * (typeof VideoEncoder !== 'undefined' ? 0.6 : 2.5))), took = secs < 90 ? secs + ' sec' : Math.round(secs / 60) + ' min';
+    $('shEst').innerHTML = h0 + 'p \u00b7 about <b>' + mb + ' MB</b> \u00b7 about ' + took;
+    $('shMeta').textContent = fmt(ms) + ' \u00b7 ' + (S.exportVertical ? 'vertical 9:16' : 'landscape');
+  }
+  window.openExportSheet = function(opts){
+    if (!S.sess){ toast('Open a session first.'); return; }
+    $('shName').textContent = S.sess.name; est();
+    var sh = $('exportSheet'), auto = !!(opts && opts.auto === true); S.exFromEditor = !!(opts && opts.fromEditor === true);
+    sh.classList.remove('exrun', 'exdone', 'exauto');
+    if (auto && !$('bExport').disabled){ setKind('video'); est(); sh.classList.add('exauto', 'exrun'); }
+    sh.hidden = false;
+    if (auto && !$('bExport').disabled){   // Export in the editor starts at once, with the settings from last time
+      setTimeout(function(){ $('bExport').click(); setTimeout(function(){ if ($('exportBox').hidden) sh.classList.remove('exrun', 'exauto'); }, 1800); }, 80);
+    }
+  };
+  function closeSheet(){
+    var sh = $('exportSheet'); sh.hidden = true; sh.classList.remove('exrun', 'exdone', 'exauto');
+    if (S.exFromEditor){ S.exFromEditor = false; setTimeout(function(){ var b = $('btnEditor'); if (b) b.click(); }, 50); }   // settings opened from the editor: back to the editor
+  }
+  $('bOpenExport').onclick = openExportSheet;
+  $('bSheetClose').onclick = $('bSheetCancel').onclick = closeSheet;
+  $('exportSheet').addEventListener('click', function(e){ if (e.target === this) closeSheet(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !$('exportSheet').hidden) closeSheet(); });
+  [].forEach.call(document.querySelectorAll('#segRes button'), function(b){
+    b.addEventListener('click', function(){
+      S.exportRes = b.getAttribute('data-res');
+      [].forEach.call(document.querySelectorAll('#segRes button'), function(x){ x.setAttribute('aria-pressed', String(x === b)); });
+      est();
+    });
+  });
+  ['bShapeLandscape', 'bShapeVertical', 'bQualityFaster', 'bQualitySharper'].forEach(function(id){ $(id).addEventListener('click', est); });
+  // title, recording pill, offline chip in the top bar
+  setInterval(function(){
+    var w = S.view === 'work', t = $('topTitle');
+    var name = w ? ((S.sess && S.sess.name) || (S.movieFile && S.movieFile.name.replace(/\.[^.]+$/, '')) || '') : '';
+    if (t.textContent !== name) t.textContent = name;
+    var rp = $('recPill'), on = !!(w && S.mode === 'studio' && S.rec.on);
+    if (rp.hidden === on) rp.hidden = !on;
+    if (on){ var tx = 'Recording ' + $('recTime').textContent; if ($('recPillT').textContent !== tx) $('recPillT').textContent = tx; }
+    var oc = $('offlineChip'), off = !IS_DEV && !!(navigator.serviceWorker && navigator.serviceWorker.controller); if (oc.hidden === off) oc.hidden = !off;
+  }, 300);
+  /* export options: frame rate, save as, presets */
+  S.exportFps = 'auto'; S.exportKind = 'video';
+  function press(sel, attr, val){ [].forEach.call(document.querySelectorAll(sel + ' button'), function(b){ b.setAttribute('aria-pressed', String(b.getAttribute(attr) === String(val))); }); }
+  function setFps(v){ S.exportFps = String(v); press('#segFps', 'data-fps', v); }
+  function setKind(v){ S.exportKind = v; press('#segKind', 'data-kind', v); }
+  function kindNote(){
+    if (!S.sess) return;
+    if (S.exportKind === 'audio'){ var mb = Math.max(1, Math.round(planMs() / 1000 * 192 / 8 / 1000)); $('shEst').innerHTML = 'Sound only: about <b>' + mb + ' MB</b> \u00b7 M4A'; }
+    else if (S.exportKind === 'gif') $('shEst').innerHTML = 'GIF: 480 px wide, 12 pictures a second. Best under about 15 seconds; long GIFs get very big.';
+  }
+  [].forEach.call(document.querySelectorAll('#segFps button'), function(b){ b.addEventListener('click', function(){ setFps(b.getAttribute('data-fps')); }); });
+  [].forEach.call(document.querySelectorAll('#segKind button'), function(b){ b.addEventListener('click', function(){ setKind(b.getAttribute('data-kind')); est(); kindNote(); }); });
+  [].forEach.call(document.querySelectorAll('#exportSheet .seg button'), function(b){ b.addEventListener('click', function(){ setTimeout(kindNote, 0); }); });
+  var PRESETS = { tiktok: { vertical: true, res: '1080', q: 'faster', fps: 30 }, youtube: { vertical: false, res: '1080', q: 'sharper', fps: 30 },
+    status: { vertical: true, res: '720', q: 'faster', fps: 30 }, small: { vertical: false, res: '480', q: 'faster', fps: 24 } };
+  [].forEach.call(document.querySelectorAll('#segPreset button'), function(b){
+    b.addEventListener('click', function(){
+      var p = PRESETS[b.getAttribute('data-preset')]; if (!p) return;
+      $(p.vertical ? 'bShapeVertical' : 'bShapeLandscape').click(); $(p.q === 'sharper' ? 'bQualitySharper' : 'bQualityFaster').click();
+      var r = document.querySelector('#segRes [data-res="' + p.res + '"]'); if (r) r.click();
+      setFps(p.fps); setKind('video'); est();
+      toast('Preset set. If you chose a video shape in the editor (Format), that shape is used.', 5000);
+    });
+  });
+  /* quick cards: they press the same buttons the folded options use, so nothing else has to know about them */
+  function clickEl(sel){ var e = document.querySelector(sel); if (e) e.click(); }
+  var CARDS = {
+    share: function(){ clickEl('#segKind [data-kind="video"]'); clickEl('#segRes [data-res="720"]'); $('bQualityFaster').click(); },
+    best: function(){ clickEl('#segKind [data-kind="video"]'); clickEl('#segRes [data-res="1080"]'); $('bQualitySharper').click(); },
+    sound: function(){ clickEl('#segKind [data-kind="audio"]'); },
+    gif: function(){ clickEl('#segKind [data-kind="gif"]'); }
+  };
+  function cardsSync(){
+    var k = S.exportKind, sharper = S.exportQuality === 'sharper';
+    var on = k === 'audio' ? 'sound' : k === 'gif' ? 'gif' : (S.exportRes === '1080' && sharper) ? 'best' : (S.exportRes === '720' && !sharper) ? 'share' : '';
+    [].forEach.call(document.querySelectorAll('#exCards button'), function(b){ b.setAttribute('aria-pressed', String(b.getAttribute('data-card') === on)); });
+  }
+  [].forEach.call(document.querySelectorAll('#exCards button'), function(b){
+    b.addEventListener('click', function(){ var f = CARDS[b.getAttribute('data-card')]; if (f) f(); setTimeout(function(){ est(); kindNote(); cardsSync(); }, 0); });
+  });
+  $('exportSheet').addEventListener('click', function(){ setTimeout(cardsSync, 0); });
+  new MutationObserver(function(){ if (!$('exportSheet').hidden){ est(); cardsSync(); } }).observe($('exportSheet'), { attributes: true, attributeFilter: ['hidden'] });
+  // the progress line in plain words (the engines' own wording stays in the console)
+  window.friendlyStatus = function(t){
+    t = String(t || '');
+    if (/^done/i.test(t) || /cancel|wrong|error|could not|offline/i.test(t)) return t;
+    if (/mix|sound|audio|voice/i.test(t)) return 'Mixing the sound...';
+    if (/finish|final|sav|join|writ/i.test(t)) return 'Saving...';
+    if (/start|load|read|download|prepar|engine|logo/i.test(t)) return 'Getting ready...';
+    return 'Making your video...';
+  };
+  /* remember the export choices (size, quality, frame rate); the shape comes from the editor's Format */
+  function savePrefs(){ try { localStorage.setItem('naki.exportPrefs', JSON.stringify({ res: S.exportRes, q: S.exportQuality, fps: S.exportFps })); } catch (e) {} }
+  function loadPrefs(){
+    try {
+      var p = JSON.parse(localStorage.getItem('naki.exportPrefs') || 'null'); if (!p) return;
+      var r = document.querySelector('#segRes [data-res="' + p.res + '"]'); if (r) r.click();
+      $(p.q === 'sharper' ? 'bQualitySharper' : 'bQualityFaster').click();
+      if (p.fps) setFps(p.fps);
+    } catch (e) {}
+  }
+  $('exportSheet').addEventListener('click', function(){ setTimeout(savePrefs, 0); });
+  loadPrefs();
+  // an export that started by itself: hide the settings while it runs and after it is done; bring them back if it failed or was cancelled
+  new MutationObserver(function(){
+    var sh = $('exportSheet'), b = $('bExport'); if (!sh.classList.contains('exauto')) return;
+    if (b.disabled){ sh.classList.add('exrun'); return; }
+    sh.classList.remove('exrun');
+    if (!$('exportDone').hidden) sh.classList.add('exdone'); else sh.classList.remove('exauto');
+  }).observe($('bExport'), { attributes: true, attributeFilter: ['disabled'] });
+  // what happens to the finished MP4: nothing for a video; a GIF or a sound-only file is made from it
+  window.postExport = function(blob, statusEl, bar, pctEl){
+    var kind = S.exportKind;
+    if (kind !== 'audio' && kind !== 'gif') return Promise.resolve({ blob: blob, ext: 'mp4', type: 'video/mp4' });
+    return loadExportEngine().then(function(){
+      return NakiExport.convertMedia(blob, kind, { fps: 12, width: 480 }, {
+        onStatus: function(t){ statusEl.textContent = window.friendlyStatus ? window.friendlyStatus(t) : t; },
+        onProgress: function(p){ var pc = Math.round(p * 100); bar.style.width = pc + '%'; pctEl.textContent = pc + '%'; } });
+    }).then(function(out){ return kind === 'gif' ? { blob: out, ext: 'gif', type: 'image/gif' } : { blob: out, ext: 'm4a', type: 'audio/mp4' }; });
+  };
+  icons(); window.markNav(S.view); document.documentElement.setAttribute('data-view', S.view);
+  new MutationObserver(icons).observe(document.body, { childList: true, subtree: true });
+})();
+</script>
+<script>
+/* sliders on the project screen and in the editor: paint the filled part of the track */
+(function(){
+  function paint(r){
+    if (!r || r.offsetParent === null) return;
+    var mn = +r.min || 0, mx = +r.max || 100, v = mx > mn ? (r.value - mn) / (mx - mn) * 100 : 0, t = v.toFixed(1) + '%';
+    if (r.style.getPropertyValue('--v') !== t) r.style.setProperty('--v', t);
+  }
+  var ids = ['seek', 'pSeek', 'rVol', 'rDuck', 'rThr', 'rOff'];
+  setInterval(function(){
+    if (!window.S) return;
+    var ed = document.getElementById('editor');
+    if (ed && !ed.hidden){ [].forEach.call(ed.querySelectorAll('input[type=range]'), paint); return; }
+    if (S.view !== 'work') return;
+    ids.forEach(function(id){ paint(document.getElementById(id)); });
+  }, 100);
+})();
+</script>
+<script>
+/* history router: the phone's Back button walks back one screen, and a refresh stays on the screen you are on.
+   Screens (home, settings, project, editor, export sheet) each get a browser-history entry and a #/ address. */
+(function(){
+  var cur, applying = false;
+  // address-bar updates can be refused (for example inside a sandboxed preview frame): fall back to no address, and never throw
+  function hPush(st, t, u){ try { history.pushState(st, t, u); } catch (e) { try { history.pushState(st, t); } catch (e2) {} } }
+  function hRep(st, t, u){ try { history.replaceState(st, t, u); } catch (e) { try { history.replaceState(st, t); } catch (e2) {} } }
+  var HOME = location.pathname + location.search;
+  function urlFor(k, id){
+    if (k === 'check') return '#/settings';
+    if (k === 'work') return id ? '#/p/' + encodeURIComponent(id) : '#/work';
+    if (k === 'editor') return id ? '#/p/' + encodeURIComponent(id) + '/edit' : '#/work';
+    return HOME;
+  }
+  function mkState(k, id, d, url){ return { nk: 1, k: k, id: id || null, d: d, url: url }; }
+  function push(k, id, url){
+    var u = url || urlFor(k, id);
+    cur = mkState(k, id, cur.d + 1, u); hPush(cur, '', u);
+  }
+  function replace(k, id){
+    var u = urlFor(k, id);
+    cur = mkState(k, id, cur.d, u); hRep(cur, '', u);
+  }
+  function route(){
+    var h = location.hash, m = /^#\/p\/([^\/]+)(\/edit)?$/.exec(h);
+    if (m) return { id: decodeURIComponent(m[1]), edit: !!m[2] };
+    if (h === '#/settings') return { settings: true };
+    return null;
+  }
+  function toBase(){ if (cur.d > 0) history.go(-cur.d); else replace('home'); }
+
+  /* ---- start-up: refresh keeps you where you were ---- */
+  var r = route();
+  window.nakiRestoring = !!(r && !r.settings);   // keeps the launch screen up until the project is open
+  if (history.state && history.state.nk){ cur = history.state; }
+  else {
+    cur = mkState('home', null, 0, HOME); hRep(cur, '', HOME);
+    if (r){ // opened straight from a link: put Home underneath so Back still works
+      if (r.settings) push('check'); else { push('work', r.id); if (r.edit) push('editor', r.id); }
+    }
+  }
+
+  /* ---- screens ---- */
+  var _show = window.show;
+  window.show = function(view){
+    var prev = S.view;
+    _show.apply(this, arguments);
+    if (applying || view === prev) return;
+    if (view === 'home'){ if (prev && cur.d > 0) history.go(-cur.d); return; }
+    if (view === 'check'){ if (cur.d > 0) replace('check'); else push('check'); return; }
+    if (cur.k === 'work' || cur.k === 'editor' || cur.k === 'export') return;   // already on a project entry
+    var deadDialog = (cur.k === 'import' && $('importModal').hidden) || (cur.k === 'check');
+    if (deadDialog) replace('work'); else push('work');
+  };
+  // once a project is open, put its id in the address so a refresh can reopen it
+  var _pp = window.preparePreview;
+  window.preparePreview = function(s){
+    var res = _pp.apply(this, arguments);
+    if (!applying && s && s.id && (cur.k === 'work' || cur.k === 'editor') && cur.id !== s.id){
+      var u = urlFor(cur.k, s.id); cur = mkState(cur.k, s.id, cur.d, u); hRep(cur, '', u);
+    }
+    return res;
+  };
+
+  /* ---- editor, export sheet and import dialog are layers on top of a screen ---- */
+  var layers = [
+    { k: 'editor', was: false, open: function(){ return !!(window.NakiEditor && NakiEditor.isOpen()); }, close: function(){ NakiEditor.close(); } },
+    { k: 'export', was: false, open: function(){ return !$('exportSheet').hidden; }, close: function(){ $('bSheetClose').click(); } },
+    { k: 'import', was: false, open: function(){ return !$('importModal').hidden; }, close: function(){ $('bImportCancel').click(); } }
+  ];
+  setInterval(function(){
+    layers.forEach(function(L){
+      var now = L.open(); if (now === L.was) return; L.was = now;
+      if (now){ if (cur.k !== L.k) push(L.k, S.sess && S.sess.id, L.k === 'editor' ? null : location.href); }
+      else if (cur.k === L.k) history.back();     // closed with its own button: drop its history entry
+    });
+  }, 100);
+
+  /* ---- the Back / Forward buttons ---- */
+  window.addEventListener('popstate', function(e){
+    var prev = cur, st = e.state && e.state.nk ? e.state : null;
+    if (!st){ st = mkState('home', null, 0, HOME); hRep(st, '', HOME); }
+    cur = st;
+    var leaving = (st.k === 'home' || st.k === 'check' || st.k === 'import');
+    if (S.rec && (S.rec.on || S.rec.starting) && S.view === 'work' && leaving){
+      toast('Stop the recording first.'); cur = prev; hPush(prev, '', prev.url || HOME); return;
+    }
+    applying = true;
+    try {
+      layers.forEach(function(L){
+        if (L.open() && st.k !== L.k && !(L.k === 'editor' && st.k === 'export')) L.close();
+      });
+      var want = st.k === 'check' ? 'check' : (st.k === 'home' || st.k === 'import') ? 'home' : 'work';
+      if (want === 'work' && S.view !== 'work'){   // Forward into something that cannot be rebuilt: stay on Home
+        st = cur = mkState('home', null, 0, HOME); hRep(cur, '', HOME); want = 'home';
+      }
+      if (S.view !== want){
+        if (want === 'check') runCheck(); else $('btnBack').click();
+      }
+    } finally { applying = false; }
+  });
+
+  /* ---- refresh: reopen what the address says, or fall back to Home ---- */
+  DB.open().then(function(){}, function(){}).then(function(){
+    if (!r){ if (cur.k !== 'home') toBase(); return; }
+    if (r.settings) runCheck();
+    else if (r.edit) openAndEdit(r.id);
+    else openSaved(r.id);
+    setTimeout(function(){ window.nakiRestoring = false; if (S.view === 'home' && cur.k !== 'home') toBase(); }, 6000);
+  });
+
+  // a refresh or closed tab during a recording would lose it
+  window.addEventListener('beforeunload', function(e){
+    if (S.rec && (S.rec.on || S.rec.starting)){ e.preventDefault(); e.returnValue = ''; }
+  });
+})();
 </script>
 <script src="skin.js"></script>
 </body>

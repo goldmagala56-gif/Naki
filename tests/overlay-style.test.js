@@ -1,0 +1,20 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').replace(/\r\n/g, '\n');
+['project.js', 'plan.js', 'editor.js', 'export-engine.js', 'webcodecs-export.js'].forEach(f => new vm.Script(rd(f), { filename: f }));
+const P = require('../www/project.js');
+const proj = { assets: { ov1: { type: 'video', name: 'a.mp4', durMs: 4000, w: 640, h: 360 } }, durationMs: 9000, tracks: [
+  { id: 't-ov1', kind: 'overlay', role: 'overlay', clips: [{ id: 'o1', type: 'video', asset: 'ov1', start: 1000, dur: 4000, in: 0, speed: 1 }, { id: 'g1', type: 'freeze', gen: { kind: 'arrow' }, start: 0, dur: 1000, in: 0, speed: 1 }] }] };
+let q = P.setOverlayDeco(proj, 'o1', { r: 0.2, bw: 9, sa: 0.6 });
+let d = q.tracks[0].clips.find(c => c.id === 'o1').deco; assert(d && d.r === 0.2 && d.bw === 0.15 && d.sa === 0.6 && d.bc === '#ffffff' && d.sg === 45, 'values are limited and filled in');
+q = P.setOverlayDeco(q, 'o1', { bc: '#FFD400', sg: 400 }); d = q.tracks[0].clips.find(c => c.id === 'o1').deco; assert(d.bc === '#ffd400' && d.sg === 180, 'colour and angle');
+assert(!P.setOverlayDeco(q, 'o1', { reset: true }).tracks[0].clips.find(c => c.id === 'o1').deco, 'reset removes the style');
+assert(!P.setOverlayDeco(q, 'o1', { r: 0, bw: 0, sa: 0 }).tracks[0].clips.find(c => c.id === 'o1').deco, 'nothing visible removes the style');
+assert.strictEqual(P.setOverlayDeco(proj, 'g1', { r: 0.2 }), proj, 'a drawn shape is not styled here');
+const ff = rd('export-engine.js'), part = ff.split('/* Naki:overlay-deco begin */')[1]; assert(part, 'ffmpeg helper');
+const ovDecoFilters = new Function(part.split('/* Naki:overlay-deco end */')[0] + '; return ovDecoFilters;')();
+assert.deepStrictEqual(ovDecoFilters({}, 200, 100), [], 'no style, no filters');
+const f = ovDecoFilters({ r: 0.1, bw: 0.04, sa: 0.5, sb: 0.05, sd: 0.05 }, 200, 100); assert(/^pad=/.test(f[0]) && /^geq=/.test(f[1]), 'pad then geq');
+assert(rd('plan.js').includes('o.deco = JSON.parse'), 'plan carries the style');
+assert(rd('editor.js').includes("overlaystyle: { title: 'Style'") && rd('editor.js').includes("id: 'edOverlayStyle'"), 'Style panel and button');
+console.log('overlay-style ok');
