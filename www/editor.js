@@ -1476,7 +1476,7 @@ function zoomToSel(){
       var setVol = function (x){ var q = E.hist.cur; snd.forEach(function (id){ q = kfOn(q, id) ? P.setAnimated(q, id, 'volume', x / 100, relNow(P.findClip(q, id).clip)) : P.setClipProps(q, id, { volume: x / 100 }); }); return q; };
       body.appendChild(sliderRow('Movie sound', 0, 200, 5, Math.round((NANIM ? NANIM.valueOf(first, 'audio', 'volume', relNow(first)) : (first.volume != null ? first.volume : 1)) * 100), pct, function (x){ live(setVol(x)); }, function (x){ commit(setVol(x)); }));
       body.appendChild(keyframeActions(first, 'volume'));
-      body.appendChild(mk('div', 'ed-hint', 'Move the playhead, tap Add keyframe, then change the volume. The sound glides between keyframes, so you can lower it for a line and bring it back.'));
+      body.appendChild(mk('div', 'ed-hint', 'Move the playhead, tap the diamond above the timeline, then change the volume. The sound glides between keyframes, so you can lower it for a line and bring it back.'));
     } },
     frame: { title: 'Zoom', build: function (body){
       var c = needPicture(body); if (!c) return;
@@ -1719,7 +1719,7 @@ crop: { title: 'Crop', build: function (body){
         : sliderRow(cur === 'fadeIn' ? 'Fade in' : 'Fade out', 0, half, 100, Math.min(half, c[cur] || 0), secs, function (v){ live(set(v)); }, function (v){ commit(set(v)); }));
       if (cur === 'volume'){
         body.appendChild(keyframeActions(c, 'volume'));
-        body.appendChild(mk('div', 'ed-hint', 'Move the playhead, tap Add keyframe, then change the volume. The sound glides between keyframes, so you can lower it for a line and bring it back.'));
+        body.appendChild(mk('div', 'ed-hint', 'Move the playhead, tap the diamond above the timeline, then change the volume. The sound glides between keyframes, so you can lower it for a line and bring it back.'));
       }
     } },
     textedit: { title: 'Text', build: function (body){
@@ -1877,7 +1877,7 @@ crop: { title: 'Crop', build: function (body){
       } else body.appendChild(sliderRow(cur === 'x' ? 'Left / right' : 'Up / down', 0, 100, 1, Math.round(skv(cur) * 100), pct,
         function (v){ var o = {}; o[cur] = v / 100; live(ps(o)); }, function (v){ var o = {}; o[cur] = v / 100; commit(ps(o)); }));
       if (cur === 'size' || cur === 'rot' || cur === 'x' || cur === 'y') body.appendChild(keyframeActions(c, cur));
-      body.appendChild(mk('div', 'ed-hint', 'You can also drag the sticker on the picture, and drag its ends on the timeline to change how long it shows. To animate: tap Add keyframe, move the playhead, change a value.'));
+      body.appendChild(mk('div', 'ed-hint', 'You can also drag the sticker on the picture, and drag its ends on the timeline to change how long it shows. To animate: tap the diamond above the timeline, move the playhead, change a value.'));
     } },
     textanim: { title: 'Text animation', build: function (body){
       var c = selText(); if (!c || !NMO){ body.appendChild(mk('div', 'ed-hint', 'Tap a text on the timeline first.')); return; }
@@ -2014,6 +2014,7 @@ crop: { title: 'Crop', build: function (body){
         var has = P.hasKeyframe(E.hist.cur, c.id, R.k, rel);
         var dia = iconBtn(null, (has ? KFD_ON : KFD_OFF) + '<span class="ed-kfpm ' + (has ? 'minus' : 'plus') + '">' + (has ? '\u2212' : '+') + '</span>', has ? 'Remove ' + R.name + ' keyframe' : 'Add ' + R.name + ' keyframe', 'ed-ibtn ed-kfd ed-ovdia' + (has ? ' on' : ''));
         dia.onclick = function (){ commit(P.toggleKeyframe(E.hist.cur, c.id, R.k, relNow(c))); };
+        dia.style.display = 'none';   // Naki:kf-single
         row.appendChild(dia); grp.appendChild(row);
       });
       body.appendChild(grp);
@@ -3694,8 +3695,8 @@ crop: { title: 'Crop', build: function (body){
     var rel = relNow(c), on = P.hasMaskKf(E.hist.cur, c.id, rel), any = !!(c.kf && Object.keys(c.kf).some(function (k){ return k.indexOf('mk_') === 0; }));
     var row = [{ id: 'edMaskKf', label: on ? 'Keyframe here: on' : 'Add keyframe', on: on, run: function (){ commit(P.toggleMaskKf(E.hist.cur, c.id, relNow(c))); } }];
     if (any) row.push({ id: 'edMaskKfClear', label: 'Stop animating', run: function (){ commit(P.clearMaskKf(E.hist.cur, c.id, relNow(c))); } });
-    var box = mk('div'); box.appendChild(actions(row));
-    box.appendChild(mk('div', 'ed-hint', 'Add a keyframe, go to another moment, then move or change the mask: it animates in between.'));
+    var box = mk('div'); box.appendChild(hideKf(actions(row)));
+    box.appendChild(mk('div', 'ed-hint', 'To animate the mask: tap the diamond above the timeline, go to another moment, then move or change the mask.'));
     return box;
   }
   // ---- Naki:rembg-brush: paint Keep / Erase strokes on the photo while the Remove background panel has the brush on ----
@@ -3898,12 +3899,13 @@ crop: { title: 'Crop', build: function (body){
     if (!seg) box.appendChild(mk('div', 'ed-hint ed-ezfoot', handles ? 'Drag the two dots. Back, Bounce and Elastic can overshoot.' : 'Pick Custom to get handles.'));
     return box;
   }
+  function hideKf(el){ if (el && el.style) el.style.display = 'none'; return el; }   // Naki:kf-single: the one place for keyframes is the diamond above the timeline
   function keyframeActions(c, prop){
     var has = P.hasKeyframe(E.hist.cur, c.id, prop, relNow(c)), any = !!(c.kf && c.kf[prop]);
     var list = [{ id: 'edKeyframe', label: has ? '\u25c6 Remove keyframe' : '\u25c7 Add keyframe', on: has, run: function (){ commit(P.toggleKeyframe(E.hist.cur, c.id, prop, relNow(c))); } }];
     if (any) list.push({ id: 'edKeyframeClear', label: 'Clear keyframes', run: function (){ commit(P.clearKeyframes(E.hist.cur, c.id, prop, relNow(c))); } });
     if (any && P.keyframeSegment && P.keyframeSegment(E.hist.cur, c.id, relNow(c))) list.push({ id: 'edKfGraphs', label: 'Graphs', run: function (){ openPanel('keyease'); } });   // Naki:curves-ui: the graphs live in one sheet, not under every panel
-    return actions(list);
+    return hideKf(actions(list));
   }
     // ----- shapes, arrows, spotlights and frames (they live on the overlay rows) -----
   G.crop = svg('<path d="M6 2v14a2 2 0 002 2h14M2 6h14a2 2 0 012 2v14"/>');
@@ -4328,11 +4330,11 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(mk('div', 'ed-hint', 'A look sets the curves and the colour mixer together, replacing what was there (and any LUT). Open Curves or Colour mixer afterwards to fine-tune it.'));
     }
     body.appendChild(mk('div', 'ed-hint', c.gk && c.gk.length ? 'Colour animation: ' + c.gk.length + ' keyframe' + (c.gk.length === 1 ? '' : 's') + (hitI >= 0 ? ' (one is here)' : '') + '.' : 'Colour animation: off.'));
-    body.appendChild(actions([
+    body.appendChild(hideKf(actions([
       { id: 'edGradeKfAdd', label: hitI >= 0 ? 'Keyframe here: on' : 'Add keyframe here', on: hitI >= 0, run: function (){ commit(P.setGradeKf(E.hist.cur, c.id, rel0, c.gk && c.gk.length ? g : (c.grade || {}))); } },
       { id: 'edGradeKfDel', label: 'Remove keyframe', run: function (){ var q = P.delGradeKf(E.hist.cur, c.id, rel0); if (q === E.hist.cur) toast('There is no colour keyframe here.'); else commit(q); } },
-      { id: 'edGradeKfClear', label: 'Stop animating', run: function (){ var q = P.clearGradeKf(E.hist.cur, c.id); if (q === E.hist.cur) toast('Colour is not animated.'); else commit(q); } }]));
-    body.appendChild(mk('div', 'ed-hint', 'To change the colour over time: set the look, tap Add keyframe here, move the playhead, then change the colour (a keyframe is made there) and Naki fades between them. Basic sliders are not animated. Trimming or splitting a clip does not move its colour keyframes yet.'));
+      { id: 'edGradeKfClear', label: 'Stop animating', run: function (){ var q = P.clearGradeKf(E.hist.cur, c.id); if (q === E.hist.cur) toast('Colour is not animated.'); else commit(q); } }])));
+    body.appendChild(mk('div', 'ed-hint', 'To change the colour over time: set the look, tap the diamond above the timeline, move the playhead, then change the colour (a keyframe is made there) and Naki fades between them. Basic sliders are not animated. Trimming or splitting a clip does not move its colour keyframes yet.'));
     body.appendChild(actions([
       { id: 'edGradeScopes', label: 'Open scopes', run: function (){ openPanel('scopes'); } },
       { id: 'edGradeMatch', label: 'Match previous clip', run: function (){ matchPrevious(c); } },
@@ -4948,7 +4950,8 @@ crop: { title: 'Crop', build: function (body){
     var f = E.sel && E.proj && P.findClip(E.proj, E.sel); if (!f || !P.keyframeProps) return null;
     var c = f.clip, props = P.keyframeProps(E.proj, c.id); if (!props.length) return null;
     var rel = relNow(c), times = P.keyframeTimes(E.proj, c.id), out = E.t < c.start || E.t > c.start + c.dur;
-    return { c: c, rel: rel, out: out, n: times.length, here: !out && P.keyframesHere(E.proj, c.id, rel).length > 0, seg: out ? null : P.keyframeSegment(E.proj, c.id, rel),   // Naki:kf-graphs
+    return { c: c, rel: rel, out: out, n: times.length + (c.gk ? c.gk.length : 0), colour: !!(c.grade || c.gk), here: !out && (P.keyframesHere(E.proj, c.id, rel).length > 0 || (c.gk ? gkHit(c.gk, rel) >= 0 : false)),   // Naki:kf-single
+      seg: out ? null : P.keyframeSegment(E.proj, c.id, rel),   // Naki:kf-graphs
      
       pt: P.neighbourKeyframe(E.proj, c.id, out ? (E.t < c.start ? -1 : c.dur + 1) : rel, -1), nt: P.neighbourKeyframe(E.proj, c.id, out ? (E.t < c.start ? -1 : c.dur + 1) : rel, 1) };
   }
@@ -4958,10 +4961,27 @@ crop: { title: 'Crop', build: function (body){
       dia = iconBtn('edKfDiamond', KFD_OFF + '<span class="ed-kfpm plus">+</span>', 'Add keyframe', 'ed-ibtn ed-kfb ed-kfd'), ez = iconBtn('edKfEase', G.curve, 'Graphs (keyframe easing)', 'ed-ibtn ed-kfb'), lab = mk('span', 'ed-kfn');
     prev.onclick = function (){ var s = kfState(); if (s && s.pt != null) seek(s.c.start + s.pt); };
     nxt.onclick = function (){ var s = kfState(); if (s && s.nt != null) seek(s.c.start + s.nt); };
-    dia.onclick = function (){ var s = kfState(); if (s && !s.out) commit(P.toggleKeyframes(E.hist.cur, s.c.id, s.rel)); };
+    dia.onclick = function (){
+      var s = kfState(); if (!s || s.out) return;   // Naki:kf-single
+      var q = P.toggleKeyframes(E.hist.cur, s.c.id, s.rel);
+      if (s.colour){
+        var gk0 = s.c.gk, gh = gk0 ? gkHit(gk0, s.rel) : -1;
+        if (s.here){ if (gh >= 0) q = P.delGradeKf(q, s.c.id, s.rel); }
+        else q = P.setGradeKf(q, s.c.id, s.rel, gk0 && gk0.length ? NCL.kfBlend(gk0, s.rel).a : (s.c.grade || {}));
+      }
+      if (q !== E.hist.cur) commit(q);
+    };
     ez.onclick = function (){ openPanel('keyease'); };
     add(bar, dia, ez);   // Naki:kf-plusminus: no arrows, just the diamond (+ / -) and Graphs
-    E.ui.kfparts = { bar: bar, prev: prev, nxt: nxt, dia: dia, ez: ez, lab: lab, here: null, text: '' };
+    var clr = iconBtn('edKfClear', '<span style="font:700 20px/1 system-ui,sans-serif">\u00d7</span>', 'Clear every keyframe of this clip', 'ed-ibtn ed-kfb');   // Naki:kf-single
+    clr.onclick = function (){
+      var s = kfState(); if (!s) return; var q = P.clearKeyframes(E.hist.cur, s.c.id, null, s.rel);
+      if (s.c.gk) q = P.clearGradeKf(q, s.c.id);
+      if (s.c.kf && Object.keys(s.c.kf).some(function (k){ return k.indexOf('mk_') === 0; })) q = P.clearMaskKf(q, s.c.id, s.rel);
+      if (q === E.hist.cur) toast('There are no keyframes here.'); else { commit(q); toast('Keyframes cleared.'); }
+    };
+    add(bar, clr);
+    E.ui.kfparts = { bar: bar, prev: prev, nxt: nxt, dia: dia, ez: ez, clr: clr, lab: lab, here: null, text: '' };
     updateKfBar();
     return bar;
   }
@@ -4970,6 +4990,7 @@ crop: { title: 'Crop', build: function (body){
     var k = E.ui.kfparts; if (!k || !k.bar.parentNode) return;
     var st = kfState(); if (!st) return;
     k.prev.disabled = st.pt == null; k.nxt.disabled = st.nt == null; k.dia.disabled = st.out; k.ez.disabled = !st.seg;
+    if (k.clr) k.clr.style.display = st.n ? '' : 'none';   // Naki:kf-single
     k.prev.style.display = k.nxt.style.display = st.n ? '' : 'none'; k.ez.style.display = st.seg ? '' : 'none';   // Naki:tidy (Naki:kf-graphs: the Graphs button shows between two keyframes): arrows and easing only when they have something to do
     if (k.here !== st.here){ k.here = st.here; k.dia.classList.toggle('on', st.here); k.dia.innerHTML = (st.here ? KFD_ON : KFD_OFF) + '<span class="ed-kfpm ' + (st.here ? 'minus' : 'plus') + '">' + (st.here ? '\u2212' : '+') + '</span>'; k.dia.setAttribute('aria-label', st.here ? 'Remove keyframe' : 'Add keyframe'); k.dia.title = st.here ? 'Remove keyframe' : 'Add keyframe'; }   // Naki:kf-plusminus
     var ezk = '';
@@ -7498,7 +7519,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     if (!c){ body.appendChild(mk('div', 'ed-hint', 'Tap a text on the timeline first.')); return; }
     if (!LK.STYLES){ body.appendChild(mk('div', 'ed-hint', 'look.js is out of date. Copy the new look.js into the www folder.')); return; }
     ensureTextLookCss(); ensureMaskCcCss();
-    var keys = [{ key: 'templates', label: 'Templates' }, { key: 'presets', label: 'Presets' }, { key: 'font', label: 'Font' }, { key: 'format', label: 'Format' }, { key: 'size', label: 'Size' }, { key: 'colour', label: 'Colour' }, { key: 'stroke', label: 'Stroke' },
+    var keys = [{ key: 'templates', label: 'Templates' }, { key: 'presets', label: 'Presets' }, { key: 'font', label: 'Font' }, { key: 'format', label: 'Format' }, { key: 'size', label: 'Layout' }, { key: 'colour', label: 'Colour' }, { key: 'stroke', label: 'Stroke' },
       { key: 'shadow', label: 'Shadow' }, { key: 'box', label: 'Box' }, { key: 'anim', label: 'Animate' }, { key: 'fx', label: 'Effects \u203a' }];
     var cur = chipKey('textlook', keys, 'presets'), pt = function (o){ return P.setTextProps(E.hist.cur, c.id, o); }, one = function (k, v){ var o = {}; o[k] = v; return o; };
     body.appendChild(chips(keys, cur, function (k){ if (k === 'fx'){ openPanel('textfx'); return; } E.chip.textlook = k; renderDock(); }));
@@ -7566,8 +7587,13 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       var cenb = btn('edTlCentreBig', 'Centre on screen', 'ed-mbackb');
       cenb.onclick = function (){ var fs0 = frameSize(), bb = LK.titleBox(Object.assign({}, c, { pos: 'center', dx: 0, dy: 0 }), fs0.W, fs0.H); commit(pt({ pos: 'center', dx: 0, dy: (fs0.H / 2 - bb.cy) / fs0.H })); };
       body.appendChild(mkRuler('Width', 20, 100, Math.round((c.ww || 0.88) * 100), pct, function (v){ live(pt({ ww: v / 100 })); }, function (v){ commit(pt({ ww: v / 100 })); }, 2));   // Naki:text-width
+      // Naki:text-layout: turn, opacity and position, the same as the old Style panel (and keyframes still work there)
+      body.appendChild(mkRuler('Turn', -180, 180, Math.round(NANIM.valueOf(c, 'text', 'rot', relNow(c))), function (v){ return v + '\u00b0'; }, function (v){ live(P.setAnimated(E.hist.cur, c.id, 'rot', v, relNow(c))); }, function (v){ commit(P.setAnimated(E.hist.cur, c.id, 'rot', v, relNow(c))); }, 3));
+      body.appendChild(mkRuler('Opacity', 0, 100, Math.round(NANIM.valueOf(c, 'text', 'opacity', relNow(c)) * 100), pct, function (v){ live(P.setAnimated(E.hist.cur, c.id, 'opacity', v / 100, relNow(c))); }, function (v){ commit(P.setAnimated(E.hist.cur, c.id, 'opacity', v / 100, relNow(c))); }, 3));
+      body.appendChild(chips([{ key: 'top', label: 'Top' }, { key: 'center', label: 'Middle' }, { key: 'bottom', label: 'Bottom' }], (c.dx || c.dy) ? '' : c.pos, function (k){ commit(pt({ pos: k, dx: 0, dy: 0 })); }));
+      body.appendChild(mkRuler('Bend', -100, 100, Math.round((c.arc || 0) * 100), function (v){ return v > 0 ? v + '% up' : v < 0 ? (-v) + '% down' : 'Straight'; }, function (v){ live(pt({ arc: v / 100 })); }, function (v){ commit(pt({ arc: v / 100 })); }, 3));   // Naki:kf-single: curve the text
       var crow = mk('div', 'ed-fmt'); crow.appendChild(cenb); body.appendChild(crow);
-      body.appendChild(mk('div', 'ed-hint', 'Up to 200%: one big letter can fill the screen. You can also pinch the text, or drag the round handle on its corner. Drag the bar on the side of the box (or use Width) to change where the words wrap.'));
+      body.appendChild(mk('div', 'ed-hint', 'Up to 200%: one big letter can fill the screen. You can also pinch the text, or drag the round handle on its corner. Use Width to change where the words wrap. Drag the text with one finger to move it.'));
     } else if (cur === 'colour'){
       body.appendChild(swatches(c.color, 'color', '#ffffff'));
     } else if (cur === 'stroke'){
