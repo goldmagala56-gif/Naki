@@ -11,7 +11,7 @@ var NakiRemoveBg = (function () {
   function toBlob(c) { return c.convertToBlob ? c.convertToBlob({ type: 'image/png' }) : new Promise(function (r) { c.toBlob(r, 'image/png'); }); }
   function exists(url) { return fetch(url).then(function (r) { return r.ok; }, function () { return false; }); }
 
-  function load(say) {
+  function loadMediaPipe(say) {
     if (segPromise) return segPromise;
     segPromise = (async function () {
       say('Loading the cut-out model...');
@@ -29,6 +29,14 @@ var NakiRemoveBg = (function () {
     return segPromise;
   }
 
+  // Naki:onnx-model: the stronger model first (full-body people, pets, objects); MediaPipe when its files are not installed or it fails to start.
+  // o.fast = the small, quick model (used for video, where every frame is analysed).
+  function ONX() { return (typeof module !== 'undefined' && module.exports && typeof require === 'function') ? (function () { try { return require('./onnxseg.js'); } catch (e) { return null; } })() : (typeof window !== 'undefined' ? window.NakiOnnxSeg : null); }
+  function load(say, o) {
+    var os = ONX(); if (!os || os.enabled === false) return loadMediaPipe(say);
+    return os.load(say, o && o.video ? 'video' : (o && o.fast ? 'fast' : 'photo')).then(function (s) { return s || loadMediaPipe(say); }, function () { return loadMediaPipe(say); });
+  }
+
   // Finds the person. Returns what render() needs (the picture and the 0..1 "person" mask). The mask is turned the right way round
   // by looking at the picture's border: the border is almost always background.
   async function analyze(file, say) {
@@ -39,7 +47,7 @@ var NakiRemoveBg = (function () {
     var w = Math.max(2, Math.round(bmp.width * s)), h = Math.max(2, Math.round(bmp.height * s)), cv = canvas(w, h);
     cv.getContext('2d').drawImage(bmp, 0, 0, w, h);
     say('Finding the person...');
-    var res = seg.segment(cv), list = res.confidenceMasks || [], m = list.length > 1 ? list[1] : list[0];
+    var res = await seg.segment(cv), list = res.confidenceMasks || [], m = list.length > 1 ? list[1] : list[0];   // Naki:onnx-model: segment() may answer later
     if (!m) throw new Error('the model returned no mask');
     var arr = new Float32Array(m.getAsFloat32Array()), mw = m.width, mh = m.height;
     list.forEach(function (x) { try { x.close(); } catch (e) {} });
@@ -50,6 +58,29 @@ var NakiRemoveBg = (function () {
     return { bmp: bmp, w: w, h: h, mask: arr, mw: mw, mh: mh, flip: (sum / n) > 0.5 };
   }
 
+  // Naki:edge-refine: the model's mask is only about 256 px. It is snapped onto the photo's real edges once (refine.js) and kept in an.ref;
+  // Cut-off and Edge softness are then applied to that, at the photo's own size. A photo without the model (an.plain) has nothing to refine.
+  function RF() { return (typeof module !== 'undefined' && module.exports && typeof require === 'function') ? (function () { try { return require('./refine.js'); } catch (e) { return null; } })() : (typeof window !== 'undefined' ? window.NakiRefine : null); }
+  function refinedMask(an) {
+    if (an.ref !== undefined) return an.ref;
+    var rf = RF(); an.ref = null;
+    if (!rf || rf.enabled === false || an.plain) return null;
+    try {
+      var c = canvas(an.w, an.h), g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(an.bmp, 0, 0, an.w, an.h);
+      an.ref = rf.guided(g.getImageData(0, 0, an.w, an.h).data, an.w, an.h, an.mask, an.mw, an.mh);
+    } catch (e) { an.ref = null; }
+    return an.ref;
+  }
+  // The picture with the final see-through shape applied, and the background colour taken out of the edge pixels. false = not possible (the caller does it the plain way).
+  function decontaminated(out, g, shape, an) {
+    var rf = RF(); if (!rf || rf.enabled === false || !rf.decontaminate || an.plain) return false;
+    try {
+      var w = an.w, h = an.h, im = g.getImageData(0, 0, w, h), sa = shape.getContext('2d').getImageData(0, 0, w, h).data, al = new Uint8ClampedArray(w * h), i;
+      for (i = 0; i < al.length; i++) al[i] = sa[i * 4 + 3];
+      rf.decontaminate(im.data, al, w, h); g.putImageData(im, 0, 0); return true;
+    } catch (e) { return false; }
+  }
   // Naki:quick-rembg: the Quick brush works on a small copy of the photo (colours under the stroke, grown out to the edges)
   function Q() { return (typeof module !== 'undefined' && module.exports && typeof require === 'function') ? require('./quickbrush.js') : (typeof window !== 'undefined' ? window.NakiQuick : null); }
   function working(an) {
@@ -86,11 +117,19 @@ var NakiRemoveBg = (function () {
   function render(an, o) {
     o = o || {};
     var cut = clamp(o.cut == null ? 0.5 : o.cut, 0.05, 0.95), soft = clamp(o.soft == null ? 0.12 : o.soft, 0.01, 0.45), inv = (an.flip !== !!o.invert);
-    var lo = cut - soft, hi = cut + soft, mc = canvas(an.mw, an.mh), mg = mc.getContext('2d'), id = mg.createImageData(an.mw, an.mh), d = id.data, i;
-    for (i = 0; i < an.mask.length; i++) {
-      var p = an.mask[i]; if (inv) p = 1 - p;
-      var t = clamp((p - lo) / (hi - lo), 0, 1);
-      d[i * 4 + 3] = Math.round(t * t * (3 - 2 * t) * 255);
+    var lo = cut - soft, hi = cut + soft, ref = refinedMask(an), mc, mg, id, d, i;   // Naki:edge-refine
+    if (ref) {   // refined at the photo's own size: a 256-step table turns the refined mask into see-through values
+      var lut = new Uint8ClampedArray(256), v;
+      for (v = 0; v < 256; v++) { var pv = v / 255; if (inv) pv = 1 - pv; var tv = clamp((pv - lo) / (hi - lo), 0, 1); lut[v] = Math.round(tv * tv * (3 - 2 * tv) * 255); }
+      mc = canvas(an.w, an.h); mg = mc.getContext('2d'); id = mg.createImageData(an.w, an.h); d = id.data;
+      for (i = 0; i < ref.length; i++) d[i * 4 + 3] = lut[ref[i]];
+    } else {
+      mc = canvas(an.mw, an.mh); mg = mc.getContext('2d'); id = mg.createImageData(an.mw, an.mh); d = id.data;
+      for (i = 0; i < an.mask.length; i++) {
+        var p = an.mask[i]; if (inv) p = 1 - p;
+        var t = clamp((p - lo) / (hi - lo), 0, 1);
+        d[i * 4 + 3] = Math.round(t * t * (3 - 2 * t) * 255);
+      }
     }
     mg.putImageData(id, 0, 0);
     var shape = mc, strokes = o.strokes || [];   // Naki:rembg-brush  the brush strokes are painted on the see-through shape, at the picture's own size
@@ -113,8 +152,10 @@ var NakiRemoveBg = (function () {
     var out = canvas(an.w, an.h), g = out.getContext('2d');
     g.imageSmoothingQuality = 'high';
     g.drawImage(an.bmp, 0, 0, an.w, an.h);
-    g.globalCompositeOperation = 'destination-in';
-    g.drawImage(shape, 0, 0, an.w, an.h);
+    if (!decontaminated(out, g, shape, an)) {
+      g.globalCompositeOperation = 'destination-in';
+      g.drawImage(shape, 0, 0, an.w, an.h);
+    }
     return toBlob(o.bg ? withBackground(an, out, o.bg) : out);
   }
 
@@ -174,7 +215,7 @@ var NakiRemoveBg = (function () {
   }
 
   // Naki:rembg-independent: a photo without the model (Custom removal), and the Quick region of a stroke on it (for the live preview).
-  function plainOf(an) { return { bmp: an.bmp, w: an.w, h: an.h, mask: new Float32Array(4).fill(1), mw: 2, mh: 2, flip: false }; }
+  function plainOf(an) { return { bmp: an.bmp, w: an.w, h: an.h, mask: new Float32Array(4).fill(1), mw: 2, mh: 2, flip: false, plain: true }; }
   async function plain(file) {
     var bmp = await createImageBitmap(file), s = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
     return plainOf({ bmp: bmp, w: Math.max(2, Math.round(bmp.width * s)), h: Math.max(2, Math.round(bmp.height * s)) });

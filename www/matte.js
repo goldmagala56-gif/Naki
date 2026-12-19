@@ -132,11 +132,23 @@ var NakiMatte = (function () {
     for (var i = 0; i < m.n; i++) out.set(frameAlpha(m, i * 1000 / m.fps, o), i * sz);
     return out;
   }
+  // Naki:edge-refine: the matte is small (224 px). When the picture it is applied to is bigger, it is snapped onto that frame's real edges first.
+  function RFm() { return (typeof module !== 'undefined' && module.exports && typeof require === 'function') ? (function () { try { return require('./refine.js'); } catch (e) { return null; } })() : (typeof window !== 'undefined' ? window.NakiRefine : null); }
+  function refineInto(ctx, W, H, m, a) {
+    var RF = RFm(); if (!RF || RF.enabled === false || !(W * H > m.w * m.h * 1.2)) return false;
+    try {
+      var im = ctx.getImageData(0, 0, W, H), d = im.data, q = RF.guided(d, W, H, a, m.w, m.h, { pScale: 1 / 255 });
+      for (var i = 0, j = 3; i < q.length; i++, j += 4) d[j] = Math.round(d[j] * q[i] / 255);
+      ctx.putImageData(im, 0, 0); return true;
+    } catch (e) { return false; }
+  }
   var _cv = {};
   // Takes everything outside the person out of ctx (a context of size W x H that has the picture drawn on it). make(w, h) makes a canvas.
   function cutInto(ctx, W, H, m, srcMs, o, make) {
     var key = 'k' + m.w + 'x' + m.h, c = _cv[key] || (_cv[key] = make(m.w, m.h)), g = c.getContext('2d');
-    var a = frameAlpha(m, srcMs, o), im = g.createImageData(m.w, m.h), d = im.data;
+    var a = frameAlpha(m, srcMs, o);
+    if (refineInto(ctx, W, H, m, a)) return;   // Naki:edge-refine
+    var im = g.createImageData(m.w, m.h), d = im.data;
     for (var i = 0, j = 3; i < a.length; i++, j += 4) d[j] = a[i];
     g.putImageData(im, 0, 0);
     ctx.save(); ctx.globalCompositeOperation = 'destination-in'; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
@@ -148,21 +160,21 @@ var NakiMatte = (function () {
   async function analyze(file, opts) {
     opts = opts || {}; var say = opts.say || function () {}, NRB = (typeof window !== 'undefined') ? window.NakiRemoveBg : null;
     if (!NRB || !NRB.load) throw new Error('removebg.js is not loaded');
-    var seg = await NRB.load(say), url = URL.createObjectURL(file), v = document.createElement('video');
+    var seg = await NRB.load(say, { fast: true, video: true }), url = URL.createObjectURL(file), v = document.createElement('video');
     try {
       v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
       await new Promise(function (ok, bad) { v.onloadeddata = ok; v.onerror = function () { bad(new Error('this video cannot be read')); }; });
       var dur = v.duration; if (!(dur > 0) || !isFinite(dur)) throw new Error('this video has no length');
-      var fps = opts.fps || 12, maxN = 4000, n = Math.min(maxN, Math.max(1, Math.round(dur * fps)));
+      var fps = opts.fps || seg.preferFps /* Naki:rvm-video */ || 12, maxN = 4000, n = Math.min(maxN, Math.max(1, Math.round(dur * fps)));
       if (n === maxN) fps = n / dur;
-      var s = Math.min(1, (opts.maxSide || 224) / Math.max(v.videoWidth, v.videoHeight)), w = Math.max(2, Math.round(v.videoWidth * s)), h = Math.max(2, Math.round(v.videoHeight * s));
+      var s = Math.min(1, (opts.maxSide || seg.preferSide || 224) / Math.max(v.videoWidth, v.videoHeight)), w = Math.max(2, Math.round(v.videoWidth * s)), h = Math.max(2, Math.round(v.videoHeight * s));
       var cv = document.createElement('canvas'); cv.width = w; cv.height = h; var g = cv.getContext('2d', { willReadFrequently: true }), frames = [], flip = null, t0 = Date.now();
       for (var i = 0; i < n; i++) {
         if (opts.cancelled && opts.cancelled()) throw new Error('cancelled');
         var t = Math.min(dur - 0.001, i / fps);
         await new Promise(function (ok) { var done = false, fin = function () { if (!done) { done = true; v.removeEventListener('seeked', fin); ok(); } }; v.addEventListener('seeked', fin); v.currentTime = t; setTimeout(fin, 4000); });
         g.drawImage(v, 0, 0, w, h);
-        var res = seg.segment(cv), list = res.confidenceMasks || [], mk = list.length > 1 ? list[1] : list[0];
+        var res = await seg.segment(cv), list = res.confidenceMasks || [], mk = list.length > 1 ? list[1] : list[0];   // Naki:onnx-model
         if (!mk) throw new Error('the model returned no mask');
         var arr = mk.getAsFloat32Array(), mw = mk.width, mh = mk.height, f8 = new Uint8Array(w * h), x, y;
         if (flip === null) {   // which way round the model's mask is: the border of the first frame is almost always background
