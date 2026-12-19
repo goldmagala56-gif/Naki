@@ -22,7 +22,7 @@ ok('without keyframes size, turn and opacity are fixed values; opacity 1 and tur
   assert.strictEqual(clip(p, id).size, 12); assert.strictEqual(clip(p, id).rot, 30); assert.strictEqual(clip(p, id).opacity, 0.5); assert(!clip(p, id).kf);
   p = P.setAnimated(p, id, 'rot', 0, 0); p = P.setAnimated(p, id, 'opacity', 1, 0);
   assert.strictEqual(clip(p, id).rot, undefined); assert.strictEqual(clip(p, id).opacity, undefined);
-  assert.strictEqual(P.setAnimated(p, id, 'size', 99, 0).tracks.length, p.tracks.length); assert.strictEqual(clip(P.setAnimated(p, id, 'size', 99, 0), id).size, 30, 'kept inside the range');
+  assert.strictEqual(P.setAnimated(p, id, 'size', 99, 0).tracks.length, p.tracks.length); assert.strictEqual(clip(P.setAnimated(p, id, 'size', 999, 0), id).size, 200, 'kept inside the range');
 });
 ok('text: the diamond keys x, y, size, turn and opacity; values glide; taking the last keyframe away keeps the value', () => {
   let { p, id } = mkText();

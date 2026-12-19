@@ -174,10 +174,11 @@ var NakiLook = (function () {
      Stored only when used. A title with none of them is drawn by the original code below, exactly as before. */
   var FX_KEYS = ['grad', 'arc', 'glow', 'bubble', 'extrude'];
   function hex6(v, d){ var m = /^#?([0-9a-f]{6})$/i.exec(String(v == null ? '' : v)); return m ? '#' + m[1].toLowerCase() : d; }
-  function hasTitleFx(t){ if (!t) return false; for (var i = 0; i < FX_KEYS.length; i++) if (t[FX_KEYS[i]] != null && t[FX_KEYS[i]] !== false) return true; return false; }
+  function hasTitleFx(t){ if (!t) return false; for (var i = 0; i < FX_KEYS.length; i++) if (t[FX_KEYS[i]] != null && t[FX_KEYS[i]] !== false) return true; for (var j = 0; j < NEW_KEYS.length; j++) if (t[NEW_KEYS[j]] != null && t[NEW_KEYS[j]] !== false) return true; return false; }   // Naki:text-look
   // Tidies one effect value. null (or an empty / tiny one) means "off".
   function cleanStyle(k, v){
     if (v == null || v === false) return null;
+    if (NEW_SET[k]) return cleanNew(k, v);   // Naki:text-look
     if (k === 'arc'){ var c = +v; if (isNaN(c)) return null; c = r4(clamp(c, -1, 1)); return Math.abs(c) < 0.02 ? null : c; }
     if (typeof v !== 'object') return null;
     if (k === 'grad') return { c1: hex6(v.c1, '#ff512f'), c2: hex6(v.c2, '#f9d423'), angle: ((Math.round(num(v.angle)) % 360) + 360) % 360 };
@@ -217,43 +218,101 @@ var NakiLook = (function () {
     } catch (e) {}
     return null;
   }
-  // Draws a title that has effects. Same layout as the plain drawing (wrapped to 88%, same heights); returns the lines like drawTitle does.
-  // Passes, back to front: glow, 3D, bubble outline, black outline, then the letters (colour or gradient). One drop shadow, under the first thing drawn.
-  function drawStyledTitle(g, t, W, H){
-    var L = titleLook(t, H), px = L.px, base = t.color || '#ffffff', fontStr = (t.weight || 700) + ' ' + px + 'px ' + fontCss(t.font);
-    function setup(gx){ gx.font = fontStr; gx.textAlign = 'center'; gx.textBaseline = 'top'; }
-    setup(g);
-    var maxW = W * 0.88, lines = [];
-    String(t.text || '').split('\n').forEach(function (par){
+  /* ---------- Naki:text-look: more ways to style a title ----------
+     align left|right (centre is the default)   caps upper|lower|title   italic   underline   ls letter spacing (-0.3..1, in letter sizes)   lh line height (0.7..3, usual 1.2)
+     oc stroke colour   shc shadow colour   sha shadow angle   shd shadow distance   shb shadow blur   bgc box colour   bga box opacity   bgr box roundness   bgp box padding
+     Stored only when they differ from the usual. A title with none of them is drawn exactly as before. */
+  var NEW_KEYS = ['align', 'caps', 'italic', 'underline', 'ls', 'lh', 'oc', 'shc', 'sha', 'shd', 'shb', 'bgc', 'bga', 'bgr', 'bgp', 'ww'], NEW_SET = {};   // Naki:text-width
+  NEW_KEYS.forEach(function (k){ NEW_SET[k] = 1; });
+  function cleanNew(k, v){
+    if (v == null || v === false) return null;
+    if (k === 'align') return (v === 'left' || v === 'right') ? v : null;
+    if (k === 'caps') return (v === 'upper' || v === 'lower' || v === 'title') ? v : null;
+    if (k === 'italic' || k === 'underline') return v ? true : null;
+    if (k === 'oc' || k === 'shc' || k === 'bgc'){ var hx = hex6(v, null); return (!hx || hx === '#000000') ? null : hx; }
+    var n = +v; if (isNaN(n)) return null;
+    if (k === 'ls'){ n = r4(clamp(n, -0.3, 1)); return Math.abs(n) < 0.005 ? null : n; }
+    if (k === 'lh'){ n = r4(clamp(n, 0.7, 3)); return Math.abs(n - 1.2) < 0.005 ? null : n; }
+    if (k === 'sha'){ n = ((Math.round(n) % 360) + 360) % 360; return n === 90 ? null : n; }
+    if (k === 'shd' || k === 'shb'){ n = r4(clamp(n, 0, 1)); return Math.abs(n - 0.27) < 0.005 ? null : n; }
+    if (k === 'bga'){ n = r4(clamp(n, 0, 1)); return Math.abs(n - 0.55) < 0.005 ? null : n; }
+    if (k === 'bgr'){ n = r4(clamp(n, 0, 1)); return n < 0.005 ? null : n; }
+    if (k === 'bgp'){ n = r4(clamp(n, 0, 2)); return Math.abs(n - 1) < 0.005 ? null : n; }
+    if (k === 'ww'){ n = r4(clamp(n, 0.2, 1)); return Math.abs(n - 0.88) < 0.005 ? null : n; }   // Naki:text-width
+    return null;
+  }
+  function styleKey(t){ return JSON.stringify(NEW_KEYS.map(function (k){ return t && t[k] != null ? t[k] : 0; })); }
+  function rgbaOf(hx, a){ var h6 = hex6(hx, '#000000'); return 'rgba(' + parseInt(h6.slice(1, 3), 16) + ',' + parseInt(h6.slice(3, 5), 16) + ',' + parseInt(h6.slice(5, 7), 16) + ',' + r4(a) + ')'; }
+  function applyCaps(s, how){
+    if (how === 'upper') return s.toUpperCase();
+    if (how === 'lower') return s.toLowerCase();
+    if (how === 'title') return s.replace(/(^|\s)(\S)/g, function (m, a, b){ return a + b.toUpperCase(); });
+    return s;
+  }
+  // Size, wrapped lines (88% of the width, letter spacing counted), line height and top of a title. Sets the font on g.
+  function layoutOf(g, t, W, H){
+    var L = titleLook(t, H), px = L.px, sp = num(t.ls) * px, maxW = W * (t.ww > 0 ? Math.max(0.2, Math.min(1, +t.ww)) : 0.88);   // Naki:text-width
+    var fontStr = (t.italic ? 'italic ' : '') + (t.weight || 700) + ' ' + px + 'px ' + fontCss(t.font);
+    g.font = fontStr;
+    function mw(s){ var n = Array.from(s).length; return g.measureText(s).width + (n > 1 ? sp * (n - 1) : 0); }
+    var lines = [], widest = 0;
+    applyCaps(String(t.text || ''), t.caps).split('\n').forEach(function (par){
       var line = '';
       par.split(' ').forEach(function (w){
         var test = line ? line + ' ' + w : w;
-        if (line && g.measureText(test).width > maxW){ lines.push(line); line = w; } else line = test;
+        if (line && mw(test) > maxW){ lines.push(line); line = w; } else line = test;
       });
       lines.push(line);
     });
-    var lh = Math.round(px * 1.2), y0 = Math.round((TITLE_POS[t.pos] != null ? TITLE_POS[t.pos] : TITLE_POS.bottom) * H), widest = 0;
-    lines.forEach(function (l){ widest = Math.max(widest, g.measureText(l).width); });
+    lines.forEach(function (l){ widest = Math.max(widest, mw(l)); });
+    var lhm = t.lh != null ? clamp(num(t.lh), 0.7, 3) : 1.2;
+    return { L: L, px: px, sp: sp, fontStr: fontStr, mw: mw, lines: lines, widest: widest, lh: Math.round(px * lhm), y0: Math.round((TITLE_POS[t.pos] != null ? TITLE_POS[t.pos] : TITLE_POS.bottom) * H) };
+  }
+  // The drop shadow: colour, blur and offset. With none of the new shadow settings it is the look titles always had.
+  function shadowSpec(t, L){
+    var col = rgbaOf(t.shc, 0.7);
+    if (t.shc == null && t.sha == null && t.shd == null && t.shb == null) return { color: col, blur: L.blur, ox: 0, oy: L.offY };
+    var d = t.shd != null ? num(t.shd) : 0.27, b = t.shb != null ? num(t.shb) : 0.27, a = (t.sha != null ? num(t.sha) : 90) * Math.PI / 180, dist = L.px * 0.15 * d * L.shadow;
+    return { color: col, blur: L.px * 0.3 * b * L.shadow, ox: r4(Math.cos(a) * dist), oy: r4(Math.sin(a) * dist) };
+  }
+  // Draws a title that has effects or the new styling. Same layout as the plain drawing (wrapped to 88%, same heights); returns the lines like drawTitle does.
+  // Passes, back to front: box, glow, 3D, bubble outline, outline, then the letters (colour or gradient), then the underline. One drop shadow, under the first thing drawn.
+  function drawStyledTitle(g, t, W, H){
+    var lo = layoutOf(g, t, W, H), L = lo.L, px = lo.px, base = t.color || '#ffffff', fontStr = lo.fontStr, lines = lo.lines, lh = lo.lh, y0 = lo.y0, widest = lo.widest, sp = lo.sp;
+    var al = (t.align === 'left' || t.align === 'right') ? t.align : 'center';
+    function setup(gx){ gx.font = fontStr; gx.textAlign = 'center'; gx.textBaseline = 'top'; }
+    setup(g);
     if (t.bg){
-      var bw = Math.min(W, widest + px * 0.8);
-      g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(Math.round(W / 2 - bw / 2), Math.round(y0 - px * 0.2), Math.round(bw), Math.round(lines.length * lh + px * 0.4));
+      var bpad = t.bgp != null ? clamp(num(t.bgp), 0, 2) : 1, padX = px * 0.4 * bpad, padY = px * 0.2 * bpad, bw = Math.min(W, widest + padX * 2), bh = lines.length * lh + padY * 2;
+      var bx = Math.round(W / 2 - bw / 2), by = Math.round(y0 - padY), rad = clamp(num(t.bgr), 0, 1) * Math.min(bw, bh) / 2;
+      g.fillStyle = rgbaOf(t.bgc, t.bga != null ? clamp(num(t.bga), 0, 1) : 0.55);
+      if (rad > 0.5 && g.beginPath && g.arcTo){
+        g.beginPath(); g.moveTo(bx + rad, by); g.arcTo(bx + bw, by, bx + bw, by + bh, rad); g.arcTo(bx + bw, by + bh, bx, by + bh, rad); g.arcTo(bx, by + bh, bx, by, rad); g.arcTo(bx, by, bx + bw, by, rad); g.closePath(); g.fill();
+      } else g.fillRect(bx, by, Math.round(bw), Math.round(bh));
     }
-    // where every piece of text goes: a whole line, or (curved) one letter at a time along an arc
-    var arc = t.arc ? clamp(num(t.arc), -1, 1) : 0, theta = Math.abs(arc) * Math.PI, items = [];
+    // where every piece of text goes: a whole line, or one letter at a time (curved along an arc, or spread by the letter spacing)
+    var arc = t.arc ? clamp(num(t.arc), -1, 1) : 0, theta = Math.abs(arc) * Math.PI, items = [], leftX = W / 2 - widest / 2, rightX = W / 2 + widest / 2;
     lines.forEach(function (l, i){
       var yy = y0 + i * lh;
-      if (!arc || !l){ items.push({ s: l, x: W / 2, y: yy, rot: 0 }); return; }
-      var chars = Array.from(l), ws = chars.map(function (ch){ return g.measureText(ch).width; }), total = 0;
-      ws.forEach(function (w){ total += w; });
+      if (!l) return;
+      if (!arc && !sp){ items.push({ s: l, x: al === 'left' ? leftX : al === 'right' ? rightX : W / 2, y: yy, rot: 0, al: al }); return; }
+      var chars = Array.from(l), cw = chars.map(function (ch){ return g.measureText(ch).width; }), total = sp * (chars.length - 1);
+      cw.forEach(function (w){ total += w; });
+      if (!arc){
+        var x0 = al === 'left' ? leftX : al === 'right' ? rightX - total : W / 2 - total / 2;
+        chars.forEach(function (ch, k){ items.push({ s: ch, x: x0 + cw[k] / 2, y: yy, rot: 0, al: 'center' }); x0 += cw[k] + sp; });
+        return;
+      }
       var R = total / theta, acc = -total / 2;
       chars.forEach(function (ch, k){
-        var s = acc + ws[k] / 2, phi = s / R, sag = R * (1 - Math.cos(phi)); acc += ws[k];
-        items.push({ s: ch, x: W / 2 + R * Math.sin(phi), y: yy + (arc > 0 ? sag : -sag), rot: arc > 0 ? phi : -phi });
+        var s = acc + cw[k] / 2, phi = s / R, sag = R * (1 - Math.cos(phi)); acc += cw[k] + sp;
+        items.push({ s: ch, x: W / 2 + R * Math.sin(phi), y: yy + (arc > 0 ? sag : -sag), rot: arc > 0 ? phi : -phi, al: 'center' });
       });
     });
     function paint(gx, how){
       items.forEach(function (it){
         if (!it.s) return;
+        gx.textAlign = it.al;
         if (!it.rot){ if (how === 'fill') gx.fillText(it.s, it.x, it.y); else gx.strokeText(it.s, it.x, it.y); return; }
         gx.save(); gx.translate(it.x, it.y); gx.rotate(it.rot);
         if (how === 'fill') gx.fillText(it.s, 0, 0); else gx.strokeText(it.s, 0, 0);
@@ -261,9 +320,9 @@ var NakiLook = (function () {
       });
     }
     function noShadow(gx){ gx.shadowColor = 'rgba(0,0,0,0)'; gx.shadowBlur = 0; gx.shadowOffsetX = 0; gx.shadowOffsetY = 0; }
-    var shadowLeft = L.shadow > 0;
+    var SH = shadowSpec(t, L), shadowLeft = L.shadow > 0;
     function dropShadow(gx){
-      if (shadowLeft){ gx.shadowColor = 'rgba(0,0,0,0.7)'; gx.shadowBlur = L.blur; gx.shadowOffsetX = 0; gx.shadowOffsetY = L.offY; shadowLeft = false; } else noShadow(gx);
+      if (shadowLeft){ gx.shadowColor = SH.color; gx.shadowBlur = SH.blur; gx.shadowOffsetX = SH.ox; gx.shadowOffsetY = SH.oy; shadowLeft = false; } else noShadow(gx);
     }
     noShadow(g);
     if (t.glow){
@@ -282,7 +341,7 @@ var NakiLook = (function () {
       g.lineWidth = px * (0.10 + 0.20 * clamp(num(t.bubble.width), 0, 1)); g.strokeStyle = hex6(t.bubble.color, '#ff4fa3');
       dropShadow(g); paint(g, 'stroke'); noShadow(g);
     }
-    if (L.outlinePx > 0){ g.lineWidth = L.outlinePx * 2; g.strokeStyle = '#000'; dropShadow(g); paint(g, 'stroke'); noShadow(g); }
+    if (L.outlinePx > 0){ g.lineWidth = L.outlinePx * 2; g.strokeStyle = hex6(t.oc, '#000000'); dropShadow(g); paint(g, 'stroke'); noShadow(g); }
     // the letters: a colour, or a gradient across the whole text
     var sag0 = arc ? widest / theta * (1 - Math.cos(theta / 2)) : 0;
     function gradient(gx){
@@ -302,28 +361,83 @@ var NakiLook = (function () {
     } else {
       g.fillStyle = (t.grad && widest > 0) ? gradient(g) : base; dropShadow(g); paint(g, 'fill'); noShadow(g);
     }
+    if (t.underline && !arc){
+      var ut = Math.max(1, Math.round(px * 0.06)); g.fillStyle = base;
+      lines.forEach(function (l, i){
+        if (!l) return;
+        var lw = lo.mw(l), ux = al === 'left' ? leftX : al === 'right' ? rightX - lw : W / 2 - lw / 2;
+        g.fillRect(Math.round(ux), Math.round(y0 + i * lh + px * 1.02), Math.round(lw), ut);
+      });
+    }
     return lines;
+  }
+  // Ready-made styles (the Presets tiles). Each one sets everything, so choosing one replaces what was there.
+  function mkStyle(key, label, over){
+    var p = { grad: null, arc: null, glow: null, bubble: null, extrude: null, color: '#ffffff', outline: 0, shadow: 1, font: 'sans', weight: 700, bg: false };
+    NEW_KEYS.forEach(function (k){ p[k] = null; });
+    Object.keys(over || {}).forEach(function (k){ p[k] = over[k]; });
+    return { key: key, label: label, patch: p };
+  }
+  // Naki:text-motion. Ready-made texts: a look (a key of STYLES) and an animation. Optional: size, pos.
+  var TEMPLATES = [
+    { key: 'pop', label: 'Pop title', style: 'yellow', anim: { in: 'pop', out: 'fade' } },
+    { key: 'slam', label: 'Bold slam', style: 'boxyellow', anim: { in: 'drop', out: 'fade' } },
+    { key: 'type', label: 'Typewriter', style: 'typewriter', anim: { in: 'typewriter', out: 'fade' } },
+    { key: 'neonsign', label: 'Neon sign', style: 'neonpink', anim: { in: 'flicker', loop: 'neon' } },
+    { key: 'clean', label: 'Clean caption', style: 'subtitle', anim: { in: 'fade', out: 'fade' } },
+    { key: 'quote', label: 'Slide quote', style: 'elegant', anim: { in: 'slideup', out: 'slidedown' } },
+    { key: 'glitch', label: 'Glitch', style: 'neongreen', anim: { in: 'glitch', out: 'glitch' } },
+    { key: 'hype', label: 'Hype', style: 'redstroke', anim: { in: 'zoomin', loop: 'pulse' } },
+    { key: 'bouncy', label: 'Bouncy fun', style: 'bubblegum', anim: { in: 'bounce', loop: 'float' } },
+    { key: 'cinema', label: 'Cinematic', style: 'wide', anim: { in: 'fade', out: 'fade', inMs: 1200, outMs: 1200 } },
+    { key: 'goldreveal', label: 'Gold reveal', style: 'gold', anim: { in: 'reveal', out: 'fade' } },
+    { key: 'comic', label: 'Comic', style: 'comic', anim: { in: 'elastic', loop: 'wiggle' } },
+    { key: 'retro', label: 'Retro', style: 'retro', anim: { in: 'whipleft', out: 'whipright' } },
+    { key: 'fire', label: 'Fire', style: 'fire', anim: { in: 'grow', loop: 'breathe' } },
+    { key: 'ice', label: 'Ice', style: 'ice', anim: { in: 'riseup', loop: 'float' } },
+    { key: 'stamp', label: 'Stamp', style: 'stamp', anim: { in: 'pop', out: 'collapse' } },
+    { key: 'sunset', label: 'Sunset', style: 'sunset', anim: { in: 'slideright', out: 'slideleft' } },
+    { key: 'hand', label: 'Handwritten', style: 'handwritten', anim: { in: 'typewriter', out: 'fade' } }
+  ];
+  var STYLES = [
+    mkStyle('plain', 'Plain', {}),
+    mkStyle('subtitle', 'Subtitle', { bg: true, bga: 0.6, bgr: 0.3, shadow: 0, font: 'poppins' }),
+    mkStyle('caption', 'Caption', { font: 'montserrat', outline: 0.5 }),
+    mkStyle('yellow', 'Yellow pop', { font: 'anton', color: '#ffe600', outline: 0.6 }),
+    mkStyle('boxwhite', 'White box', { font: 'poppins', color: '#111111', bg: true, bgc: '#ffffff', bga: 1, bgr: 0.25, shadow: 0 }),
+    mkStyle('boxyellow', 'Yellow box', { font: 'anton', color: '#111111', bg: true, bgc: '#ffe600', bga: 1, bgr: 0.12, shadow: 0 }),
+    mkStyle('boxpink', 'Pink box', { font: 'poppins', bg: true, bgc: '#ff2d78', bga: 1, bgr: 0.5, bgp: 1.2, shadow: 0 }),
+    mkStyle('boxblue', 'Lower third', { font: 'oswald', caps: 'upper', align: 'left', bg: true, bgc: '#2563eb', bga: 0.95, bgr: 0.1, shadow: 0, ls: 0.05 }),
+    mkStyle('redstroke', 'Red stroke', { font: 'luckiestguy', outline: 1, oc: '#e11d48' }),
+    mkStyle('bluestroke', 'Blue stroke', { font: 'bungee', outline: 0.9, oc: '#2563eb' }),
+    mkStyle('greenstroke', 'Green stroke', { font: 'fredoka', outline: 0.9, oc: '#16a34a' }),
+    mkStyle('longshadow', 'Long shadow', { font: 'bungee', shc: '#ff2d78', shd: 0.7, shb: 0, sha: 45 }),
+    mkStyle('softshadow', 'Soft shadow', { font: 'playfair', shb: 0.9, shd: 0.3 }),
+    mkStyle('hardshadow', 'Hard shadow', { font: 'anton', color: '#ffe600', shb: 0, shd: 0.45, sha: 45 }),
+    mkStyle('neonpink', 'Neon pink', { font: 'righteous', shadow: 0, glow: { color: '#ff2bd6', amount: 0.9 } }),
+    mkStyle('neongreen', 'Neon green', { font: 'orbitron', shadow: 0, color: '#eaffea', glow: { color: '#39ff14', amount: 0.9 } }),
+    mkStyle('gold', 'Gold', { font: 'cinzel', outline: 0.3, oc: '#5a3b00', grad: { c1: '#fff1a8', c2: '#d4a017', angle: 90 } }),
+    mkStyle('silver', 'Silver', { font: 'archivo', outline: 0.3, oc: '#222222', grad: { c1: '#ffffff', c2: '#7a8799', angle: 90 } }),
+    mkStyle('typewriter', 'Typewriter', { font: 'specialelite', caps: 'lower', ls: 0.04 }),
+    mkStyle('wide', 'Wide', { font: 'montserrat', caps: 'upper', ls: 0.3 }),
+    mkStyle('tight', 'Tight', { font: 'anton', caps: 'upper', ls: -0.02, lh: 0.95 }),
+    mkStyle('elegant', 'Elegant', { font: 'playfair', italic: true, ls: 0.03, shb: 0.7, shd: 0.2 }),
+    mkStyle('script', 'Script', { font: 'greatvibes', ls: 0.02 }),
+    mkStyle('handwritten', 'Handwritten', { font: 'caveat', outline: 0.3 }),
+    mkStyle('stamp', 'Stamp', { font: 'blackopsone', caps: 'upper', color: '#e11d48', outline: 0.4, oc: '#ffffff', shadow: 0, ls: 0.1 }),
+    mkStyle('marker', 'Marker', { font: 'permanentmarker', color: '#ffe600', outline: 0.4 })
+  ];
+  ART.forEach(function (a){ if (a.key !== 'plain') STYLES.push(mkStyle(a.key, a.label, a.patch)); });
+  function style(key){
+    for (var i = 0; i < STYLES.length; i++) if (STYLES[i].key === key) return JSON.parse(JSON.stringify(STYLES[i].patch));
+    return null;
   }
   // ---------- a turned title, and where a title is ----------
   // A title can be turned: t.rot, degrees, -180 to 180, around the middle of its lines. That is the very point motion.js turns an animated title
   // around, so a turned title with an animation still looks right. Drawn here, so the preview and both export engines agree.
   function wrapDeg(a){ a = ((num(a)) % 360 + 360) % 360; return a > 180 ? a - 360 : a; }
   // Lays the text out the way both drawings do (wrapped to 88% of the width). Sets the font on g, so g.measureText works.
-  function wrapTitle(g, t, W, H){
-    var px = titleLook(t, H).px;
-    g.font = (t.weight || 700) + ' ' + px + 'px ' + fontCss(t.font);
-    var maxW = W * 0.88, lines = [], widest = 0;
-    String(t.text || '').split('\n').forEach(function (par){
-      var line = '';
-      par.split(' ').forEach(function (w){
-        var test = line ? line + ' ' + w : w;
-        if (line && g.measureText(test).width > maxW){ lines.push(line); line = w; } else line = test;
-      });
-      lines.push(line);
-    });
-    lines.forEach(function (l){ widest = Math.max(widest, g.measureText(l).width); });
-    return { px: px, lines: lines, lh: Math.round(px * 1.2), y0: Math.round((TITLE_POS[t.pos] != null ? TITLE_POS[t.pos] : TITLE_POS.bottom) * H), widest: widest };
-  }
+  function wrapTitle(g, t, W, H){ var m = layoutOf(g, t, W, H); return { px: m.px, lines: m.lines, lh: m.lh, y0: m.y0, widest: m.widest }; }   // Naki:text-look
   var _measure = null;
   function measureCtx(px){
     if (_measure === null){ var cv = mkLayer(2, 2); _measure = (cv && cv.getContext) ? cv.getContext('2d') : false; }
@@ -393,7 +507,8 @@ var NakiLook = (function () {
     vignetteAngle: vignetteAngle, vignetteLevel: vignetteLevel, vignetteStops: vignetteStops, vignetteCss: vignetteCss,
     sharpenKernel: sharpenKernel, ffmpegExtras: ffmpegExtras, MATTE_GRAY: MATTE_GRAY,
     fontCss: fontCss, fontList: fontList, loadFonts: loadFonts, titleLook: titleLook, titleStyle: titleStyle, drawTitle: drawTitle, TITLE_POS: TITLE_POS,
-    hasTitleFx: hasTitleFx, cleanStyle: cleanStyle, ART: ART, art: art, FX_KEYS: FX_KEYS, titleBox: titleBox };
+    hasTitleFx: hasTitleFx, cleanStyle: cleanStyle, ART: ART, art: art, FX_KEYS: FX_KEYS, titleBox: titleBox,
+    NEW_KEYS: NEW_KEYS, STYLES: STYLES, TEMPLATES: TEMPLATES, style: style, styleKey: styleKey };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.NakiLook = api;
   return api;

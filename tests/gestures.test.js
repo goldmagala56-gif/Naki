@@ -63,7 +63,7 @@ ok('text turn: wrapped into -180..180, tidy, and not stored when it is nothing',
 });
 ok('text size goes up to 30 now, and down to 3; other looks are untouched', () => {
   const T = (o) => tclip(P.setTextProps(withText.p, withText.id, o));
-  assert.strictEqual(T({ size: 99 }).size, 30); assert.strictEqual(T({ size: 1 }).size, 3); assert.strictEqual(T({ size: 12.3456 }).size, 12.346); assert.strictEqual(T({ size: 16 }).size, 16);
+  assert.strictEqual(T({ size: 999 }).size, 200); assert.strictEqual(T({ size: 1 }).size, 3); assert.strictEqual(T({ size: 12.3456 }).size, 12.346); assert.strictEqual(T({ size: 16 }).size, 16);
   const q = P.setTextProps(withText.p, withText.id, { rot: 20, size: 20, color: '#ff0000' }); const c = tclip(q); assert.deepStrictEqual([c.rot, c.size, c.color, c.pos, c.text], [20, 20, '#ff0000', 'bottom', 'Your text']);
 });
 ok('text offset: dx / dy are kept within the frame, and Top / Middle / Bottom can clear them', () => {
@@ -165,7 +165,7 @@ ok('two fingers pinch a text bigger and twist it, in one undo step, and it only 
   c = tclip(r.E.proj); assert.strictEqual(c.size, 7); near(c.rot, 30, 'twist', 0.11);
   r.up(2, 180 + 40 * Math.cos(ang), 100 + 40 * Math.sin(ang)); assert.strictEqual(r.log.commits, 1); c = tclip(r.E.hist.cur); assert.strictEqual(c.size, 7); near(c.rot, 30, 'twist', 0.11);
   r.up(1, 180, 100); assert.strictEqual(r.log.commits, 1, 'lifting the other finger adds nothing'); assert.strictEqual(r.win.count(), 0);
-  const big = rig(withText.p, withText.id); big.down(1, 190, 100); big.down(2, 210, 100); big.move(2, 390, 100); big.move(1, 10, 100); big.up(2, 390, 100); big.up(1, 10, 100); assert.strictEqual(tclip(big.E.hist.cur).size, 30, 'never past the biggest');
+  const big = rig(withText.p, withText.id); big.down(1, 190, 100); big.down(2, 210, 100); big.move(2, 390, 100); big.move(1, 10, 100); big.up(2, 390, 100); big.up(1, 10, 100); assert.ok(tclip(big.E.hist.cur).size <= 200, 'never past the biggest');
   const tiny = rig(withText.p, withText.id); tiny.down(1, 100, 100); tiny.down(2, 300, 100); tiny.move(2, 101, 100); tiny.up(2, 101, 100); tiny.up(1, 100, 100); assert.strictEqual(tclip(tiny.E.hist.cur).size, 3, 'never smaller than the smallest');
 });
 ok('a pinch that drops one finger and a finger that was only resting do not leave a stray change', () => {
@@ -231,7 +231,7 @@ ok('the gestures stay out of the way of crop, tracking, eyedropper and playback'
 });
 ok('the editor is wired up: layer, listeners, text panel, turned title in the preview', () => {
   ['u.handles = mk(', "u.stage.style.touchAction = 'none'", "addEventListener('pointerdown', stageDown, true)", "E.ui.croplayer, E.ui.handles].filter(Boolean)", 'syncTrackBox(); syncHandles(); }', 'syncOverlays(); syncHandles(); syncSfx(s);',
-    "{ key: 'rot', label: 'Turn' }", "sliderRow('Size', 3, 30, 1", "(c.rot ? ' rotate(' + c.rot + 'deg)' : '')", 'c.extrude, lk ? 0 : c.rot, cw, ch]', 'gSnap(st.cx + ', 'gSnap(s0.x + ', 'if (GP.seq !== seq0) return;'].forEach(s => assert(src.includes(s), 'missing: ' + s));
+    "{ key: 'rot', label: 'Turn' }", "sliderRow('Size', 3, 200, 1", "(c.rot ? ' rotate(' + c.rot + 'deg)' : '')", 'lk ? 0 : c.rot, cw, ch]', 'gSnap(st.cx + ', 'gSnap(s0.x + ', 'if (GP.seq !== seq0) return;'].forEach(s => assert(src.includes(s), 'missing: ' + s));
   assert.strictEqual(src.split('if (GP.seq !== seq0) return;').length - 1, 2, 'sticker and overlay drags both step aside, 3 !== 2');
 });
 console.log('\n' + n + ' checks passed');

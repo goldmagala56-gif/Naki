@@ -364,7 +364,7 @@ var TEXT_FONTS = ['sans', 'serif', 'mono', 'bold', 'script', 'inter', 'montserra
 // Text effects (see look.js): grad, arc, glow, bubble, extrude. null / empty turns one off.
 function applyTextStyleExtras(clip, patch){
   if (!_LK || !_LK.cleanStyle) return;
-  ['grad', 'arc', 'glow', 'bubble', 'extrude'].forEach(function (k){
+  ['grad', 'arc', 'glow', 'bubble', 'extrude'].concat(_LK.NEW_KEYS || []).forEach(function (k){   // Naki:text-look
     if (patch[k] === undefined) return;
     var v = _LK.cleanStyle(k, patch[k]);
     if (v == null) delete clip[k]; else clip[k] = v;
@@ -372,7 +372,7 @@ function applyTextStyleExtras(clip, patch){
 }
 function applyTextPatch(clip, patch){
   ['text', 'size', 'color', 'pos', 'weight', 'bg'].forEach(function (k){ if (patch[k] !== undefined) clip[k] = patch[k]; });
-  clip.size = r3(Math.max(3, Math.min(30, +clip.size || 7)));   // 3 to 30 (% of the picture height): the slider stays at 16, a pinch can go further
+  clip.size = r3(Math.max(3, Math.min(200 /* Naki:text-size */, +clip.size || 7)));   // 3 to 30 (% of the picture height): the slider stays at 16, a pinch can go further
   if (patch.rot !== undefined){ var rt = Math.round((+patch.rot || 0) * 10) / 10; rt = Math.round((((rt % 360) + 540) % 360 - 180) * 10) / 10; if (Math.abs(rt) >= 0.05) clip.rot = rt; else delete clip.rot; }   // turn, -180 to 180, not stored when 0
   if (patch.opacity !== undefined){ var opv = r3(Math.max(0, Math.min(1, +patch.opacity))); if (!isNaN(opv) && opv < 0.999) clip.opacity = opv; else delete clip.opacity; }
   ['dx', 'dy'].forEach(function (k){ if (patch[k] === undefined) return; var v = r3(Math.max(-1, Math.min(1, +patch[k] || 0))); if (v) clip[k] = v; else delete clip[k]; });   // moved by hand
@@ -1168,7 +1168,7 @@ function captionList(p){
 function setCaptionStyle(p, patch){
   var tr = captionTrackOf(p); if (!tr || !tr.clips.length) return p;
   var q = cloneProject(p), style = {};
-  ['size', 'color', 'pos', 'weight', 'bg', 'font', 'outline', 'shadow', 'grad', 'arc', 'glow', 'bubble', 'extrude'].forEach(function (k){ if (patch[k] !== undefined) style[k] = patch[k]; });
+  ['size', 'color', 'pos', 'weight', 'bg', 'font', 'outline', 'shadow', 'grad', 'arc', 'glow', 'bubble', 'extrude'].concat(_LK && _LK.NEW_KEYS ? _LK.NEW_KEYS : []).forEach(function (k){ if (patch[k] !== undefined) style[k] = patch[k]; });   // Naki:text-look
   captionTrackOf(q).clips.forEach(function (c){ applyTextPatch(c, style); });
   return finish(q);
 }

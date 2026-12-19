@@ -1,0 +1,12 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const ed = fs.readFileSync(path.join(__dirname, '..', 'www', 'editor.js'), 'utf8').replace(/\r\n/g, '\n');
+new vm.Script(ed, { filename: 'editor.js' });
+assert(!ed.includes("openPanel('overlayedit', 'overlay')"), 'adding or converting an overlay must not open a panel');
+assert(ed.includes('function showOverlayTools'), 'overlay tool row helper');
+assert(ed.includes("overlayopacity: { title: 'Opacity'"), 'Opacity has its own one-slider panel');
+assert(!ed.includes("E.chip.overlayedit = 'opacity'"), 'old opacity shortcut is gone');
+assert(ed.includes('overlaysub: function'), 'Edit sub-row exists');
+const m = ed.match(/var ORDER = \[([^\]]*)\]/); assert(m, 'order list');
+['edOverlayCrop', 'edOverlayFlip', 'edOverlayTurn', 'edOverlayReplace'].forEach(i => assert(ed.includes("id: '" + i + "'"), i + ' still exists'));
+console.log('overlay-toolbar ok');

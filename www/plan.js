@@ -87,6 +87,7 @@ var NakiPlan = (function () {
           var tx = { startMs: s, durMs: e - s, text: String(c.text), size: c.size, color: c.color, pos: c.pos, weight: c.weight, bg: !!c.bg };
           if (c.font) tx.font = c.font; if (c.outline) tx.outline = c.outline; if (c.shadow != null) tx.shadow = c.shadow;
           ['grad', 'arc', 'glow', 'bubble', 'extrude'].forEach(function (k) { if (c[k] != null) tx[k] = JSON.parse(JSON.stringify(c[k])); });
+          ['align', 'caps', 'italic', 'underline', 'ls', 'lh', 'oc', 'shc', 'sha', 'shd', 'shb', 'bgc', 'bga', 'bgr', 'bgp', 'ww'].forEach(function (k) { if (c[k] != null && c[k] !== false) tx[k] = c[k]; });   // Naki:text-look
           if (c.anim) tx.anim = JSON.parse(JSON.stringify(c.anim));
           if (c.kf && NAN && NAN.bakeKf){ var tk = {}; ['x', 'y', 'size', 'rot', 'opacity'].forEach(function (k) { if (c.kf[k] && c.kf[k].length) tk[k] = c.kf[k]; }); if (Object.keys(tk).length){ tx.kf = NAN.bakeKf(tk, 'text'); tx.kfT0 = s; } }   // tracked text: moves by an offset
           if (c.rot) tx.rot = c.rot;
