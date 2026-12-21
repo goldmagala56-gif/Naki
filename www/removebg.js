@@ -89,12 +89,24 @@ var NakiRemoveBg = (function () {
     g.drawImage(an.bmp, 0, 0, w, h);
     return (an._wk = { w: w, h: h, data: g.getImageData(0, 0, w, h).data });
   }
+  // Naki:quick-snap: the Quick area is worked out on a small copy of the photo; here it is snapped onto the real edges of the photo (up to 1024 px), so it is as crisp as the automatic cut.
+  function snapQuick(an, reg, wk) {
+    var plain = { w: wk.w, h: wk.h, a: reg }, rf = RF(); if (!rf || rf.enabled === false) return plain;
+    try {
+      var sc = Math.min(1, 1024 / Math.max(an.w, an.h)), gw = Math.max(8, Math.round(an.w * sc)), gh = Math.max(8, Math.round(an.h * sc));
+      if (gw <= wk.w && gh <= wk.h) return plain;   // the photo is already as small as the working copy: nothing to gain
+      if (!an._gd || an._gd.w !== gw) { var gc = canvas(gw, gh), gg = gc.getContext('2d', { willReadFrequently: true }); gg.drawImage(an.bmp, 0, 0, gw, gh); an._gd = { w: gw, h: gh, data: gg.getImageData(0, 0, gw, gh).data }; }
+      var qa = rf.guided(an._gd.data, gw, gh, reg, wk.w, wk.h, { pScale: 1 / 255 }), i, t;
+      for (i = 0; i < qa.length; i++) { t = clamp((qa[i] / 255 - 0.3) / 0.4, 0, 1); qa[i] = Math.round(t * t * (3 - 2 * t) * 255); }   // the same kind of cut-off curve as the automatic cut
+      return { w: gw, h: gh, a: qa };
+    } catch (e) { return plain; }
+  }
   function quickCanvas(an, s) {
     var q = Q(); if (!q) return null;
     var key = s.r + ':' + s.pts.length + ':' + s.pts.reduce(function (a, p) { return a + p[0] * 7 + p[1] * 13; }, 0).toFixed(4);
     an._qc = an._qc || {}; if (an._qc[key]) return an._qc[key];
-    var wk = working(an), reg = q.region(wk.data, wk.w, wk.h, s.pts, s.r), c = canvas(wk.w, wk.h), g = c.getContext('2d'), im = g.createImageData(wk.w, wk.h), d = im.data;
-    for (var i = 0, j = 3; i < reg.length; i++, j += 4) d[j] = reg[i];
+    var wk = working(an), reg = q.region(wk.data, wk.w, wk.h, s.pts, s.r), sn = snapQuick(an, reg, wk), c = canvas(sn.w, sn.h), g = c.getContext('2d'), im = g.createImageData(sn.w, sn.h), d = im.data;   // Naki:quick-snap
+    for (var i = 0, j = 3; i < sn.a.length; i++, j += 4) d[j] = sn.a[i];
     g.putImageData(im, 0, 0); return (an._qc[key] = c);
   }
   // What shows behind the person: a colour, a blurred copy of the photo, or another picture (bg.bmp). The cut-out is drawn over it.

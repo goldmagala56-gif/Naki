@@ -92,7 +92,7 @@ ok('the new settings survive a cut, and "all captions" copies them', () => {
   r = P.setCaptionStyle(r, { ls: null, caps: null, bgc: null }); assert(r.tracks.find(t => t.role === 'captions').clips.every(c => c.ls === undefined && c.caps === undefined && c.bgc === undefined));
 });
 ok('the new settings reach the export plan, and a plain title adds nothing', () => {
-  const { p, id } = mkText(), q = P.setTextProps(p, id, { text: 'Hi', ls: 0.2, lh: 1.4, caps: 'upper', italic: true, underline: true, align: 'left', oc: '#ff0000', shc: '#00ff00', sha: 45, shd: 0.5, shb: 0.1, bgc: '#ffffff', bga: 0.9, bgr: 0.3, bgp: 1.5, ww: 0.5 });
+  const { p, id } = mkText(), q = P.setTextProps(p, id, { text: 'Hi', ls: 0.2, lh: 1.4, caps: 'upper', italic: true, underline: true, align: 'left', oc: '#ff0000', shc: '#00ff00', sha: 45, shd: 0.5, shb: 0.1, bgc: '#ffffff', bga: 0.9, bgr: 0.3, bgp: 1.5, ww: 0.5, wd: { 0: { c: '#ff0000', s: 1.5 } } });
   const t = PL.projectToPlan(q).texts[0]; LK.NEW_KEYS.forEach(k => assert(t[k] != null, k));
   const t2 = PL.projectToPlan(P.setTextProps(p, id, { text: 'Hi' })).texts[0]; LK.NEW_KEYS.forEach(k => assert.strictEqual(t2[k], undefined, k));
 });

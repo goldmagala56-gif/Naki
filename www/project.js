@@ -373,7 +373,7 @@ function applyTextStyleExtras(clip, patch){
 }
 function applyTextPatch(clip, patch){
   ['text', 'size', 'color', 'pos', 'weight', 'bg'].forEach(function (k){ if (patch[k] !== undefined) clip[k] = patch[k]; });
-  clip.size = r3(Math.max(3, Math.min(200 /* Naki:text-size */, +clip.size || 7)));   // 3 to 30 (% of the picture height): the slider stays at 16, a pinch can go further
+  clip.size = r3(Math.max(3, Math.min(1000 /* Naki:text-free */, +clip.size || 7)));   // 3 to 30 (% of the picture height): the slider stays at 16, a pinch can go further
   if (patch.rot !== undefined){ var rt = Math.round((+patch.rot || 0) * 10) / 10; rt = Math.round((((rt % 360) + 540) % 360 - 180) * 10) / 10; if (Math.abs(rt) >= 0.05) clip.rot = rt; else delete clip.rot; }   // turn, -180 to 180, not stored when 0
   if (patch.opacity !== undefined){ var opv = r3(Math.max(0, Math.min(1, +patch.opacity))); if (!isNaN(opv) && opv < 0.999) clip.opacity = opv; else delete clip.opacity; }
   ['dx', 'dy'].forEach(function (k){ if (patch[k] === undefined) return; var v = r3(Math.max(-1, Math.min(1, +patch[k] || 0))); if (v) clip[k] = v; else delete clip[k]; });   // moved by hand
@@ -455,7 +455,7 @@ function insertFreeze(p, t, dur){
   var s = sourceAt(p, t); if (!s.video) return p;
   var inFreeze = s.video.type === 'freeze', movieMs = Math.round(s.video.movieMs);
   var look = {};
-  ['filter', 'opacity', 'transform', 'crop', 'grade', 'gk', 'mask', 'chroma'].forEach(function (k){ if (s.video.clip[k] !== undefined) look[k] = JSON.parse(JSON.stringify(s.video.clip[k])); });
+  ['filter', 'opacity', 'transform', 'crop', 'grade', 'gk', 'fk', 'mask', 'chroma'].forEach(function (k){ if (s.video.clip[k] !== undefined) look[k] = JSON.parse(JSON.stringify(s.video.clip[k])); });
   var q = cloneProject(p), rightLink = {};
   q.tracks.forEach(function (tr){
     if (tr.role === 'music') return;
@@ -654,6 +654,48 @@ function setGrade(p, id, patch){
   });
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
+
+// ---------- Naki:adjust-kf: Brightness / Contrast / Colour keyframes on a picture clip, clip.fk = [[msSinceClipStart, { brightness, contrast, saturate }], ...] ----------
+var FK_KEYS = ['brightness', 'contrast', 'saturate'], FK_RANGE = { brightness: [0.4, 1.6], contrast: [0.4, 1.6], saturate: [0, 2] };
+function fkClean(v){
+  var o = {}; FK_KEYS.forEach(function (k){ var n = v && v[k] != null ? +v[k] : 1; if (isNaN(n)) n = 1; o[k] = r3(Math.max(FK_RANGE[k][0], Math.min(FK_RANGE[k][1], n))); });
+  return o;
+}
+// The three values at relMs since the clip started: the fixed Adjust values, or glided between the keyframes (held before the first and after the last).
+function filterAt(c, relMs){
+  var f = (c && c.filter) || {}, base = { brightness: f.brightness == null ? 1 : f.brightness, contrast: f.contrast == null ? 1 : f.contrast, saturate: f.saturate == null ? 1 : f.saturate };
+  var fk = c && c.fk; if (!fk || !fk.length) return base;
+  if (relMs <= fk[0][0]) return fkClean(fk[0][1]);
+  for (var i = 1; i < fk.length; i++){
+    if (relMs <= fk[i][0]){
+      var a = fk[i - 1], b = fk[i], w = b[0] - a[0], t = w > 0 ? (relMs - a[0]) / w : 1, o = {};
+      FK_KEYS.forEach(function (k){ o[k] = r3(a[1][k] + (b[1][k] - a[1][k]) * t); });
+      return o;
+    }
+  }
+  return fkClean(fk[fk.length - 1][1]);
+}
+function fkEdit(p, id, fn){
+  var q = cloneProject(p), list = pictureClips(q, id); if (!list.length) return p;
+  list.forEach(function (c){ if (c.type === 'video' || c.type === 'freeze') fn(c); });
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+// Puts a keyframe holding vals at relMs (replaces one within 33 ms of it).
+function setFilterKf(p, id, relMs, vals){
+  relMs = Math.max(0, Math.round(relMs));
+  return fkEdit(p, id, function (c){
+    var fk = (c.fk || []).filter(function (k){ return Math.abs(k[0] - relMs) > 33; });
+    fk.push([relMs, fkClean(vals)]); fk.sort(function (a, b){ return a[0] - b[0]; }); c.fk = fk.slice(0, 40);
+  });
+}
+function delFilterKf(p, id, relMs){
+  return fkEdit(p, id, function (c){
+    if (!c.fk) return;
+    var fk = c.fk.filter(function (k){ return Math.abs(k[0] - relMs) > 33; });
+    if (fk.length) c.fk = fk; else delete c.fk;
+  });
+}
+function clearFilterKf(p, id){ return fkEdit(p, id, function (c){ delete c.fk; }); }
 
 // ---------- Naki:colour-kf: colour keyframes on a picture clip, clip.gk = [[msSinceClipStart, grade], ...] ----------
 function gkEdit(p, id, fn){
@@ -1399,6 +1441,7 @@ function canMerge(a, b){
   if (JSON.stringify(a.afx || null) !== JSON.stringify(b.afx || null)) return false;
   if (JSON.stringify(a.grade || null) !== JSON.stringify(b.grade || null)) return false;
   if (JSON.stringify(a.gk || null) !== JSON.stringify(b.gk || null)) return false;   // Naki:colour-kf
+  if (JSON.stringify(a.fk || null) !== JSON.stringify(b.fk || null)) return false;   // Naki:adjust-kf
   if (JSON.stringify(a.mask || null) !== JSON.stringify(b.mask || null)) return false;
   if (JSON.stringify(a.chroma || null) !== JSON.stringify(b.chroma || null)) return false;
   if (a.vFadeOut || b.vFadeIn) return false;
@@ -2693,6 +2736,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   gainAt: gainAt, gainSlice: gainSlice, clipGainAt: clipGainAt, findClip: findClip, EditHistory: EditHistory,
   addTextClip: addTextClip, setTextProps: setTextProps, textsAt: textsAt, setClipSpeed: setClipSpeed, setVFade: setVFade, setFilter: setFilter,
   insertFreeze: insertFreeze, ensureMusic: ensureMusic, removeMusic: removeMusic,
+  setFilterKf: setFilterKf, delFilterKf: delFilterKf, clearFilterKf: clearFilterKf, filterAt: filterAt,   // Naki:adjust-kf
   setOpacity: setOpacity, setTransform: setTransform, duplicateClip: duplicateClip, shiftVoice: shiftVoice, movieNeeded: movieNeeded, setMovieAsset: setMovieAsset, setReverse: setReverse, linkedClips: linkedClips, setKeyframeSeries: setKeyframeSeries, setDenoise: setDenoise, setMotionBlur: setMotionBlur, addPiece: addPiece, addCountdown: addCountdown, PIECES: PIECE_LIST.map(function (d){ return { key: d.key, label: d.label, numbered: !!d.numbered }; }), groupIds: groupIds, groupClips: groupClips, ungroupClips: ungroupClips, copyGroup: copyGroup, pasteGroup: pasteGroup, setSmooth: setSmooth, setCrop: setCrop, cropRect: cropRect, cleanCrop: cleanCrop, setAssetSync: setAssetSync, angleList: angleList, switchAngle: switchAngle, setAssetTts: setAssetTts, ttsOf: ttsOf, replaceSpeech: replaceSpeech, setStabilize: setStabilize, setGrade: setGrade, setGradeKf: setGradeKf, delGradeKf: delGradeKf, clearGradeKf: clearGradeKf, setAudioFx: setAudioFx, cleanAfx: cleanAfx, setOverlayPlace: setOverlayPlace, pipPlacement: pipPlacement, PIP_PRESETS: PIP_PRESETS, PIP_SIZES: PIP_SIZES, autoCutClip: autoCutClip, reframeClip: reframeClip,
   addCaptions: addCaptions, lyricLines: lyricLines, lyricsSpread: lyricsSpread, lyricsFromTaps: lyricsFromTaps, parseLrc: parseLrc, addCaptionLine: addCaptionLine, captionList: captionList, setCaptionStyle: setCaptionStyle, removeCaptions: removeCaptions,
   parseSrt: parseSrt, toSrt: toSrt, detachAudio: detachAudio, healLinks: healLinks, captionTrackOf: captionTrackOf,

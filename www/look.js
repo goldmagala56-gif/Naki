@@ -222,7 +222,8 @@ var NakiLook = (function () {
      align left|right (centre is the default)   caps upper|lower|title   italic   underline   ls letter spacing (-0.3..1, in letter sizes)   lh line height (0.7..3, usual 1.2)
      oc stroke colour   shc shadow colour   sha shadow angle   shd shadow distance   shb shadow blur   bgc box colour   bga box opacity   bgr box roundness   bgp box padding
      Stored only when they differ from the usual. A title with none of them is drawn exactly as before. */
-  var NEW_KEYS = ['align', 'caps', 'italic', 'underline', 'ls', 'lh', 'oc', 'shc', 'sha', 'shd', 'shb', 'bgc', 'bga', 'bgr', 'bgp', 'ww'], NEW_SET = {};   // Naki:text-width
+  var NEW_KEYS = ['align', 'caps', 'italic', 'underline', 'ls', 'lh', 'oc', 'shc', 'sha', 'shd', 'shb', 'bgc', 'bga', 'bgr', 'bgp', 'ww', 'wd'], NEW_SET = {};   // Naki:text-words
+  //   // Naki:text-width
   NEW_KEYS.forEach(function (k){ NEW_SET[k] = 1; });
   function cleanNew(k, v){
     if (v == null || v === false) return null;
@@ -230,6 +231,17 @@ var NakiLook = (function () {
     if (k === 'caps') return (v === 'upper' || v === 'lower' || v === 'title') ? v : null;
     if (k === 'italic' || k === 'underline') return v ? true : null;
     if (k === 'oc' || k === 'shc' || k === 'bgc'){ var hx = hex6(v, null); return (!hx || hx === '#000000') ? null : hx; }
+    if (k === 'wd'){   // Naki:text-words: { wordIndex: { c: colour, s: size multiplier } }
+      if (typeof v !== 'object') return null;
+      var wo = {}, any = false;
+      Object.keys(v).forEach(function (ik){
+        var ix = +ik, e = v[ik]; if (!(ix >= 0 && ix < 400) || !e || typeof e !== 'object') return;
+        var ent = {}, cc = hex6(e.c, null), ss = e.s != null ? r4(clamp(+e.s || 1, 0.3, 3)) : 1;
+        if (cc) ent.c = cc; if (Math.abs(ss - 1) >= 0.01) ent.s = ss;
+        if (ent.c || ent.s){ wo[Math.round(ix)] = ent; any = true; }
+      });
+      return any ? wo : null;
+    }
     var n = +v; if (isNaN(n)) return null;
     if (k === 'ls'){ n = r4(clamp(n, -0.3, 1)); return Math.abs(n) < 0.005 ? null : n; }
     if (k === 'lh'){ n = r4(clamp(n, 0.7, 3)); return Math.abs(n - 1.2) < 0.005 ? null : n; }
@@ -250,13 +262,34 @@ var NakiLook = (function () {
     return s;
   }
   // Size, wrapped lines (88% of the width, letter spacing counted), line height and top of a title. Sets the font on g.
+  // Naki:text-words: the size multipliers of single words (null when none can apply: bend and letter spacing draw letter by letter)
+  function wordScales(t){
+    if (!t.wd || t.arc || t.ls) return null;
+    var o = {}; Object.keys(t.wd).forEach(function (k){ o[k] = (t.wd[k] && t.wd[k].s) || 1; }); return o;
+  }
   function layoutOf(g, t, W, H){
     var L = titleLook(t, H), px = L.px, sp = num(t.ls) * px, maxW = W * (t.ww > 0 ? Math.max(0.2, Math.min(1, +t.ww)) : 0.88);   // Naki:text-width
     var fontStr = (t.italic ? 'italic ' : '') + (t.weight || 700) + ' ' + px + 'px ' + fontCss(t.font);
     g.font = fontStr;
     function mw(s){ var n = Array.from(s).length; return g.measureText(s).width + (n > 1 ? sp * (n - 1) : 0); }
-    var lines = [], widest = 0;
-    applyCaps(String(t.text || ''), t.caps).split('\n').forEach(function (par){
+    var lines = [], widest = 0, ws = wordScales(t), runs = null, lw = null, maxS = 1, w0 = [];
+    function fontAt(s){ return (t.italic ? 'italic ' : '') + (t.weight || 700) + ' ' + Math.max(1, Math.round(px * s)) + 'px ' + fontCss(t.font); }
+    if (ws){   // Naki:text-words: words with their own size, measured one by one
+      runs = []; lw = [];
+      var wi = 0, spW = g.measureText(' ').width;
+      Object.keys(ws).forEach(function (k){ maxS = Math.max(maxS, ws[k]); });
+      applyCaps(String(t.text || ''), t.caps).split('\n').forEach(function (par){
+        var cur = [], curW = 0;
+        par.split(' ').forEach(function (w){
+          var s = ws[wi] || 1; g.font = fontAt(s);
+          var r = { w: w, i: wi++, s: s, wd: g.measureText(w).width }, add = cur.length ? spW + r.wd : r.wd;
+          if (cur.length && curW + add > maxW){ runs.push(cur); lines.push(cur.map(function (x){ return x.w; }).join(' ')); lw.push(curW); cur = [r]; curW = r.wd; }
+          else { cur.push(r); curW += add; }
+        });
+        runs.push(cur); lines.push(cur.map(function (x){ return x.w; }).join(' ')); lw.push(curW);
+      });
+      g.font = fontStr;
+    } else applyCaps(String(t.text || ''), t.caps).split('\n').forEach(function (par){
       var line = '';
       par.split(' ').forEach(function (w){
         var test = line ? line + ' ' + w : w;
@@ -264,9 +297,10 @@ var NakiLook = (function () {
       });
       lines.push(line);
     });
-    lines.forEach(function (l){ widest = Math.max(widest, mw(l)); });
+    if (lw) lw.forEach(function (x){ widest = Math.max(widest, x); }); else lines.forEach(function (l){ widest = Math.max(widest, mw(l)); });
+    var wn = 0; lines.forEach(function (l){ w0.push(wn); wn += l.split(' ').length; });
     var lhm = t.lh != null ? clamp(num(t.lh), 0.7, 3) : 1.2;
-    return { L: L, px: px, sp: sp, fontStr: fontStr, mw: mw, lines: lines, widest: widest, lh: Math.round(px * lhm), y0: Math.round((TITLE_POS[t.pos] != null ? TITLE_POS[t.pos] : TITLE_POS.bottom) * H) };
+    return { L: L, px: px, sp: sp, fontStr: fontStr, mw: mw, lines: lines, widest: widest, runs: runs, lw: lw, w0: w0, maxS: maxS, fontAt: fontAt, lh: Math.round(px * lhm * maxS), y0: Math.round((TITLE_POS[t.pos] != null ? TITLE_POS[t.pos] : TITLE_POS.bottom) * H) };
   }
   // The drop shadow: colour, blur and offset. With none of the new shadow settings it is the look titles always had.
   function shadowSpec(t, L){
@@ -295,24 +329,32 @@ var NakiLook = (function () {
     lines.forEach(function (l, i){
       var yy = y0 + i * lh;
       if (!l) return;
+      var wdm = t.wd || null;
+      if (lo.runs && !arc && !sp){   // Naki:text-words
+        var rr = lo.runs[i], x0w = al === 'left' ? leftX : al === 'right' ? rightX - lo.lw[i] : W / 2 - lo.lw[i] / 2, spw = g.measureText(' ').width;
+        rr.forEach(function (r){ items.push({ s: r.w, x: x0w, y: yy + (lo.maxS - r.s) * px * 0.8, rot: 0, al: 'left', col: wdm && wdm[r.i] ? wdm[r.i].c : null, f: r.s !== 1 ? lo.fontAt(r.s) : null }); x0w += r.wd + spw; });
+        return;
+      }
       if (!arc && !sp){ items.push({ s: l, x: al === 'left' ? leftX : al === 'right' ? rightX : W / 2, y: yy, rot: 0, al: al }); return; }
       var chars = Array.from(l), cw = chars.map(function (ch){ return g.measureText(ch).width; }), total = sp * (chars.length - 1);
       cw.forEach(function (w){ total += w; });
+      var wi2 = lo.w0[i], cols = chars.map(function (ch){ var c0 = wdm && wdm[wi2] ? wdm[wi2].c : null; if (ch === ' ') wi2++; return c0; });   // Naki:text-words
       if (!arc){
         var x0 = al === 'left' ? leftX : al === 'right' ? rightX - total : W / 2 - total / 2;
-        chars.forEach(function (ch, k){ items.push({ s: ch, x: x0 + cw[k] / 2, y: yy, rot: 0, al: 'center' }); x0 += cw[k] + sp; });
+        chars.forEach(function (ch, k){ items.push({ s: ch, x: x0 + cw[k] / 2, y: yy, rot: 0, al: 'center', col: cols[k] }); x0 += cw[k] + sp; });
         return;
       }
       var R = total / theta, acc = -total / 2;
       chars.forEach(function (ch, k){
         var s = acc + cw[k] / 2, phi = s / R, sag = R * (1 - Math.cos(phi)); acc += cw[k] + sp;
-        items.push({ s: ch, x: W / 2 + R * Math.sin(phi), y: yy + (arc > 0 ? sag : -sag), rot: arc > 0 ? phi : -phi, al: 'center' });
+        items.push({ s: ch, x: W / 2 + R * Math.sin(phi), y: yy + (arc > 0 ? sag : -sag), rot: arc > 0 ? phi : -phi, al: 'center', col: cols[k] });
       });
     });
-    function paint(gx, how){
+    function paint(gx, how, useCol){
       items.forEach(function (it){
         if (!it.s) return;
-        gx.textAlign = it.al;
+        if (useCol === 'only' && !it.col) return;
+        gx.textAlign = it.al; gx.font = it.f || fontStr; if (useCol) gx.fillStyle = it.col || base;   // Naki:text-words
         if (!it.rot){ if (how === 'fill') gx.fillText(it.s, it.x, it.y); else gx.strokeText(it.s, it.x, it.y); return; }
         gx.save(); gx.translate(it.x, it.y); gx.rotate(it.rot);
         if (how === 'fill') gx.fillText(it.s, 0, 0); else gx.strokeText(it.s, 0, 0);
@@ -351,7 +393,7 @@ var NakiLook = (function () {
       gr.addColorStop(0, hex6(gr0.c1, '#ff512f')); gr.addColorStop(1, hex6(gr0.c2, '#f9d423'));
       return gr;
     }
-    var layer = (t.grad && widest > 0) ? mkLayer(W, H) : null;
+    var hasCols = items.some(function (it){ return it.col; }), layer = (t.grad && widest > 0) ? mkLayer(W, H) : null;
     if (layer){
       // letters in solid ink on a scratch picture, then the gradient poured into them, so a curved line gets ONE smooth gradient
       var lg = layer.getContext('2d'); setup(lg); noShadow(lg); lg.clearRect(0, 0, W, H);
@@ -359,13 +401,14 @@ var NakiLook = (function () {
       lg.globalCompositeOperation = 'source-in'; lg.fillStyle = gradient(lg); lg.fillRect(0, 0, W, H); lg.globalCompositeOperation = 'source-over';
       dropShadow(g); g.drawImage(layer, 0, 0); noShadow(g);
     } else {
-      g.fillStyle = (t.grad && widest > 0) ? gradient(g) : base; dropShadow(g); paint(g, 'fill'); noShadow(g);
+      g.fillStyle = (t.grad && widest > 0) ? gradient(g) : base; dropShadow(g); paint(g, 'fill', !t.grad); noShadow(g);
     }
+    if (t.grad && hasCols) paint(g, 'fill', 'only');   // Naki:text-words
     if (t.underline && !arc){
       var ut = Math.max(1, Math.round(px * 0.06)); g.fillStyle = base;
       lines.forEach(function (l, i){
         if (!l) return;
-        var lw = lo.mw(l), ux = al === 'left' ? leftX : al === 'right' ? rightX - lw : W / 2 - lw / 2;
+        var lw = lo.lw ? lo.lw[i] : lo.mw(l), ux = al === 'left' ? leftX : al === 'right' ? rightX - lw : W / 2 - lw / 2;
         g.fillRect(Math.round(ux), Math.round(y0 + i * lh + px * 1.02), Math.round(lw), ut);
       });
     }

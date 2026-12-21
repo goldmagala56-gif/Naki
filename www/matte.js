@@ -22,7 +22,8 @@ var NakiMatte = (function () {
     }).filter(Boolean);
   }
   // What shows where the person is not: { type: 'color' | 'blur', color, amount }. Nothing stored means the Format background.
-  function cleanBg(b) { if (!b || (b.type !== 'color' && b.type !== 'blur')) return null; return { type: b.type, color: /^#[0-9a-f]{6}$/i.test(String(b.color)) ? String(b.color).toLowerCase() : '#000000', amount: Math.round(clamp(num(b.amount, 50), 0, 100)) }; }
+  function cleanBg(b) { if (b && b.type === 'image') return /^ov\d+$/.test(String(b.img || '')) ? { type: 'image', img: String(b.img) } : null;   // Naki:video-bg
+    if (!b || (b.type !== 'color' && b.type !== 'blur')) return null; return { type: b.type, color: /^#[0-9a-f]{6}$/i.test(String(b.color)) ? String(b.color).toLowerCase() : '#000000', amount: Math.round(clamp(num(b.amount, 50), 0, 100)) }; }
   function cleanCut(c) {
     if (!c || typeof c !== 'object' || !c.m) return null;
     var o = { m: String(c.m), cut: Math.round(clamp(num(c.cut, DEF.cut), 5, 95)), soft: Math.round(clamp(num(c.soft, DEF.soft), 1, 45)), inv: !!c.inv, smooth: Math.round(clamp(num(c.smooth, DEF.smooth), 0, 100)) };
@@ -138,7 +139,11 @@ var NakiMatte = (function () {
     var RF = RFm(); if (!RF || RF.enabled === false || !(W * H > m.w * m.h * 1.2)) return false;
     try {
       var im = ctx.getImageData(0, 0, W, H), d = im.data, q = RF.guided(d, W, H, a, m.w, m.h, { pScale: 1 / 255 });
-      for (var i = 0, j = 3; i < q.length; i++, j += 4) d[j] = Math.round(d[j] * q[i] / 255);
+      if (RF.decontaminate && RF.decon !== false) {   // Naki:video-decon: the old background's colour is taken out of the edge pixels
+        var al = new Uint8ClampedArray(q.length);
+        for (var k = 0, kj = 3; k < q.length; k++, kj += 4) al[k] = Math.round(d[kj] * q[k] / 255);
+        RF.decontaminate(d, al, W, H);
+      } else for (var i = 0, j = 3; i < q.length; i++, j += 4) d[j] = Math.round(d[j] * q[i] / 255);
       ctx.putImageData(im, 0, 0); return true;
     } catch (e) { return false; }
   }

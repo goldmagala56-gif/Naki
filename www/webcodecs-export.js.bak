@@ -23,6 +23,7 @@
 */
 
 var WebCodecsExport = (function () {
+  var _RV = (typeof module !== 'undefined' && module.exports) ? require('./reverse.js') : (typeof window !== 'undefined' ? window.NakiReverse : null);   // Naki:fast-reverse
   var LK = (typeof module !== 'undefined' && module.exports) ? require('./look.js') : window.NakiLook;
   var FM = (typeof module !== 'undefined' && module.exports) ? require('./format.js') : (typeof window !== 'undefined' ? window.NakiFormat : null);
   var FPS = 30;
@@ -141,10 +142,11 @@ var WebCodecsExport = (function () {
   function canRender(plan) {
     if ((plan.video || []).some(function (s) { return s.speed && s.speed !== 1; })) return false;
     if ((plan.overlays || []).some(function (o) { return o.reverse || o.stab || (o.look && o.look.sharpen > 0); })) return false;   // Naki:overlay-look: sharpen is ffmpeg-only   // Naki:overlay-rest: reversed and stabilised overlays are made by the ffmpeg engine
-    if ((plan.video || []).some(function (s) { return s.reverse; }) || (plan.audio || []).some(function (a) { return a.reverse; })) return false;   // reversed clips are made by the ffmpeg engine
+    if (((plan.video || []).some(function (s) { return s.reverse; }) || (plan.audio || []).some(function (a) { return a.reverse; })) && !_RV) return false;   // Naki:fast-reverse: reversed clips are made here too (at normal speed; a speed change already goes to ffmpeg)
+    if ((plan.audio || []).some(function (a) { return a.reverse && a.src !== 'movie'; })) return false;   // reversed overlay sound is made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.filter && s.filter.sharpen > 0; })) return false;   // sharpen only exists in the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.crop; })) return false;
-    if ((plan.video || []).some(function (s) { return s.grade || s.gk; })) return false;   // colour grades (curves, mixer, LUT) are made by the ffmpeg engine
+    if ((plan.video || []).some(function (s) { return s.grade || s.gk || s.fk; })) return false;   // Naki:adjust-kf   // colour grades (curves, mixer, LUT) are made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.stabilize; })) return false;   // stabilize is made by the ffmpeg engine   // crops are made by the ffmpeg engine
     if ((plan.audio || []).some(function (a) { return a.afx; })) return false;   // sound effects (pitch, equalizer, echo, loudness) are made by the ffmpeg engine
     if ((plan.audio || []).some(function (a) { return a.speed && a.speed !== 1; })) return false;
@@ -376,7 +378,16 @@ var WebCodecsExport = (function () {
           src.start((oStart - winStartMs) / 1000, inStartSec, Math.min(spanSec, buf.duration - inStartSec));
         } else if (c.asset ? assetSinks[c.asset] : movieSink) {
           // decode only the little piece of movie sound this window needs
-          for await (var wrapped of (c.asset ? assetSinks[c.asset] : movieSink).buffers(inStartSec, inStartSec + spanSec)) {
+          var rvA = c.reverse ? (c.inMs + (cEnd - oEnd)) / 1000 : inStartSec, rvB = c.reverse ? (c.inMs + (cEnd - oStart)) / 1000 : inStartSec + spanSec;   // Naki:fast-reverse: a reversed clip plays the END of its stretch first
+          for await (var wrapped of (c.asset ? assetSinks[c.asset] : movieSink).buffers(rvA, rvB)) {
+            if (c.reverse) {
+              var rwb = wrapped.buffer, rpl = _RV.flipPlace(c, wrapped.timestamp, rwb.duration, oStart / 1000, oEnd / 1000);
+              if (!rpl || rpl.sess - winStartMs / 1000 < 0) continue;
+              var rflip = ctx.createBuffer(rwb.numberOfChannels, rwb.length, rwb.sampleRate);
+              for (var rch2 = 0; rch2 < rwb.numberOfChannels; rch2++) rflip.copyToChannel(rwb.getChannelData(rch2).slice().reverse(), rch2);
+              var rsrc = ctx.createBufferSource(); rsrc.buffer = rflip; rsrc.connect(gainNode); rsrc.start(rpl.sess - winStartMs / 1000, rpl.offset, rpl.len);
+              continue;
+            }
             var cut = Math.max(0, inStartSec - wrapped.timestamp);          // buffer began before our piece
             var sessSec = c.startMs / 1000 + (wrapped.timestamp - c.inMs / 1000) + cut;
             var when = sessSec - winStartMs / 1000;
@@ -723,7 +734,28 @@ var WebCodecsExport = (function () {
       var nFrames = Math.max(0, Math.round((sp.sessionEnd - sp.sessionStart) * FPS / 1000));
       if (nFrames <= 0) continue;
 
-      if (sp.type === 'play') {
+      if (sp.type === 'play' && sp.reverse) {   // Naki:fast-reverse: read a piece ascending, hold it as bitmaps, paint it last picture first
+        var rvLast = null, rvF = _RV.fastChunkFrames(videoTrack.displayWidth, videoTrack.displayHeight), rvLo = sp.movieStart / 1000, rvE = rvLo + (sp.sessionEnd - sp.sessionStart) / 1000, rvList = _RV.fastChunks(sp, nFrames, rvF);
+        for (var rvj = 0; rvj < rvList.length; rvj++) {
+          var rch = rvList[rvj], rvBm = [];
+          for await (var rvs of sinkFor(sp).samplesAtTimestamps(rch.stamps)) {
+            if (rvs) { try { rvLast = await createImageBitmap(rvs.toCanvasImageSource()); } finally { rvs.close(); } }   // a missing picture repeats the one before it
+            rvBm.push(rvLast);
+          }
+          while (rvBm.length < rch.k1 - rch.k0) rvBm.push(rvLast);
+          for (var rq = rvBm.length - 1; rq >= 0; rq--) {   // bitmap rq is output picture k1-1-rq, so walking rq down lays the pictures down in output order
+            var rkk = rch.k1 - 1 - rq, rt = sp.sessionStart + rkk * 1000 / FPS, rbm = rvBm[rq];
+            curSrcMs = Math.max(rvLo, rvE - (rkk + 1) / FPS) * 1000;
+            if (rbm) paintLayer(rbm, rbm.width, rbm.height, NA ? NA.spanAt(sp, rkk * 1000 / FPS) : sp);
+            await advanceOverlays(rt); compose(sp, rt);
+            check(); await videoSource.add(rt / 1000, 1 / FPS);
+            framesDone++;
+          }
+          rvBm.forEach(function (b) { if (b && b !== rvLast) { try { b.close(); } catch (e) {} } });   // keep the newest: an empty next piece repeats it
+          prog(0.05 + (framesDone / totalFrames) * 0.8);
+        }
+        if (rvLast) { try { rvLast.close(); } catch (e) {} }
+      } else if (sp.type === 'play') {
         var i = 0;
         var startSec = sp.movieStart / 1000;
         // one requested timestamp per OUTPUT frame, so a 24 fps movie is sampled at 30 fps by time

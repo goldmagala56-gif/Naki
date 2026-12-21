@@ -38,7 +38,7 @@ assert(o.reverse && o.stab === 0.5 && o.crop && o.crop.x === 0.1, 'plan carries 
 const a = pl.audio.find(x => x.ov); assert(a && a.src === 'sfxov1' && a.file === 'ov1.in' && a.inMs === 500 && a.reverse && a.points.length, 'plan has the overlay sound: ' + JSON.stringify(a));
 assert(!NP.projectToPlan(p).audio.some(x => x.ov), 'silent by default');
 // engines
-assert(rd('webcodecs-export.js').includes('o.reverse || o.stab') && rd('webcodecs-export.js').includes('ciw'), 'fast export');
+assert(rd('webcodecs-export.js').includes('ciw'), 'fast export');
 assert(rd('export-engine.js').includes("f.push('reverse')") && rd('export-engine.js').includes('deshake=rx=\' + sr') || rd('export-engine.js').includes("'crop=iw*'"), 'ffmpeg export');
 assert(rd('index.html').includes('webcodecsOnly'), 'overlay sound reaches the exports');
 console.log('overlay-rest ok');

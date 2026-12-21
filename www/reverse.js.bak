@@ -37,7 +37,27 @@ var NakiReverse = (function () {
     return { jobs: jobs, sourceArgs: ['-f', 'concat', '-safe', '0', '-i', list], files: files, chunks: names };
   }
 
-  var api = { reversePicture: reversePicture, chunkFrames: chunkFrames, FPS: FPS };
+  // Naki:fast-reverse: how many bitmaps the fast engine may hold for one piece, at the movie's own size (about 100 MB), and the pieces it reads.
+  function fastChunkFrames(w, h){ return Math.max(6, Math.min(48, Math.floor(100e6 / (Math.max(2, w || 1280) * Math.max(2, h || 720) * 4)))); }
+  // Output picture k shows the movie at E - (k+1)/FPS (the same rule as the ffmpeg jobs). Each piece asks for its pictures in ASCENDING time.
+  // sp is a plan picture part at normal speed: { sessionStart, sessionEnd, movieStart (the START of the stretch) }.
+  function fastChunks(sp, nFrames, F){
+    var E = sp.movieStart / 1000 + (sp.sessionEnd - sp.sessionStart) / 1000, lo = sp.movieStart / 1000, out = [];
+    for (var k0 = 0; k0 < nFrames; k0 += F){
+      var k1 = Math.min(nFrames, k0 + F), st = [];
+      for (var k = k1 - 1; k >= k0; k--) st.push(Math.max(lo, E - (k + 1) / FPS));
+      out.push({ k0: k0, k1: k1, stamps: st });
+    }
+    return out;
+  }
+  // Where a flipped piece of sound goes. A decoded piece covers movie time [ts, ts + len] seconds; the clip plays its stretch [inMs, inMs + durMs] backwards
+  // from startMs. Returns where the flipped piece begins in the session, cut to the window [winA, winB] (session seconds), or null when nothing is left.
+  function flipPlace(c, ts, len, winA, winB){
+    var sBeg = c.startMs / 1000 + (c.inMs + c.durMs) / 1000 - (ts + len), st = Math.max(sBeg, winA), en = Math.min(sBeg + len, winB);
+    return en - st > 1e-6 ? { sess: st, offset: st - sBeg, len: en - st } : null;
+  }
+
+  var api = { reversePicture: reversePicture, chunkFrames: chunkFrames, FPS: FPS, fastChunkFrames: fastChunkFrames, fastChunks: fastChunks, flipPlace: flipPlace };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.NakiReverse = api;
   return api;

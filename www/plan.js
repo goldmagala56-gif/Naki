@@ -32,6 +32,7 @@ var NakiPlan = (function () {
       if (c.transform) sp.transform = { zoom: c.transform.zoom, x: c.transform.x, y: c.transform.y, rot: c.transform.rot, flipH: !!c.transform.flipH };
       if (c.crop) sp.crop = { x: c.crop.x, y: c.crop.y, w: c.crop.w, h: c.crop.h };
       if (c.grade) sp.grade = JSON.parse(JSON.stringify(c.grade));
+      if (c.fk && c.fk.length) sp.fk = c.fk.map(function (k) { return [Math.round(c.start) + k[0], JSON.parse(JSON.stringify(k[1]))]; });   // Naki:adjust-kf (times are session ms)
       if (c.gk && c.gk.length) sp.gk = c.gk.map(function (k) { return [Math.round(c.start) + k[0], JSON.parse(JSON.stringify(k[1]))]; });   // Naki:colour-kf (times are session ms)
       if (c.mask) sp.mask = JSON.parse(JSON.stringify(c.mask));
       if (c.chroma) sp.chroma = JSON.parse(JSON.stringify(c.chroma));   // Naki:clip-chroma
@@ -88,6 +89,7 @@ var NakiPlan = (function () {
           if (c.font) tx.font = c.font; if (c.outline) tx.outline = c.outline; if (c.shadow != null) tx.shadow = c.shadow;
           ['grad', 'arc', 'glow', 'bubble', 'extrude'].forEach(function (k) { if (c[k] != null) tx[k] = JSON.parse(JSON.stringify(c[k])); });
           ['align', 'caps', 'italic', 'underline', 'ls', 'lh', 'oc', 'shc', 'sha', 'shd', 'shb', 'bgc', 'bga', 'bgr', 'bgp', 'ww'].forEach(function (k) { if (c[k] != null && c[k] !== false) tx[k] = c[k]; });   // Naki:text-look
+          if (c.wd) tx.wd = JSON.parse(JSON.stringify(c.wd));   // Naki:text-words-plan: per-word colour and size
           if (c.anim) tx.anim = JSON.parse(JSON.stringify(c.anim));
           if (c.kf && NAN && NAN.bakeKf){ var tk = {}; ['x', 'y', 'size', 'rot', 'opacity'].forEach(function (k) { if (c.kf[k] && c.kf[k].length) tk[k] = c.kf[k]; }); if (Object.keys(tk).length){ tx.kf = NAN.bakeKf(tk, 'text'); tx.kfT0 = s; } }   // tracked text: moves by an offset
           if (c.rot) tx.rot = c.rot;

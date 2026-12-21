@@ -141,12 +141,12 @@ var WebCodecsExport = (function () {
 
   function canRender(plan) {
     if ((plan.video || []).some(function (s) { return s.speed && s.speed !== 1; })) return false;
-    if ((plan.overlays || []).some(function (o) { return o.reverse || o.stab || (o.look && o.look.sharpen > 0); })) return false;   // Naki:overlay-look: sharpen is ffmpeg-only   // Naki:overlay-rest: reversed and stabilised overlays are made by the ffmpeg engine
+    if ((plan.overlays || []).some(function (o) { return o.stab || (o.look && o.look.sharpen > 0); })) return false;   // Naki:overlay-look: sharpen is ffmpeg-only   // Naki:overlay-rest: reversed and stabilised overlays are made by the ffmpeg engine
     if (((plan.video || []).some(function (s) { return s.reverse; }) || (plan.audio || []).some(function (a) { return a.reverse; })) && !_RV) return false;   // Naki:fast-reverse: reversed clips are made here too (at normal speed; a speed change already goes to ffmpeg)
-    if ((plan.audio || []).some(function (a) { return a.reverse && a.src !== 'movie'; })) return false;   // reversed overlay sound is made by the ffmpeg engine
+    if ((plan.audio || []).some(function (a) { return a.reverse && a.src !== 'movie' && !a.ov; })) return false;   // Naki:fast-reverse-overlay: a reversed overlay's sound is made here; a reversed sound effect never happens
     if ((plan.video || []).some(function (s) { return s.filter && s.filter.sharpen > 0; })) return false;   // sharpen only exists in the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.crop; })) return false;
-    if ((plan.video || []).some(function (s) { return s.grade || s.gk; })) return false;   // colour grades (curves, mixer, LUT) are made by the ffmpeg engine
+    if ((plan.video || []).some(function (s) { return s.grade || s.gk || s.fk; })) return false;   // Naki:adjust-kf   // colour grades (curves, mixer, LUT) are made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.stabilize; })) return false;   // stabilize is made by the ffmpeg engine   // crops are made by the ffmpeg engine
     if ((plan.audio || []).some(function (a) { return a.afx; })) return false;   // sound effects (pitch, equalizer, echo, loudness) are made by the ffmpeg engine
     if ((plan.audio || []).some(function (a) { return a.speed && a.speed !== 1; })) return false;
@@ -359,7 +359,16 @@ var WebCodecsExport = (function () {
         var spanSec = (oEnd - oStart) / 1000;
         if (c.ov && c.file) {   // Naki:one-clip: the sound of a video overlay
           if (!ovSinks[c.file]) continue;
-          for await (var ow of ovSinks[c.file].buffers(inStartSec, inStartSec + spanSec)) {
+          var ovA = c.reverse ? (c.inMs + (cEnd - oEnd)) / 1000 : inStartSec, ovB = c.reverse ? (c.inMs + (cEnd - oStart)) / 1000 : inStartSec + spanSec;   // Naki:fast-reverse-overlay
+          for await (var ow of ovSinks[c.file].buffers(ovA, ovB)) {
+            if (c.reverse) {
+              var opl = _RV.flipPlace(c, ow.timestamp, ow.buffer.duration, oStart / 1000, oEnd / 1000);
+              if (!opl || opl.sess - winStartMs / 1000 < 0) continue;
+              var oflip = ctx.createBuffer(ow.buffer.numberOfChannels, ow.buffer.length, ow.buffer.sampleRate);
+              for (var och = 0; och < ow.buffer.numberOfChannels; och++) oflip.copyToChannel(ow.buffer.getChannelData(och).slice().reverse(), och);
+              var osrc2 = ctx.createBufferSource(); osrc2.buffer = oflip; osrc2.connect(gainNode); osrc2.start(opl.sess - winStartMs / 1000, opl.offset, opl.len);
+              continue;
+            }
             var ocut = Math.max(0, inStartSec - ow.timestamp), osess = c.startMs / 1000 + (ow.timestamp - c.inMs / 1000) + ocut, owhen = osess - winStartMs / 1000, olen = Math.min(ow.buffer.duration - ocut, oEnd / 1000 - osess);
             if (olen <= 0 || owhen < 0) continue;
             var osrc = ctx.createBufferSource(); osrc.buffer = ow.buffer; osrc.connect(gainNode); osrc.start(owhen, ocut, olen);
@@ -483,7 +492,7 @@ var WebCodecsExport = (function () {
     try { if (vertical && opts.bg && opts.bg.type === 'image' && opts.overlayFiles && opts.overlayFiles[opts.bg.img]) bgBmp = await createImageBitmap(opts.overlayFiles[opts.bg.img]); } catch (e) { bgBmp = null; }
     var paintBg = FM ? FM.makeBackgroundPainter(makeCanvas, W, H, vertical ? opts.bg || { type: 'navy' } : null, bgBmp) : function (g) { g.fillStyle = NAVY; g.fillRect(0, 0, W, H); };
     // paints the picture part: the background, then the picture with its flip / turn / zoom / opacity / look
-    var keyTmp = null, cutTmp = null, cutMattes = {}, curSrcMs = 0;   // Naki:cut-main
+    var keyTmp = null, cutTmp = null, cutMattes = {}, curSrcMs = 0, cutBgBmps = {}, bgComp = null;   // Naki:video-bg   // Naki:cut-main
     function paintLayer(img, iw, ih, sp) {
       paintBg(lctx, img, iw, ih);
       if (img) {   // an added video of another shape gets bars
@@ -496,9 +505,16 @@ var WebCodecsExport = (function () {
           if (!cutTmp || cutTmp.width !== iw || cutTmp.height !== ih) cutTmp = makeCanvas(iw, ih);
           var cg = cutTmp.getContext('2d'); cg.globalCompositeOperation = 'source-over'; cg.clearRect(0, 0, iw, ih); cg.drawImage(img, 0, 0, iw, ih);
           NMT.cutInto(cg, iw, ih, cm, curSrcMs, sp.cut, makeCanvas);
+          var cutSrc = cutTmp, bb = cb && cb.type === 'image' ? cutBgBmps[cb.img] : null;   // Naki:video-bg
+          if (bb) {
+            if (!bgComp || bgComp.width !== iw || bgComp.height !== ih) bgComp = makeCanvas(iw, ih);
+            var bgc = bgComp.getContext('2d'); bgc.globalCompositeOperation = 'source-over'; bgc.globalAlpha = 1; bgc.clearRect(0, 0, iw, ih);
+            var bsc = Math.max(iw / bb.width, ih / bb.height), bdw = bb.width * bsc, bdh = bb.height * bsc;
+            bgc.drawImage(bb, (iw - bdw) / 2, (ih - bdh) / 2, bdw, bdh); bgc.drawImage(cutTmp, 0, 0); cutSrc = bgComp;
+          }
           if (!keyTmp) keyTmp = makeCanvas(W, H);
           var pg = keyTmp.getContext('2d'); pg.globalCompositeOperation = 'source-over'; pg.globalAlpha = 1; pg.clearRect(0, 0, W, H);
-          drawPicture(pg, cutTmp, iw, ih, W, H, bars, sp, true);
+          drawPicture(pg, cutSrc, iw, ih, W, H, bars, sp, true);
           lctx.drawImage(keyTmp, 0, 0);
         } else
         if (ck) {   // the picture is drawn alone, the key colour made see-through, and then laid over the background
@@ -517,6 +533,25 @@ var WebCodecsExport = (function () {
     }
     // the overlays: a photo is drawn as it is; a video gets one picture per output frame, read in step with the video being made
     var ovs = [];
+    // Naki:fast-reverse-overlay: pictures of a reversed overlay, in output order. Each piece is read ascending, held as bitmaps, handed out last first.
+    function revOverlayIter(sink, o, vt, cnt) {
+      var sp = o.speed || 1, lo = o.inMs / 1000, E = lo + o.durMs * sp / 1000, F = _RV.fastChunkFrames(vt.displayWidth, vt.displayHeight);
+      var parts = _RV.stampChunks(lo, E, sp / FPS, cnt, F), j = 0, queue = [], last = null, prev = [];
+      return { next: async function () {
+        while (!queue.length) {
+          if (j >= parts.length) return { done: true, value: undefined };
+          var ch = parts[j++], bm = [];
+          for await (var s of sink.samplesAtTimestamps(ch.stamps)) {
+            if (s) { try { last = await createImageBitmap(s.toCanvasImageSource()); } finally { s.close(); } }   // no picture: repeat the one before
+            bm.push(last);
+          }
+          while (bm.length < ch.k1 - ch.k0) bm.push(last);
+          prev.forEach(function (b) { if (b && b !== last) { try { b.close(); } catch (e) {} } }); prev = bm.slice();   // the last piece is no longer drawn: free it
+          for (var q = bm.length - 1; q >= 0; q--) queue.push((function (b) { return { toCanvasImageSource: function () { return b; }, displayWidth: b.width, displayHeight: b.height, close: function () {} }; })(bm[q]));
+        }
+        return { done: false, value: queue.shift() };
+      } };
+    }
     async function setupOverlays() {
       var list = [], files = opts.overlayFiles || {};
       for (var oi = 0; oi < (plan.overlays || []).length; oi++) {
@@ -533,7 +568,7 @@ var WebCodecsExport = (function () {
           if (!vt) continue;
           ov.input = inp; ov.sink = new M.VideoSampleSink(vt);
           var cnt = Math.max(1, Math.round(o.durMs * FPS / 1000)), srcSec = o.inMs / 1000;
-          ov.it = ov.sink.samplesAtTimestamps((function* () { for (var k = 0; k < cnt; k++) yield srcSec + k * (o.speed || 1) / FPS; })())[Symbol.asyncIterator]();
+          ov.it = o.reverse ? revOverlayIter(ov.sink, o, vt, cnt) : ov.sink.samplesAtTimestamps((function* () { for (var k = 0; k < cnt; k++) yield srcSec + k * (o.speed || 1) / FPS; })())[Symbol.asyncIterator]();   // Naki:fast-reverse-overlay
         }
         if (o.cut && NMT && files[o.cut.m]) { try { ov.matte = await NMT.fromFile(files[o.cut.m]); } catch (e) {} }   // Naki:video-cutout
         list.push(ov);
@@ -723,6 +758,7 @@ var WebCodecsExport = (function () {
 
     ovs = await setupOverlays();
     for (var cq = 0; cq < plan.video.length; cq++) { var cs0 = plan.video[cq]; if (cs0.cut && NMT && !cutMattes[cs0.cut.m] && (opts.overlayFiles || {})[cs0.cut.m]) { try { cutMattes[cs0.cut.m] = await NMT.fromFile(opts.overlayFiles[cs0.cut.m]); } catch (e) {} } }   // Naki:cut-main
+    for (var cbi = 0; cbi < plan.video.length; cbi++) { var cbb = plan.video[cbi].cut && plan.video[cbi].cut.bg; if (cbb && cbb.type === 'image' && !cutBgBmps[cbb.img] && (opts.overlayFiles || {})[cbb.img]) { try { cutBgBmps[cbb.img] = await createImageBitmap(opts.overlayFiles[cbb.img]); } catch (e) {} } }   // Naki:video-bg
     say('Rendering video... ' + W + 'x' + H + ', ' + (bitrate / 1e6).toFixed(1) + ' Mbit/s');
     var totalFrames = 0;
     plan.video.forEach(function (sp) { totalFrames += Math.max(0, Math.round((sp.sessionEnd - sp.sessionStart) * FPS / 1000)); });

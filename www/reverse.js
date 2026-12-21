@@ -57,7 +57,18 @@ var NakiReverse = (function () {
     return en - st > 1e-6 ? { sess: st, offset: st - sBeg, len: en - st } : null;
   }
 
-  var api = { reversePicture: reversePicture, chunkFrames: chunkFrames, FPS: FPS, fastChunkFrames: fastChunkFrames, fastChunks: fastChunks, flipPlace: flipPlace };
+  // Naki:fast-reverse-overlay: the pieces for a reversed read of any length. Picture k (0-based) shows the file at E - (k+1) * step, never before lo. All in seconds.
+  function stampChunks(lo, E, step, n, F){
+    var out = [];
+    for (var k0 = 0; k0 < n; k0 += F){
+      var k1 = Math.min(n, k0 + F), st = [];
+      for (var k = k1 - 1; k >= k0; k--) st.push(Math.max(lo, E - (k + 1) * step));
+      out.push({ k0: k0, k1: k1, stamps: st });
+    }
+    return out;
+  }
+
+  var api = { reversePicture: reversePicture, chunkFrames: chunkFrames, FPS: FPS, fastChunkFrames: fastChunkFrames, fastChunks: fastChunks, flipPlace: flipPlace, stampChunks: stampChunks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.NakiReverse = api;
   return api;

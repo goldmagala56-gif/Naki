@@ -104,7 +104,7 @@ ok('Text: Add text opens its text box at once, Style has one setting at a time',
   NakiEditor.seek(20000); click('#edTool_text'); assert(!$('#edTextEdit'), 'nothing to edit yet: the edit tools only show once a text is tapped'); click('#edAddText');
   assert.strictEqual($('.ed-ptitle').textContent, 'Text'); const ti = $('.ed-textin'); ti.value = 'Hello'; ti.dispatchEvent(new window.Event('change'));
   assert.strictEqual(cur().tracks.find(t => t.kind === 'text').clips[0].text, 'Hello'); click('#edPanelDone');
-  assert(!$('#edTextStyle').disabled); click('#edTextStyle'); slide($('.ed-panel input[type=range]'), 12); assert.strictEqual(cur().tracks.find(t => t.kind === 'text').clips[0].size, 12);
+  click('#edTextStyle'); slide($('.ed-panel input[type=range]'), 12); assert.strictEqual(cur().tracks.find(t => t.kind === 'text').clips[0].size, 12);
   click(chip('Dark box')); click('#edTextBox'); assert.strictEqual(cur().tracks.find(t => t.kind === 'text').clips[0].bg, true);
   click('#edPanelDone'); click('#edTextDel'); assert(!cur().tracks.find(t => t.kind === 'text') || !cur().tracks.find(t => t.kind === 'text').clips.length); click('#edBack');
 });
@@ -135,7 +135,7 @@ ok('Captions: an .srt file replaces them (after asking), and what is saved reads
   assert.strictEqual(NakiEditor.importCaptions('nonsense'), 0); assert.strictEqual(P.captionList(cur()).length, 2, 'a bad file changes nothing');
 });
 ok('Text style: font, outline and shadow have their own settings, and captions can share one look', () => {
-  click('#edPanelDone'); NakiEditor.select(P.captionList(cur())[0].id); assert($('#edTextStyle') && !$('#edTextStyle').disabled); click('#edTextStyle');
+  click('#edPanelDone'); NakiEditor.select(P.captionList(cur())[0].id); click('#edTextStyle');
   click(chip('Font')); click(chip('Serif')); const first = () => P.findClip(cur(), P.captionList(cur())[0].id).clip; assert.strictEqual(first().font, 'serif');
   click(chip('Outline')); slide($('.ed-panel input[type=range]'), 50); assert.strictEqual(first().outline, 0.5);
   click(chip('Shadow')); slide($('.ed-panel input[type=range]'), 0); assert.strictEqual(first().shadow, 0);

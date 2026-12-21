@@ -2104,6 +2104,38 @@ window.addEventListener('online', warmExportTools);
 // Tries the hardware-accelerated engine first; falls back to the ffmpeg.wasm engine
 // automatically if WebCodecs/hardware encoding isn't available on this device, or if the
 // hardware path throws for any reason -- so nobody's export just stops working.
+/* ---------- Naki:export-diag begin ---------- */
+function xDiag(cb){
+  var st = document.getElementById('exportStatus'); if (!st) return;
+  var el = document.getElementById('exportTrace');
+  if (!el){ el = document.createElement('pre'); el.id = 'exportTrace'; el.style.cssText = 'white-space:pre-wrap;word-break:break-word;font:11px/1.4 monospace;max-height:9em;overflow:auto;margin:6px 0 0;opacity:.85';
+    var lab = st.closest('label') || st; lab.parentNode.insertBefore(el, lab.nextSibling); }
+  var lines = [], t0 = Date.now(), last = t0, warned = 0, lastP = -1;
+  function add(m){
+    lines.push(((Date.now() - t0) / 1000).toFixed(1) + 's ' + m); if (lines.length > 14) lines.shift();
+    el.textContent = lines.join('\n'); el.scrollTop = el.scrollHeight; last = Date.now(); warned = 0;
+    S.xTrace = lines.slice(); if (S.lastExport) S.lastExport.trace = lines.slice();
+  }
+  window.__xTrace = add;
+  if (!window.__xTraceHooked){
+    window.__xTraceHooked = true;
+    window.addEventListener('error', function(e){ if (window.__xTrace && S.xc) window.__xTrace('ERROR: ' + (e.message || e.type) + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '')); });
+    window.addEventListener('unhandledrejection', function(e){ var r = e.reason; if (window.__xTrace && S.xc) window.__xTrace('REJECTED: ' + (r && r.message ? r.message : String(r))); });
+  }
+  var s0 = cb.onStatus, p0 = cb.onProgress, l0 = cb.onLog;
+  cb.onTrace = add;
+  cb.onStatus = function(t){ add('status: ' + t); return s0 && s0(t); };
+  cb.onProgress = function(p){ var q = Math.round(p * 100); if (q !== lastP && q % 10 === 0) add('progress ' + q + '%'); lastP = q; last = Date.now(); warned = 0; return p0 && p0(p); };
+  cb.onLog = function(l){ last = Date.now(); warned = 0; if (/error|fail|invalid|unable|no such|cannot|not found/i.test(String(l))) add('ffmpeg: ' + String(l).slice(0, 160)); return l0 && l0(l); };
+  add('export started');
+  var iv = setInterval(function(){
+    var b = document.getElementById('bExport');
+    if (!S.xc || S.xc.cancelled || (b && !b.disabled)){ clearInterval(iv); return; }
+    var idle = Math.round((Date.now() - last) / 1000);
+    if (idle >= 20 * (warned + 1)){ var w = warned + 1, m = lines.length ? lines[lines.length - 1] : ''; add('no news for ' + idle + 's. Last step: ' + m.replace(/^[\d.]+s /, '')); warned = w; last = Date.now() - idle * 1000; }
+  }, 2000);
+}
+/* ---------- Naki:export-diag end ---------- */
 function runExport(plan, ffmpegOpts, webcodecsOpts, movieFile, voiceBlob, callbacks){
   callbacks = callbacks || {};
   S.ffLog = []; callbacks = Object.assign({}, callbacks, { isCancelled: function(){ return !!(S.xc && S.xc.cancelled); }, onEngine: function(e){ if (S.xc) S.xc.engine = e; }, onLog: function(l){ S.ffLog.push(l); if (S.ffLog.length > 40) S.ffLog.shift(); } });
@@ -2122,10 +2154,12 @@ function runExport(plan, ffmpegOpts, webcodecsOpts, movieFile, voiceBlob, callba
     engineCanDrawTitles: typeof drawTitle === 'function',
     effectsInPlan: (plan.fx || []).length, effectKinds: (plan.fx || []).map(function(x){ return x.fx; }).join(',') };
   console.info('Naki export plan', plan);
+  try { xDiag(callbacks); if (callbacks.onTrace) callbacks.onTrace('plan: ' + plan.video.length + ' picture parts, ' + (plan.texts || []).length + ' titles, ' + Math.round(plan.durationMs / 1000) + 's'); } catch (e) { console.warn('export trace failed', e); }   // Naki:export-diag
   // The ffmpeg engine can draw everything (titles, speed, filters, fades, opacity, zoom/rotate). The fast engine
   // cannot, so a project that uses any of those goes straight to ffmpeg, or those edits would vanish.
   function viaFfmpeg(why){
     console.warn('using the compatible export engine:', why);
+    if (callbacks.onTrace) callbacks.onTrace('using the compatible engine: ' + why);   // Naki:export-diag
     if ((plan.video || []).some(function(s){ return s.cut && s.reverse; })) toast('This export method cannot cut out the background of a REVERSED video on the picture line, so that video shows uncut. A phone or computer with the fast export shows it cut.', 12000);   // Naki:cut-main-ffmpeg   // Naki:tidy
     S.lastExport.engine = 'compatible'; S.lastExport.why = why;
     toast('Using the compatible export engine so all your edits are included. This can take longer.', 6000);
@@ -2210,6 +2244,7 @@ $('bExport').onclick = function(){
   (plan.overlays || []).forEach(function(o){ var f = S.overlays[o.asset]; if (f && f.file) ovFiles[o.asset] = f.file; });
   (plan.overlays || []).forEach(function(o){ if (!o.cut) return; var mf = S.overlays[o.cut.m]; if (mf && mf.file) ovFiles[o.cut.m] = mf.file; else { delete o.cut; toast('The cut-out of a video overlay is missing, so it is shown uncut. Open Edit, Overlay, Remove BG and run it again.', 9000); } });   // Naki:video-cutout
   (plan.video || []).forEach(function(sp){ if (!sp.cut) return; var mf = S.overlays[sp.cut.m]; if (mf && mf.file) ovFiles[sp.cut.m] = mf.file; else { delete sp.cut; toast('The cut-out of a video is missing, so it is shown uncut. Open Edit, Remove BG and run it again.', 9000); } });   // Naki:cut-main
+  (plan.video || []).forEach(function(sp){ var b = sp.cut && sp.cut.bg; if (!b || b.type !== 'image') return; var bf = S.overlays[b.img]; if (bf && bf.file) ovFiles[b.img] = bf.file; else { delete sp.cut.bg; toast('The picture behind a cut-out video is missing, so the usual background is used.', 9000); } });   // Naki:video-bg
   if (plan.overlays && plan.overlays.some(function(o){ return !o.gen && !ovFiles[o.asset]; })){
     plan.overlays = plan.overlays.filter(function(o){ return o.gen || ovFiles[o.asset]; }); if (!plan.overlays.length) delete plan.overlays;
     toast('An overlay file is missing, so it was left out. Open Edit, Overlay and add it again.', 9000);
@@ -2276,6 +2311,7 @@ $('bExport').onclick = function(){
   }).catch(function(err){
     if (S.xc && S.xc.cancelled){ statusEl.textContent = 'Export cancelled.'; bar.style.width = '0%'; pctEl.textContent = ''; toast('Export cancelled.'); return; }
     console.error('export failed', err);
+    try { if (window.__xTrace) window.__xTrace('FAILED: ' + (err && err.stack ? String(err.stack).split('\n').slice(0, 3).join(' | ') : String(err))); } catch (e2) {}   // Naki:export-diag
     statusEl.textContent = 'Something went wrong: ' + (err && err.message ? err.message : String(err));
     toast('Export did not finish. You can also try the computer-based export below.', 8000);
   }).then(function(){
