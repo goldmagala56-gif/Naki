@@ -131,6 +131,7 @@ var NakiPlan = (function () {
         if (c.cut) o.cut = JSON.parse(JSON.stringify(c.cut));   // Naki:video-cutout
         if (c.speed && c.speed !== 1 && c.type !== 'freeze' && !c.gen) o.speed = c.speed;   // Naki:overlay-tools
         if (c.flip) o.flip = true;
+        if (c.fxs && c.fxs.length && !c.gen) o.fxs = c.fxs.map(function (x){ return { fx: x.fx, strength: x.strength }; });   // Naki:overlay-effects
         if (c.deco && !c.gen) o.deco = JSON.parse(JSON.stringify(c.deco));   // Naki:overlay-deco
         if (c.look){ o.look = { brightness: c.look.brightness, contrast: c.look.contrast, saturate: c.look.saturate }; ['warmth', 'sharpen', 'vignette', 'matte'].forEach(function (k){ if (c.look[k]) o.look[k] = c.look[k]; }); }   // Naki:overlay-look
         if (c.vFadeIn) o.vFadeIn = c.vFadeIn; if (c.vFadeOut) o.vFadeOut = c.vFadeOut;   // Naki:overlay-look: the same names a picture clip uses

@@ -1601,10 +1601,22 @@ function stickersAt(p, t){
 // Keyframes live on a clip as clip.kf = { prop: [[msSinceClipStart, value], ...] }. They work on overlay clips (x, y, size, rot, opacity) and on a picture
 // clip's zoom and pan (zoom, x, y). A property with no keyframes keeps its one fixed value.
 function kfKind(tr){ return tr.kind === 'overlay' ? 'overlay' : tr.kind === 'sticker' ? 'sticker' : tr.kind === 'text' ? 'text' : (tr.role === 'movie' ? 'picture' : (tr.kind === 'audio' ? 'audio' : null)); }
+// Naki:overlay-keyframes: sets one colour-look value of an overlay (look keeps only what is not neutral).
+function ovLookStatic(c, key, v){
+  var l = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}), X = ['warmth', 'sharpen', 'vignette', 'matte'];
+  l[key] = r3(v);
+  X.forEach(function (k){ if (!(Math.abs(+l[k] || 0) >= 0.001)) delete l[k]; });
+  var neutral = Math.abs(l.brightness - 1) < 0.001 && Math.abs(l.contrast - 1) < 0.001 && Math.abs(l.saturate - 1) < 0.001 && !X.some(function (k){ return l[k] != null; });
+  if (neutral) delete c.look; else c.look = l;
+}
 function setStaticProp(c, kind, prop, v){
   if (kind === 'audio'){ c.volume = v; return; }
   if (kind === 'sticker'){ if (prop === 'rot') v = ((Math.round(v) % 360) + 540) % 360 - 180; else if (prop === 'size') v = Math.max(0.04, Math.min(0.9, v)); c[prop] = v; return; }   // same tidy-up as setStickerProps
-  if (kind === 'overlay'){ c[prop] = v; return; }
+  if (kind === 'overlay'){
+    if (prop.indexOf('lk_') === 0){ ovLookStatic(c, prop.slice(3), v); return; }   // Naki:overlay-keyframes
+    if (prop === 'cr_x' || prop === 'cr_y'){ if (c.crop){ var ck = prop.slice(3), cm = ck === 'x' ? c.crop.w : c.crop.h; c.crop[ck] = r3(Math.max(0, Math.min(1 - cm, v))); } return; }
+    c[prop] = v; return;
+  }
   if (kind === 'text'){
     if (prop === 'size'){ c.size = v; return; }
     if (prop === 'rot'){ if (Math.abs(v) >= 0.05) c.rot = v; else delete c.rot; return; }
@@ -1809,9 +1821,29 @@ function setOverlayDeco(p, id, patch){
   if (d.r < 0.001 && d.bw < 0.001 && d.sa < 0.001) delete c.deco; else c.deco = d;
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
+// Naki:overlay-effects: the video effects on one overlay (clip.fxs = [{ fx, strength }], up to 3). strength null takes the effect away.
+var OV_FX = ['shake', 'glitch', 'blur', 'flash', 'rgbsplit', 'grain'];
+function setOverlayEffect(p, id, fx, strength){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || OV_FX.indexOf(fx) < 0) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip, cur = c.fxs || [], i = -1;
+  cur.forEach(function (x, n){ if (x.fx === fx) i = n; });
+  if (strength == null){ if (i < 0) return p; cur.splice(i, 1); }
+  else {
+    var s = r3(Math.max(0, Math.min(1, +strength))); if (isNaN(s)) return p;
+    if (i >= 0) cur[i] = { fx: fx, strength: s }; else { if (cur.length >= 3) return p; cur.push({ fx: fx, strength: s }); }
+  }
+  if (cur.length) c.fxs = cur; else delete c.fxs;
+  return finish(q);
+}
 function ovVideo(p, id){ var f = findClip(p, id); return (f && f.track.kind === 'overlay' && !f.clip.gen && f.clip.type === 'video') ? f : null; }
 // patch = { l, r, t, b } (how much to cut off each side, 0 to 0.9). Mentioned sides change; all zero removes the crop. Not with Remove BG.
+// Naki:overlay-keyframes: changing the crop edges starts the slide over (the window it was keyed for is gone).
 function setOverlayCrop(p, id, patch){
+  var q = setOverlayCropBase(p, id, patch); if (q === p) return p;
+  var f = findClip(q, id); if (f && f.clip.kf){ delete f.clip.kf.cr_x; delete f.clip.kf.cr_y; if (!Object.keys(f.clip.kf).length) delete f.clip.kf; }
+  return q;
+}
+function setOverlayCropBase(p, id, patch){
   var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || f.clip.cut) return p;
   var q = cloneProject(p), c = findClip(q, id).clip, o = c.crop || { x: 0, y: 0, w: 1, h: 1 };
   var s = { l: o.x, r: 1 - o.x - o.w, t: o.y, b: 1 - o.y - o.h }; patch = patch || {};
@@ -2395,7 +2427,8 @@ function keyframeTimes(p, id){
 // The properties that have a keyframe at relMs.
 function keyframesHere(p, id, relMs){
   var f = findClip(p, id); if (!f || !f.clip.kf) return [];
-  return keyframeProps(p, id).concat(maskKfKeys(f.clip)).filter(function (k){ return f.clip.kf[k] && kfAt(f.clip.kf[k], Math.round(relMs)) >= 0; });   // Naki:mask-ui
+  var okf = Object.keys(f.clip.kf).filter(function (k){ return k.indexOf('lk_') === 0 || k.indexOf('cr_') === 0; });   // Naki:overlay-keyframes: the colour and crop keyframes count too
+  return keyframeProps(p, id).concat(maskKfKeys(f.clip)).concat(okf).filter(function (k){ return f.clip.kf[k] && kfAt(f.clip.kf[k], Math.round(relMs)) >= 0; });   // Naki:mask-ui
 }
 // Naki:kf-graphs: the stretch between two keyframes that the playhead is in (CapCut's Graphs work on this). It starts at the keyframe at or before the
 // playhead and ends at the next one; on or after the last keyframe it is the last stretch. Null with fewer than two keyframes or before the first one.
@@ -2465,7 +2498,7 @@ var LOOK_KEYS = {
   video: ['filter', 'opacity', 'transform', 'crop', 'grade', 'stabilize', 'vFadeIn', 'vFadeOut', 'mask', 'chroma'],   // Naki:mask-look
   audio: ['volume', 'afx', 'fadeIn', 'fadeOut'],
   text: ['size', 'color', 'pos', 'weight', 'bg', 'font', 'outline', 'shadow', 'anim', 'grad', 'arc', 'glow', 'bubble', 'extrude'],
-  overlay: ['x', 'y', 'size', 'rot', 'opacity', 'blend', 'mask', 'chroma', 'flip', 'look', 'crop'],
+  overlay: ['x', 'y', 'size', 'rot', 'opacity', 'blend', 'mask', 'chroma', 'flip', 'look', 'crop', 'deco', 'fxs', 'vFadeIn', 'vFadeOut'],   // Naki:overlay-effects
   sticker: ['color', 'size', 'rot']
 };
 function lookKind(tr){ return (tr.kind === 'video' || tr.kind === 'audio' || tr.kind === 'text' || tr.kind === 'overlay' || tr.kind === 'sticker') ? tr.kind : null; }
@@ -2743,7 +2776,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
-  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, addDrawing: addDrawing, clipToOverlay: clipToOverlay, setBackgroundImage: setBackgroundImage, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, clipLook: clipLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayDeco: setOverlayDeco, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
+  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, addDrawing: addDrawing, clipToOverlay: clipToOverlay, setBackgroundImage: setBackgroundImage, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, clipLook: clipLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayEffect: setOverlayEffect, setOverlayDeco: setOverlayDeco, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
   keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, keyframeSegment: keyframeSegment, segmentEase: segmentEase, setSegmentEase: setSegmentEase, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, restackClip: restackClip, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,

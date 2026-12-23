@@ -149,10 +149,10 @@ var NakiMatte = (function () {
   }
   var _cv = {};
   // Takes everything outside the person out of ctx (a context of size W x H that has the picture drawn on it). make(w, h) makes a canvas.
-  function cutInto(ctx, W, H, m, srcMs, o, make) {
+  function cutInto(ctx, W, H, m, srcMs, o, make, draft) {   // Naki:draft-playback: draft = true skips the refinement (the editor passes it while the video plays; exports never do)
     var key = 'k' + m.w + 'x' + m.h, c = _cv[key] || (_cv[key] = make(m.w, m.h)), g = c.getContext('2d');
     var a = frameAlpha(m, srcMs, o);
-    if (refineInto(ctx, W, H, m, a)) return;   // Naki:edge-refine
+    if (!draft && refineInto(ctx, W, H, m, a)) return;   // Naki:edge-refine
     var im = g.createImageData(m.w, m.h), d = im.data;
     for (var i = 0, j = 3; i < a.length; i++, j += 4) d[j] = a[i];
     g.putImageData(im, 0, 0);
@@ -201,9 +201,45 @@ var NakiMatte = (function () {
     } finally { try { URL.revokeObjectURL(url); } catch (e) {} v.removeAttribute('src'); try { v.load(); } catch (e) {} }
   }
 
+  // Naki:ffmpeg-parity: the cut-out of a stretch of video, refined against the real frames, as one block of grey bytes for ffmpeg (alphamerge).
+  // The same maths as the preview and the fast export: frameAlpha (cut-off, edge, brush) at the matte's size, then the guided filter against the frame.
+  // frameAt(ms, w, h) -> the source frame at that time, w x h, as RGBA bytes. range = { ms0, ms1 } in source ms.
+  // opts = { fps (30), srcW, srcH, maxSide (960), budget (bytes, 64e6), check() (throws to cancel), progress(0..1) }. Returns null when it is not worth it or not possible.
+  async function refinedRawFrames(m, o, range, frameAt, opts) {
+    opts = opts || {}; var RF = RFm(); if (!RF || RF.enabled === false || !opts.srcW || !opts.srcH) return null;
+    var fps = opts.fps > 0 ? opts.fps : 30, ms0 = Math.max(0, range.ms0), ms1 = Math.min(m.n * 1000 / m.fps, range.ms1);
+    if (!(ms1 - ms0 > 1000 / fps)) return null;
+    var n = Math.max(1, Math.round((ms1 - ms0) * fps / 1000)), sc = Math.min(1, (opts.maxSide || 960) / Math.max(opts.srcW, opts.srcH)), rw = Math.round(opts.srcW * sc), rh = Math.round(opts.srcH * sc), maxPx = (opts.budget || 64e6) / n;
+    if (rw * rh > maxPx) { var k = Math.sqrt(maxPx / (rw * rh)); rw = Math.floor(rw * k); rh = Math.floor(rh * k); }
+    rw -= rw % 2; rh -= rh % 2;
+    if (rw * rh < m.w * m.h * 1.5) return null;   // no bigger than the matte itself: nothing to gain
+    var out = new Uint8Array(rw * rh * n), i;
+    for (i = 0; i < n; i++) {
+      if (opts.check) opts.check();
+      var t = ms0 + i * 1000 / fps, a = frameAlpha(m, t, o), px = await frameAt(t, rw, rh);
+      out.set(RF.guided(px, rw, rh, a, m.w, m.h, { pScale: 1 / 255 }), i * rw * rh);
+      if (opts.progress && i % 8 === 0) opts.progress((i + 1) / n);
+    }
+    return { raw: out, w: rw, h: rh, fps: fps, n: n, t0: ms0 };
+  }
+  // Source frames by seeking a video element (browser only). file = the video.
+  async function refinedRaw(m, o, file, range, opts) {
+    var url = URL.createObjectURL(file), v = document.createElement('video'), cv = document.createElement('canvas'), g = null;
+    try {
+      v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+      await new Promise(function (ok, bad) { v.onloadeddata = ok; v.onerror = function () { bad(new Error('this video cannot be read')); }; });
+      var at = async function (ms, w, h) {
+        await new Promise(function (ok) { var done = false, fin = function () { if (!done) { done = true; v.removeEventListener('seeked', fin); ok(); } }; v.addEventListener('seeked', fin); v.currentTime = Math.min(Math.max(0, v.duration - 0.001), ms / 1000); setTimeout(fin, 4000); });
+        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; g = cv.getContext('2d', { willReadFrequently: true }); }
+        g.drawImage(v, 0, 0, w, h); return g.getImageData(0, 0, w, h).data;
+      };
+      return await refinedRawFrames(m, o, range, at, Object.assign({ srcW: v.videoWidth, srcH: v.videoHeight }, opts));
+    } finally { try { URL.revokeObjectURL(url); } catch (e) {} v.removeAttribute('src'); try { v.load(); } catch (e) {} }
+  }
+
   // A matte that removes nothing (every spot is "person"), n frames: what Custom removal draws on when there is no Auto removal.
   function blank(w, h, fps, n) { var one = new Uint8Array(w * h).fill(255), frames = [], i; for (i = 0; i < n; i++) frames.push(one); return { w: w, h: h, fps: fps, n: n, frames: frames }; }
-  var api = { cleanStrokes: cleanStrokes, DEF: DEF, cleanCut: cleanCut, pack: pack, unpack: unpack, fromFile: fromFile, frameAlpha: frameAlpha, rawGray: rawGray, cutInto: cutInto, analyze: analyze, blank: blank };
+  var api = { cleanStrokes: cleanStrokes, DEF: DEF, cleanCut: cleanCut, pack: pack, unpack: unpack, fromFile: fromFile, frameAlpha: frameAlpha, rawGray: rawGray, cutInto: cutInto, analyze: analyze, blank: blank, refinedRaw: refinedRaw, refinedRawFrames: refinedRawFrames };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiMatte = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['matte.js'] = 'matte1'; }
   return api;

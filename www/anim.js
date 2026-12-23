@@ -7,7 +7,8 @@ var NakiAnim = (function () {
   var OVERLAY = { x: 0.75, y: 0.25, size: 0.35, rot: 0, opacity: 1 };   // centre (fraction of the frame), width (fraction of the frame width), degrees, 0 to 1
   var PICTURE = { zoom: 1, x: 0, y: 0 };
   var STICKER = { x: 0.5, y: 0.5, size: 0.2, rot: 0 };
-  var RANGE = { overlay: { x: [0, 1], y: [0, 1], size: [0.05, 1.5], rot: [-180, 180], opacity: [0, 1] }, picture: { zoom: [1, 4], x: [-1, 1], y: [-1, 1] }, audio: { volume: [0, 2] }, sticker: { x: [0, 1], y: [0, 1], size: [0.04, 0.9], rot: [-180, 180] }, text: { x: [-1, 1], y: [-1, 1], size: [3, 1000], rot: [-180, 180], opacity: [0, 1] } };   // Naki:text-size
+  var LOOK0 = { brightness: 1, contrast: 1, saturate: 1, warmth: 0, sharpen: 0, vignette: 0, matte: 0 };   // Naki:overlay-keyframes: an overlay's colour look when nothing is set
+  var RANGE = { overlay: { x: [0, 1], y: [0, 1], size: [0.05, 1.5], rot: [-180, 180], opacity: [0, 1], lk_brightness: [0.4, 1.6], lk_contrast: [0.4, 1.6], lk_saturate: [0, 2], lk_warmth: [-1, 1], lk_vignette: [0, 1], lk_matte: [0, 1], cr_x: [0, 0.9], cr_y: [0, 0.9] }, picture: { zoom: [1, 4], x: [-1, 1], y: [-1, 1] }, audio: { volume: [0, 2] }, sticker: { x: [0, 1], y: [0, 1], size: [0.04, 0.9], rot: [-180, 180] }, text: { x: [-1, 1], y: [-1, 1], size: [3, 1000], rot: [-180, 180], opacity: [0, 1] } };   // Naki:text-size
 
   // ---------- easing: how a value travels from one keyframe to the next ----------
   // A keyframe can carry a third item that says how the value moves from IT to the NEXT keyframe: nothing = in a straight line; 'hold' = it stays
@@ -161,7 +162,11 @@ var NakiAnim = (function () {
     var pts = c.kf && c.kf[prop];
     if (pts && pts.length) return fitVal(kind, prop, kfValue(pts, relMs));
     if (kind === 'audio') return c.volume != null ? c.volume : 1;
-    if (kind === 'overlay') return c[prop] != null ? c[prop] : OVERLAY[prop];
+    if (kind === 'overlay') {   // Naki:overlay-keyframes: look values live in c.look, the crop window in c.crop
+      if (prop.indexOf('lk_') === 0) { var lv = c.look && c.look[prop.slice(3)]; return lv != null ? lv : LOOK0[prop.slice(3)]; }
+      if (prop === 'cr_x' || prop === 'cr_y') return c.crop ? c.crop[prop.slice(3)] : 0;
+      return c[prop] != null ? c[prop] : OVERLAY[prop];
+    }
     if (kind === 'sticker') return c[prop] != null ? c[prop] : (STICKER[prop] != null ? STICKER[prop] : 0.5);
     if (kind === 'text') { if (prop === 'x') return c.dx || 0; if (prop === 'y') return c.dy || 0; if (prop === 'size') return c.size || 7; if (prop === 'rot') return c.rot || 0; if (prop === 'opacity') return c.opacity != null ? c.opacity : 1; return 0; }   // a text moves by an offset from its usual place
     return c.transform && c.transform[prop] != null ? c.transform[prop] : PICTURE[prop];
@@ -181,6 +186,19 @@ var NakiAnim = (function () {
   }
   // A sticker's x, y, size and turn at relMs.
   function stickerState(s, relMs) { var o = {}; ['x', 'y', 'size', 'rot'].forEach(function (k) { o[k] = valueOf(s, 'sticker', k, relMs); }); return o; }
+  // Naki:overlay-keyframes: the colour look and the crop window of an overlay at relMs, with their keyframes applied (lk_brightness ... lk_matte, cr_x, cr_y).
+  function overlayLook(o, relMs) {
+    var kf = o && o.kf, out = Object.assign({}, LOOK0, (o && o.look) || {}), any = false;
+    if (kf) Object.keys(LOOK0).forEach(function (k) { var pts = kf['lk_' + k]; if (pts && pts.length) { out[k] = fitVal('overlay', 'lk_' + k, kfValue(pts, relMs)); any = true; } });
+    return ((o && o.look) || any) ? out : null;
+  }
+  function overlayCrop(o, relMs) {
+    var c = o && o.crop; if (!c) return null;
+    var out = { x: c.x, y: c.y, w: c.w, h: c.h }, kf = o.kf;
+    if (kf && kf.cr_x && kf.cr_x.length) out.x = Math.max(0, Math.min(1 - c.w, fitVal('overlay', 'cr_x', kfValue(kf.cr_x, relMs))));
+    if (kf && kf.cr_y && kf.cr_y.length) out.y = Math.max(0, Math.min(1 - c.h, fitVal('overlay', 'cr_y', kfValue(kf.cr_y, relMs))));
+    return out;
+  }
   function overlayState(o, relMs) {
     var s = {};
     ['x', 'y', 'size', 'rot', 'opacity'].forEach(function (k) { s[k] = valueOf(o, 'overlay', k, relMs); });
@@ -350,7 +368,7 @@ function simplifyKf(pts, tol) {
     ['x', 'y', 'w', 'h', 'rot', 'feather'].forEach(function (k) { var pts = kf['mk_' + k]; if (pts && pts.length) { o = o || Object.assign({}, m); o[k] = kfValue(pts, relMs); } });
     return o || m;
   }
-  var api = { maskAt: maskAt, OVERLAY: OVERLAY, PICTURE: PICTURE, RANGE: RANGE, kfValue: kfValue, valueOf: valueOf, overlayState: overlayState, pictureTransform: pictureTransform,
+  var api = { overlayLook: overlayLook, overlayCrop: overlayCrop, LOOK0: LOOK0, maskAt: maskAt, OVERLAY: OVERLAY, PICTURE: PICTURE, RANGE: RANGE, kfValue: kfValue, valueOf: valueOf, overlayState: overlayState, pictureTransform: pictureTransform,
     spanAt: spanAt, overlayRect: overlayRect, shiftKf: shiftKf, kfExpr: kfExpr,
     EASES: EASES, EASE_GROUPS: EASE_GROUPS, YMIN: YMIN, YMAX: YMAX, cleanEase: cleanEase, bezierOf: bezierOf, easeName: easeName, easeProgress: easeProgress, subEase: subEase, sliceKf: sliceKf, insertKf: insertKf, bakeKf: bakeKf, makeTracker: makeTracker, findBlock: findBlock, smoothSeries: smoothSeries, simplifyKf: simplifyKf, LOST_ERR: LOST_ERR, shiftOf: shiftOf,
     textHasLook: textHasLook, textLook: textLook, stickerState: stickerState, wrapDeg: wrapDeg, snapTo: snapTo, snapRot: snapRot, pointInBox: pointInBox, handlePos: handlePos, scaleRotate: scaleRotate, pinch: pinch, panFor: panFor };

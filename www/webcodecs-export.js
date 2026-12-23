@@ -141,7 +141,7 @@ var WebCodecsExport = (function () {
 
   function canRender(plan) {
     if ((plan.video || []).some(function (s) { return s.speed && s.speed !== 1; })) return false;
-    if ((plan.overlays || []).some(function (o) { return o.stab || (o.look && o.look.sharpen > 0); })) return false;   // Naki:overlay-look: sharpen is ffmpeg-only   // Naki:overlay-rest: reversed and stabilised overlays are made by the ffmpeg engine
+    if ((plan.overlays || []).some(function (o) { return o.stab || (o.look && o.look.sharpen > 0) || (o.fxs && o.fxs.length); })) return false;   // Naki:overlay-effects: effects are ffmpeg-only   // Naki:overlay-look: sharpen is ffmpeg-only   // Naki:overlay-rest: reversed and stabilised overlays are made by the ffmpeg engine
     if (((plan.video || []).some(function (s) { return s.reverse; }) || (plan.audio || []).some(function (a) { return a.reverse; })) && !_RV) return false;   // Naki:fast-reverse: reversed clips are made here too (at normal speed; a speed change already goes to ffmpeg)
     if ((plan.audio || []).some(function (a) { return a.reverse && a.src !== 'movie' && !a.ov; })) return false;   // Naki:fast-reverse-overlay: a reversed overlay's sound is made here; a reversed sound effect never happens
     if ((plan.video || []).some(function (s) { return s.filter && s.filter.sharpen > 0; })) return false;   // sharpen only exists in the ffmpeg engine
@@ -629,17 +629,17 @@ var WebCodecsExport = (function () {
         var ov = ovs[oi], o = ov.o; if (tMs < o.startMs || tMs >= o.startMs + o.durMs) continue;
         var src = ov.bmp || (ov.cur && ov.cur.toCanvasImageSource()); if (!src) continue;
         var iw = ov.bmp ? ov.w : (ov.cur.displayWidth || src.displayWidth || src.width), ih = ov.bmp ? ov.h : (ov.cur.displayHeight || src.displayHeight || src.height);
-        var cr = o.crop, ciw = cr ? Math.max(2, Math.round(iw * cr.w)) : iw, cih = cr ? Math.max(2, Math.round(ih * cr.h)) : ih;   // Naki:overlay-rest: the cropped size
+        var rel0 = tMs - o.startMs, cr = NA.overlayCrop ? NA.overlayCrop(o, rel0) : o.crop, lkn = NA.overlayLook ? NA.overlayLook(o, rel0) : o.look, ciw = cr ? Math.max(2, Math.round(iw * cr.w)) : iw, cih = cr ? Math.max(2, Math.round(ih * cr.h)) : ih;   // Naki:overlay-rest: the cropped size
         var R = NA.overlayRect(Object.assign({}, o, { w: ciw, h: cih }), NA.overlayState(o, tMs - o.startMs), W, H);
         R.opacity = (R.opacity == null ? 1 : R.opacity) * ovFade(o, tMs - o.startMs);   // Naki:overlay-look
         if (ov.matte && NMT) { var ctmp = ov.tmp || (ov.tmp = makeCanvas(iw, ih)); if (ctmp.width !== iw || ctmp.height !== ih) { ctmp.width = iw; ctmp.height = ih; } var tg = ctmp.getContext('2d'); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, iw, ih); tg.drawImage(src, 0, 0, iw, ih); NMT.cutInto(tg, iw, ih, ov.matte, o.inMs + (tMs - o.startMs) * (o.speed || 1), o.cut, makeCanvas); src = ctmp; }   // Naki:video-cutout
-        if (o.flip || o.look || o.crop) {   // Naki:overlay-tools: mirrored and colour-adjusted first, then placed, turned, keyed and blended as usual
+        if (o.flip || lkn || cr) {   // Naki:overlay-keyframes   // Naki:overlay-tools: mirrored and colour-adjusted first, then placed, turned, keyed and blended as usual
           var c2 = ov.tmp2 || (ov.tmp2 = makeCanvas(ciw, cih)); if (c2.width !== ciw || c2.height !== cih) { c2.width = ciw; c2.height = cih; }
           var g2 = c2.getContext('2d'); g2.setTransform(1, 0, 0, 1, 0, 0); g2.clearRect(0, 0, ciw, cih); g2.save();
-          try { g2.filter = o.look ? ('brightness(' + o.look.brightness + ') contrast(' + o.look.contrast + ') saturate(' + o.look.saturate + ')') : 'none'; } catch (e) {}
+          try { g2.filter = lkn ? ('brightness(' + lkn.brightness + ') contrast(' + lkn.contrast + ') saturate(' + lkn.saturate + ')') : 'none'; } catch (e) {}
           if (o.flip) { g2.translate(ciw, 0); g2.scale(-1, 1); }
           if (cr) g2.drawImage(src, Math.round(iw * cr.x), Math.round(ih * cr.y), ciw, cih, 0, 0, ciw, cih); else g2.drawImage(src, 0, 0, iw, ih);
-          g2.restore(); if (o.look && LK && LK.hasExtras(o.look)) ovExtras(g2, ciw, cih, o.look); src = c2;   // Naki:overlay-look
+          g2.restore(); if (lkn && LK && LK.hasExtras(lkn)) ovExtras(g2, ciw, cih, lkn); src = c2;   // Naki:overlay-look
         }
         var dk = o.deco && !o.gen ? decoBegin(o, R) : false;   // Naki:overlay-deco
         if (NFX && (o.blend || o.mask || o.chroma)) { NFX.drawFx(ctx, src, R, (o.mask && o.kf && NA && NA.maskAt) ? Object.assign({}, o, { mask: NA.maskAt(o.mask, o.kf, tMs - o.startMs) }) : o); if (dk) ctx.restore(); continue; }

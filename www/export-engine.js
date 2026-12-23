@@ -403,7 +403,7 @@ function planToJobs(plan, movieInfo, opts) {
     }
     fc.push('[bgs][cper]scale2ref[bgx][pp]', '[bgx][pp]overlay=shortest=1:format=auto,format=yuv420p[o]');
     return { file: file, job: { label: 'cut-out ' + id, produces: file, args: ['-ss', t0, '-t', len, '-i', fileOf(sp),
-      '-ss', t0, '-t', len, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', sp.cut.mw + 'x' + sp.cut.mh, '-framerate', String(sp.cut.fps), '-i', sp.cut.raw].concat(cbt === 'image' && sp.cut.bgFile ? ['-loop', '1', '-framerate', '30', '-t', len, '-i', sp.cut.bgFile] : [], [
+      '-ss', sp.cut.rawSpan ? Math.max(0, +t0 - (sp.cut.rawT0 || 0)).toFixed(3) : t0, '-t', len, '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', sp.cut.mw + 'x' + sp.cut.mh, '-framerate', String(sp.cut.fps), '-i', sp.cut.raw].concat(cbt === 'image' && sp.cut.bgFile ? ['-loop', '1', '-framerate', '30', '-t', len, '-i', sp.cut.bgFile] : [], [
       '-filter_complex', fc.join(';'), '-map', '[o]', '-an', '-c:v', 'libx264', '-preset', preset, '-crf', '18', '-pix_fmt', 'yuv420p', '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', file]) } };
   }
   function pictureFit(sp) {
@@ -519,6 +519,23 @@ function ovDecoFilters(D, ow, oh) {
   return f;
 }
 /* Naki:overlay-deco end */
+/* Naki:overlay-effects begin */
+// The video effects of one overlay as ffmpeg filters (rgba in, rgba out; the see-through parts stay see-through). ow = the overlay's width in pixels,
+// a = when the overlay starts on the part's clock (seconds), dur = how long it lasts (seconds). Same numbers as look2.js uses for the picture line.
+function ovFxFilters(list, ow, a, dur) {
+  var out = [], f2 = function (n) { return String(Math.round(n * 1000) / 1000); };
+  (list || []).forEach(function (x) {
+    var s = x.strength == null ? 0.5 : Math.max(0, Math.min(1, +x.strength || 0));
+    if (x.fx === 'blur') out.push('gblur=sigma=' + f2(2 + 18 * s));
+    else if (x.fx === 'flash') { var k = f2(0.1 + 0.9 * s) + '*max(0,1-(T-' + f2(a) + ')/' + f2(Math.max(0.05, Math.min(dur, 0.35))) + ')'; out.push("geq=r='r(X,Y)+" + k + "*(255-r(X,Y))':g='g(X,Y)+" + k + "*(255-g(X,Y))':b='b(X,Y)+" + k + "*(255-b(X,Y))':a='alpha(X,Y)'"); }
+    else if (x.fx === 'rgbsplit') { var d = Math.round(3 + 10 * s); out.push('rgbashift=rh=' + (-d) + ':bh=' + d); }
+    else if (x.fx === 'glitch') { var g = Math.round(8 + 18 * s); out.push('rgbashift=rh=' + (-g) + ':bh=' + g + ':gv=' + Math.round(4 + 8 * s) + ":enable='lt(mod(n,8),3)'"); }
+    else if (x.fx === 'grain') out.push('noise=alls=' + Math.round(10 + 40 * s) + ':allf=t');
+    else if (x.fx === 'shake') { var A = Math.max(1, Math.round(ow * 0.03 * s * 2)), dx = 'X+' + A + '*sin(47*T)', dy = 'Y+' + A + '*cos(53*T)'; out.push("geq=r='r(" + dx + ',' + dy + ")':g='g(" + dx + ',' + dy + ")':b='b(" + dx + ',' + dy + ")':a='alpha(" + dx + ',' + dy + ")'"); }
+  });
+  return out;
+}
+/* Naki:overlay-effects end */
   // One overlay laid over a picture part: cut to the part, sized, turned and faded (changing over time when it has keyframes) and placed.
   var ovRvN = 0;   // Naki:overlay-reverse: numbers the reversed pieces of overlays
   function overlayParts(o, sp) {
@@ -540,24 +557,47 @@ function ovDecoFilters(D, ow, oh) {
     var size = anim('size'), rot = anim('rot'), op = anim('opacity', 'T'), x = anim('x'), y = anim('y'), f = [];
     if (o.kind !== 'image' && o.stab > 0) { var sr = Math.max(4, Math.min(64, Math.round(8 + 56 * o.stab))); f.push('deshake=rx=' + sr + ':ry=' + sr + ':edge=mirror:blocksize=8:contrast=125'); }   // Naki:overlay-rest
     if (o.reverse && o.kind !== 'image' && !rvOv) f.push('reverse');
-    if (o.crop) f.push('crop=iw*' + o.crop.w + ':ih*' + o.crop.h + ':iw*' + o.crop.x + ':ih*' + o.crop.y);
+    var lkv = function (k, tv) { return kf['lk_' + k] && kf['lk_' + k].length ? _NA.kfExpr(kf['lk_' + k], shift * 1000, 1, tv || 't') : null; };   // Naki:overlay-keyframes: a keyframed look value as an expression of time
+    var cropKf = false, cropF = null;
+    if (o.crop) {
+      var cxk = anim('cr_x'), cyk = anim('cr_y'); cropKf = !!(cxk || cyk);   // a sliding crop window: the position is worked out for every frame (after the clock is set below)
+      cropF = 'crop=iw*' + o.crop.w + ':ih*' + o.crop.h + ':' + (cxk ? "'iw*(" + cxk + ")'" : 'iw*' + o.crop.x) + ':' + (cyk ? "'ih*(" + cyk + ")'" : 'ih*' + o.crop.y);
+      if (!cropKf) f.push(cropF);
+    }
     f.push((spd === 1 ? 'setpts=PTS-STARTPTS+' : 'setpts=(PTS-STARTPTS)/' + spd + '+') + a.toFixed(3) + '/TB');
+    if (cropF && cropKf) f.push(cropF);   // Naki:overlay-keyframes
     if (o.chroma && _FX) f.push(_FX.chromaFilter(o.chroma));
     if (o.flip) f.push('hflip');
-    if (o.look) f.push('eq=brightness=' + ((o.look.brightness - 1) * 0.5).toFixed(3) + ':contrast=' + o.look.contrast + ':saturation=' + o.look.saturate);
+    var eb = lkv('brightness'), ec = lkv('contrast'), es = lkv('saturate');
+    if (eb || ec || es) {   // Naki:overlay-keyframes: brightness, contrast and colour that change over time (eq reads the expressions every frame)
+      var L0 = o.look || {};
+      f.push("eq=brightness='" + (eb ? '((' + eb + ')-1)*0.5' : (((L0.brightness == null ? 1 : L0.brightness) - 1) * 0.5).toFixed(3)) + "':contrast='" + (ec || (L0.contrast == null ? 1 : L0.contrast)) + "':saturation='" + (es || (L0.saturate == null ? 1 : L0.saturate)) + "':eval=frame");
+    } else if (o.look) f.push('eq=brightness=' + ((o.look.brightness - 1) * 0.5).toFixed(3) + ':contrast=' + o.look.contrast + ':saturation=' + o.look.saturate);
     if (size) f.push("scale=w='trunc(" + width + '*(' + size + ")/2)*2':h='trunc(" + width + '*(' + size + ')*' + asp.toFixed(5) + "/2)*2':eval=frame");
     else f.push('scale=' + Math.max(2, Math.round(width * o.size / 2) * 2) + ':' + Math.max(2, Math.round(width * o.size * asp / 2) * 2));
     f.push('format=rgba');
-    if (o.look && _LK && _LK.extras) {   // Naki:overlay-look: warmth, sharpen, faded, vignette, each kept see-through-safe (the picture line's versions drop the alpha)
-      var lx = _LK.extras(o.look);
-      if (lx.warmth) f.push(_LK.ffmpegExtras({ warmth: lx.warmth })[0].replace(',format=yuv420p', ''));
-      if (lx.sharpen) f.push('format=yuva420p,' + _LK.ffmpegExtras({ sharpen: lx.sharpen })[0] + ',format=rgba');
-      if (lx.matte) f.push('format=yuva420p,' + _LK.ffmpegExtras({ matte: lx.matte })[0] + ',format=rgba');
-      if (lx.vignette) { var vg = 'pow(cos(min(1.5,' + _LK.vignetteAngle(lx.vignette).toFixed(4) + '*hypot(X-W/2,Y-H/2)/hypot(W/2,H/2))),4)'; f.push("geq=r='r(X,Y)*" + vg + "':g='g(X,Y)*" + vg + "':b='b(X,Y)*" + vg + "':a='alpha(X,Y)'"); }
+    var wK = lkv('warmth', 'T'), vK = lkv('vignette', 'T'), mK = lkv('matte', 'T');   // Naki:overlay-keyframes
+    if (_LK && _LK.extras && (o.look || wK || vK || mK)) {   // Naki:overlay-look: warmth, sharpen, faded, vignette, each kept see-through-safe (the picture line's versions drop the alpha)
+      var lx = _LK.extras(o.look || {});
+      if (wK || vK || mK) {   // Naki:overlay-keyframes: one pass whose numbers change with time (same maths as look.js: warmth multiplies the channels, faded blends to grey, vignette is cos^4)
+        if (lx.sharpen) f.push('format=yuva420p,' + _LK.ffmpegExtras({ sharpen: lx.sharpen })[0] + ',format=rgba');
+        var wv = '(' + (wK || lx.warmth.toFixed(4)) + ')', mv = '(' + (mK || lx.matte.toFixed(4)) + ')', vv = '(' + (vK || lx.vignette.toFixed(4)) + ')';
+        var mcc = /rgba\((\d+),\d+,\d+,([0-9.]+)\)/.exec(_LK.matteCss(1) || ''), mgr = mcc ? mcc[1] : '200', mal = '(' + mv + '*' + (mcc ? mcc[2] : '0.5') + ')';
+        var tr = '(1-0.15*max(-' + wv + ',0))', tg = '(1-0.06*max(' + wv + ',0)-0.04*max(-' + wv + ',0))', tb = '(1-0.15*max(' + wv + ',0))';
+        var vgk = 'pow(cos(min(1.5,' + _LK.vignetteAngle(1).toFixed(4) + '*' + vv + '*hypot(X-W/2,Y-H/2)/hypot(W/2,H/2))),4)';
+        var chk = function (c, m) { return "'(" + c + '(X,Y)*' + m + '*(1-' + mal + ')+' + mgr + '*' + mal + ')*' + vgk + "'"; };
+        f.push('geq=r=' + chk('r', tr) + ':g=' + chk('g', tg) + ':b=' + chk('b', tb) + ":a='alpha(X,Y)'");
+      } else {
+        if (lx.warmth) f.push(_LK.ffmpegExtras({ warmth: lx.warmth })[0].replace(',format=yuv420p', ''));
+        if (lx.sharpen) f.push('format=yuva420p,' + _LK.ffmpegExtras({ sharpen: lx.sharpen })[0] + ',format=rgba');
+        if (lx.matte) f.push('format=yuva420p,' + _LK.ffmpegExtras({ matte: lx.matte })[0] + ',format=rgba');
+        if (lx.vignette) { var vg = 'pow(cos(min(1.5,' + _LK.vignetteAngle(lx.vignette).toFixed(4) + '*hypot(X-W/2,Y-H/2)/hypot(W/2,H/2))),4)'; f.push("geq=r='r(X,Y)*" + vg + "':g='g(X,Y)*" + vg + "':b='b(X,Y)*" + vg + "':a='alpha(X,Y)'"); }
+      }
     }
     var preN = f.length;
     var maskP = null;   // Naki:mask-ui: an animated overlay mask
     if (o.mask && o.kf && _NA) ['x', 'y', 'w', 'h', 'rot', 'feather'].forEach(function (k) { var pts = o.kf['mk_' + k]; if (pts && pts.length) { maskP = maskP || {}; maskP[k] = _NA.kfExpr(pts, shift * 1000, 1, 'T'); } });
+    if (o.fxs && o.fxs.length && !o.gen) ovFxFilters(o.fxs, Math.max(2, Math.round(width * o.size / 2) * 2), shift, o.durMs / 1000).forEach(function (x) { f.push(x); });   // Naki:overlay-effects: before the mask and the border, so they follow it
     var maskX = o.mask && _FX ? _FX.maskAlphaExpr(o.mask, maskP) : null;
     if (maskX) f.push("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(" + maskX + ")'");
     if (o.deco && !o.gen) ovDecoFilters(o.deco, Math.max(2, Math.round(width * o.size / 2) * 2), Math.max(2, Math.round(width * o.size * asp / 2) * 2)).forEach(function (x) { f.push(x); });   // Naki:overlay-deco: corners, border, shadow (turned with the overlay)
@@ -856,7 +896,7 @@ var NakiExport = (function () {
     if (_MT) { var cuti = 0; for (var cj = 0; cj < (plan.overlays || []).length; cj++) { var co = plan.overlays[cj]; if (!co.cut || !opts.overlayFiles || !opts.overlayFiles[co.cut.m]) { delete co.cut; continue; }   // Naki:video-cutout: the cut-out, as a raw grey video for alphamerge
       try { say('Preparing the cut-out...'); var cm = await _MT.fromFile(opts.overlayFiles[co.cut.m]), rn = 'cut' + (cuti++) + '.raw'; ffmpeg.writeFile(rn, _MT.rawGray(cm, co.cut)); extra.push(rn); co.cut.raw = rn; co.cut.mw = cm.w; co.cut.mh = cm.h; co.cut.fps = cm.fps; } catch (ce) { delete co.cut; } } }
     if (_MT) {   // Naki:cut-main-ffmpeg: the same for videos on the picture line
-      var cvCache = {}, cvN = 0, pngCache = {};   // Naki:video-bg
+      var cvCache = {}, cvN = 0, pngCache = {}, refBudget = 192e6;   // Naki:video-bg (refBudget: how many bytes of refined cut-out ffmpeg may be given in all)
       var toPng = async function (file) {   // any photo -> a PNG of at most 2560 px, so ffmpeg can loop it whatever it was
         var bm = await createImageBitmap(file), sc = Math.min(1, 2560 / Math.max(bm.width, bm.height)), w = Math.max(2, Math.round(bm.width * sc)), h = Math.max(2, Math.round(bm.height * sc));
         var c = (typeof OffscreenCanvas !== 'undefined') ? new OffscreenCanvas(w, h) : (function () { var d = document.createElement('canvas'); d.width = w; d.height = h; return d; })();
@@ -869,8 +909,17 @@ var NakiExport = (function () {
         if (!opts.overlayFiles || !opts.overlayFiles[svp.cut.m] || svp.reverse) { delete svp.cut; continue; }
         var cvKey = JSON.stringify(svp.cut);
         try {
-          if (!cvCache[cvKey]) { say('Preparing the cut-out...'); var cvm = await _MT.fromFile(opts.overlayFiles[svp.cut.m]), cvName = 'cutv' + (cvN++) + '.raw'; ffmpeg.writeFile(cvName, _MT.rawGray(cvm, svp.cut)); extra.push(cvName); cvCache[cvKey] = { raw: cvName, mw: cvm.w, mh: cvm.h, fps: cvm.fps }; }
+          if (!cvCache[cvKey]) { say('Preparing the cut-out...'); var cvm = await _MT.fromFile(opts.overlayFiles[svp.cut.m]), cvName = 'cutv' + (cvN++) + '.raw'; ffmpeg.writeFile(cvName, _MT.rawGray(cvm, svp.cut)); extra.push(cvName); cvCache[cvKey] = { raw: cvName, mw: cvm.w, mh: cvm.h, fps: cvm.fps, m: cvm }; }
           var cvc = cvCache[cvKey]; svp.cut.raw = cvc.raw; svp.cut.mw = cvc.mw; svp.cut.mh = cvc.mh; svp.cut.fps = cvc.fps;
+          if (opts.refineCut !== false && _MT.refinedRaw && svp.type === 'play') {   // Naki:ffmpeg-parity: this stretch of video gets a matte refined against its own frames
+            try {
+              var rfFile = svp.asset ? opts.overlayFiles[svp.asset] : movieFile, rfMs0 = Math.max(0, svp.movieStart || 0), rfMs1 = rfMs0 + (svp.sessionEnd - svp.sessionStart) * (svp.speed || 1) + 1500;
+              if (rfFile && refBudget > 8e6) {
+                var rr = await _MT.refinedRaw(cvc.m, svp.cut, rfFile, { ms0: rfMs0, ms1: rfMs1 }, { fps: opts.fps > 0 ? opts.fps : 30, budget: Math.min(64e6, refBudget), check: checkCancel, progress: function (p) { say('Refining the cut-out... ' + Math.round(p * 100) + '%'); } });
+                if (rr) { var rrName = 'cutv' + (cvN++) + '.raw'; ffmpeg.writeFile(rrName, rr.raw); extra.push(rrName); refBudget -= rr.raw.length; svp.cut.raw = rrName; svp.cut.mw = rr.w; svp.cut.mh = rr.h; svp.cut.fps = rr.fps; svp.cut.rawT0 = rr.t0 / 1000; svp.cut.rawSpan = true; }
+              }
+            } catch (rfe) { if (rfe && rfe.cancelled) throw rfe; }   // anything else: the plain matte is used, as before
+          }
           if (svp.cut.bg && svp.cut.bg.type === 'image') {   // Naki:video-bg
             try {
               var bgId = svp.cut.bg.img, bgPng = pngCache[bgId];
