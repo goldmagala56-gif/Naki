@@ -17,8 +17,8 @@ function env(extra) {
   const calls = { key: 0, pic: 0 };
   const E = Object.assign({ ui: {}, hooks: { getAssetFile: id => ({ id }) }, proj: { tracks: [] } }, extra || {});
   const s = { pic: null, sel: null, photo: false };
-  const f = new Function('E', 'document', 'URL', 'pictureTarget', 'selOverlay', 'rbgIsPhoto', 'keyOverlayFrame', 'syncPicChroma',
-    ed.slice(a, b) + '\nreturn { rbgViewFor: rbgViewFor, rbgViewPost: rbgViewPost, syncRbgView: syncRbgView };')(E, global.document, { createObjectURL: f0 => 'blob:' + f0.id }, () => s.pic, () => s.sel, () => s.photo, () => { calls.key++; }, () => { calls.pic++; });
+  const f = new Function('E', 'document', 'URL', 'pictureTarget', 'selOverlay', 'rbgIsPhoto', 'keyOverlayFrame', 'syncPicChroma', 'rbgPanel',
+    ed.slice(a, b) + '\nreturn { rbgViewFor: rbgViewFor, rbgViewPost: rbgViewPost, syncRbgView: syncRbgView };')(E, global.document, { createObjectURL: f0 => 'blob:' + f0.id }, () => s.pic, () => s.sel, () => s.photo, () => { calls.key++; }, () => { calls.pic++; }, function () {});
   return { E, f, s, calls };
 }
 // a photo on the picture line

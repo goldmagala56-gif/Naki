@@ -26,7 +26,7 @@ ok('without keyframes size, turn and opacity are fixed values; opacity 1 and tur
 });
 ok('text: the diamond keys x, y, size, turn and opacity; values glide; taking the last keyframe away keeps the value', () => {
   let { p, id } = mkText();
-  assert.deepStrictEqual(P.keyframeProps(p, id), ['x', 'y', 'size', 'rot', 'opacity']);
+  assert.deepStrictEqual(P.keyframeProps(p, id), ['x', 'y', 'size', 'rot', 'opacity', 'arc', 'ls', 'lh', 'c_r', 'c_g', 'c_b']);
   p = P.toggleKeyframes(p, id, 0); p = P.setAnimated(p, id, 'size', 14, 2000); p = P.setAnimated(p, id, 'opacity', 0.2, 2000); p = P.setAnimated(p, id, 'rot', 90, 2000);
   near(A.valueOf(clip(p, id), 'text', 'size', 1000), 10.5); near(A.valueOf(clip(p, id), 'text', 'opacity', 1000), 0.6); near(A.valueOf(clip(p, id), 'text', 'rot', 1000), 45);
   const q = P.toggleKeyframes(P.toggleKeyframes(P.toggleKeyframes(base, 'vA', 0), 'vA', 0), 'vA', 0); assert(q);   // a picture clip is untouched by all this

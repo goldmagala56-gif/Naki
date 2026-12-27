@@ -663,7 +663,7 @@ var WebCodecsExport = (function () {
     function drawTitleAnim(ti, tMs) {
       var an = ti.t.anim, st = (NMO && an) ? NMO.textState(an, tMs - ti.a, ti.b - ti.a) : null;
       var lk = (!ti.hl && NA && NA.textLook) ? NA.textLook(ti.t, tMs - ti.a) : null;   // size / turn / opacity keyframes
-      if (lk) { st = Object.assign({}, st || { alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, chars: 1 }); st.alpha *= lk.alpha; st.scale *= lk.scale; st.rot += lk.rot; }
+      if (lk) { st = Object.assign({}, st || { alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, chars: 1 }); st.alpha *= lk.alpha; st.scale *= lk.scale; st.rot += lk.rot; if (lk.over) st.over = lk.over; }   // Naki:text-kf2
       if (!st) { if (ti.hl) drawHlTitle(ti, tMs); else ctx.drawImage(ti.c, 0, 0); return; }
       if (lk) { if (!ti.moL) ti.moL = { drawFn: drawTitle, makeCanvas: makeCanvas, cache: {} }; NMO.drawTitleState(ctx, Object.assign({}, ti.t, { rot: 0 }), st, W, H, ti.moL); return; }
       if (!ti.mo) ti.mo = { drawFn: drawTitle, makeCanvas: makeCanvas, cache: {} };

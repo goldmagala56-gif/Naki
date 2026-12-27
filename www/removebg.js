@@ -125,6 +125,15 @@ var NakiRemoveBg = (function () {
     g.drawImage(cutout, 0, 0, w, h);
     return c;
   }
+  // Naki:cutout-carry: a coloured line round the cut-out. ol = { w: % of the short side, color }
+  function outlined(an, cutout, ol) {
+    var w = an.w, h = an.h, r = Math.max(1, ol.w / 100 * Math.min(w, h)), sil = canvas(w, h), sg = sil.getContext('2d');
+    sg.drawImage(cutout, 0, 0); sg.globalCompositeOperation = 'source-in'; sg.fillStyle = ol.color; sg.fillRect(0, 0, w, h);
+    var c = canvas(w, h), g = c.getContext('2d'), n = Math.min(72, Math.max(24, Math.ceil(r * 3))), i, a;
+    for (i = 0; i < n; i++) { a = i * 2 * Math.PI / n; g.drawImage(sil, Math.cos(a) * r, Math.sin(a) * r); g.drawImage(sil, Math.cos(a) * r / 2, Math.sin(a) * r / 2); }
+    g.drawImage(cutout, 0, 0);
+    return c;
+  }
   // o = { cut: 0.05..0.95 (where person starts), soft: 0.01..0.45 (edge softness), invert }
   function render(an, o) {
     o = o || {};
@@ -168,6 +177,7 @@ var NakiRemoveBg = (function () {
       g.globalCompositeOperation = 'destination-in';
       g.drawImage(shape, 0, 0, an.w, an.h);
     }
+    if (o.outline) out = outlined(an, out, o.outline);
     return toBlob(o.bg ? withBackground(an, out, o.bg) : out);
   }
 

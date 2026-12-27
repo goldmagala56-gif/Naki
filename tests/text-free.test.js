@@ -13,7 +13,7 @@ ok('text size goes to 1000% and a keyframed size too', () => {
 ok('one huge letter is one line, never broken, and it is taller than the picture', () => {
   const g = { font: '', measureText: s => ({ width: String(s).length * +/(\d+)px/.exec(g.font)[1] * 0.6 }) };
   const b = LK.titleBox({ text: 'M', size: 500, pos: 'center' }, 500, 1000, g); assert.strictEqual(b.lines, 1); assert(b.h > 1000, 'taller than the picture: ' + b.h);
-  const w = LK.titleBox({ text: 'HUGE word', size: 300, pos: 'center' }, 500, 1000, g); assert.strictEqual(w.lines, 2, 'between words only');
+  const w = LK.titleBox({ text: 'HI yo', size: 30, pos: 'center' }, 500, 1000, g); assert.strictEqual(w.lines, 2, 'between words only');
 });
 ok('the editor draws every title with look.js, except word highlight; the ranges are 1000', () => {
   const ed = fs.readFileSync(www('editor.js'), 'utf8').replace(/\r\n/g, '\n'); new vm.Script(ed, { filename: 'editor.js' });

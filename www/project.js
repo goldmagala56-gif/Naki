@@ -377,7 +377,7 @@ function applyTextPatch(clip, patch){
   if (patch.rot !== undefined){ var rt = Math.round((+patch.rot || 0) * 10) / 10; rt = Math.round((((rt % 360) + 540) % 360 - 180) * 10) / 10; if (Math.abs(rt) >= 0.05) clip.rot = rt; else delete clip.rot; }   // turn, -180 to 180, not stored when 0
   if (patch.opacity !== undefined){ var opv = r3(Math.max(0, Math.min(1, +patch.opacity))); if (!isNaN(opv) && opv < 0.999) clip.opacity = opv; else delete clip.opacity; }
   ['dx', 'dy'].forEach(function (k){ if (patch[k] === undefined) return; var v = r3(Math.max(-1, Math.min(1, +patch[k] || 0))); if (v) clip[k] = v; else delete clip[k]; });   // moved by hand
-  if (patch.font !== undefined){ if (patch.font && patch.font !== 'sans' && TEXT_FONTS.indexOf(patch.font) >= 0) clip.font = patch.font; else delete clip.font; }
+  if (patch.font !== undefined){ if (patch.font && patch.font !== 'sans' && (TEXT_FONTS.indexOf(patch.font) >= 0 || /^my-[a-z0-9]{4,16}$/.test(patch.font))) clip.font = patch.font;   /* Naki:fonts-own */ else delete clip.font; }
   if (patch.outline !== undefined){ var o = r3(Math.max(0, Math.min(1, +patch.outline || 0))); if (o > 0) clip.outline = o; else delete clip.outline; }
   if (patch.shadow !== undefined){ var sh = r3(Math.max(0, Math.min(1, isNaN(+patch.shadow) ? 1 : +patch.shadow))); if (sh < 1) clip.shadow = sh; else delete clip.shadow; }
   applyTextStyleExtras(clip, patch);
@@ -1234,6 +1234,18 @@ function setCaptionStyle(p, patch){
   captionTrackOf(q).clips.forEach(function (c){ applyTextPatch(c, style); });
   return finish(q);
 }
+// Naki:look-all: the look of one text (not its words, size, place, turn, width or word styles) on every title and caption
+function copyTextLook(p, id){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'text') return p;
+  var q = cloneProject(p), src = f.clip, style = { color: src.color, weight: src.weight || 700, bg: !!src.bg, font: src.font || 'sans', outline: src.outline || 0, shadow: src.shadow == null ? 1 : src.shadow };
+  ['grad', 'arc', 'glow', 'bubble', 'extrude'].concat(_LK && _LK.NEW_KEYS ? _LK.NEW_KEYS : []).forEach(function (k){ if (k === 'ww' || k === 'wd') return; style[k] = src[k] == null ? null : src[k]; });
+  q.tracks.forEach(function (t){ if (t.kind !== 'text') return; t.clips.forEach(function (c){
+    if (c.id === id) return;
+    applyTextPatch(c, style);
+    if (src.anim) c.anim = JSON.parse(JSON.stringify(src.anim)); else delete c.anim;
+  }); });
+  return finish(q);
+}
 function removeCaptions(p){
   if (!captionTrackOf(p)) return p;
   var q = cloneProject(p); q.tracks = q.tracks.filter(function (t){ return !(t.kind === 'text' && t.role === 'captions'); });
@@ -1621,6 +1633,10 @@ function setStaticProp(c, kind, prop, v){
     if (prop === 'size'){ c.size = v; return; }
     if (prop === 'rot'){ if (Math.abs(v) >= 0.05) c.rot = v; else delete c.rot; return; }
     if (prop === 'opacity'){ if (v < 0.999) c.opacity = v; else delete c.opacity; return; }
+    if (prop === 'arc'){ if (Math.abs(v) >= 0.02) c.arc = r3(v); else delete c.arc; return; }   // Naki:text-kf2
+    if (prop === 'ls'){ if (Math.abs(v) >= 0.001) c.ls = r3(v); else delete c.ls; return; }
+    if (prop === 'lh'){ if (Math.abs(v - 1.2) >= 0.005) c.lh = r3(v); else delete c.lh; return; }
+    if (prop === 'c_r' || prop === 'c_g' || prop === 'c_b'){ var ch = _AN.rgbOf(c.color), ci = 'rgb'.indexOf(prop.charAt(2)); ch[ci] = Math.max(0, Math.min(255, Math.round(v))); c.color = '#' + ch.map(function (n){ return (n < 16 ? '0' : '') + n.toString(16); }).join(''); return; }
     var tk = prop === 'x' ? 'dx' : 'dy'; if (v) c[tk] = v; else delete c[tk]; return;   // a text put back on its usual line stores nothing
   }   // a text put back on its usual line stores nothing
   var t = Object.assign({ zoom: 1, x: 0, y: 0, rot: 0, flipH: false }, c.transform || {});   // same tidy-up as setTransform
@@ -1738,6 +1754,14 @@ function clipToOverlay(p, id, out){
   }
   var clip = Object.assign({ id: newId('c'), type: image ? 'freeze' : 'video', asset: asset, start: start, dur: d, in: image ? 0 : (c.in || 0), speed: c.speed || 1 }, _AN ? _AN.OVERLAY : {});
   if (!image && sndVol != null) clip.vol = sndVol;
+  // Naki:cutout-carry: Remove BG and Chroma key go up with the clip
+  ['chroma', 'rbg', 'cutOff'].forEach(function (k){ if (c[k]) clip[k] = JSON.parse(JSON.stringify(c[k])); });
+  if (a.blankM) q.assets[asset].blankM = a.blankM;
+  if (a.cutOf) q.assets[asset].cutOf = a.cutOf;
+  if (c.cut){
+    var kept = JSON.parse(JSON.stringify(c.cut)); delete kept.bg;   // an overlay shows what is under it
+    if ((c.speed || 1) === 1) clip.cut = kept; else { clip.cutOff = kept; if (out) out.cutPaused = true; }   // a cut-out overlay has to play at 1x
+  }
   tr.clips.push(clip); if (out){ out.id = clip.id; out.asset = asset; out.from = c.asset; }
   return finish(q);
 }
@@ -1756,6 +1780,8 @@ function overlayToMain(p, id, out){
   var link = newId('l'), pid = newId('c');
   lane.clips.push({ id: pid, type: 'video', asset: asset, start: c.start, dur: c.dur, in: c.in || 0, speed: c.speed || 1, volume: 1, fadeIn: 0, fadeOut: 0, link: link });
   snd.clips.push({ id: newId('c'), type: 'audio', asset: asset, start: c.start, dur: c.dur, in: c.in || 0, speed: c.speed || 1, volume: 1, fadeIn: 0, fadeOut: 0, link: link });
+  ['chroma', 'cutOff'].forEach(function (k){ if (c[k]) lane.clips[lane.clips.length - 1][k] = JSON.parse(JSON.stringify(c[k])); });
+  if (a.blankM) q.assets[asset].blankM = a.blankM;
   lane.clips.sort(function (x, y){ return x.start - y.start; }); snd.clips.sort(function (x, y){ return x.start - y.start; });
   if (out){ out.id = pid; out.asset = asset; out.from = c.asset; }
   return finish(q);
@@ -2413,7 +2439,7 @@ function keyframeProps(p, id){
   if (kind === 'overlay' && f.clip.gen && f.clip.gen.full) return [];   // a frame or a spotlight covers the picture: nothing to move
   if (kind === 'audio') return ['volume'];
   if (kind === 'sticker') return ['x', 'y', 'size', 'rot'];   // a sticker can be keyframed in place (size and turn stay fixed)
-  if (kind === 'text') return ['x', 'y', 'size', 'rot', 'opacity'];   // a text moves by an offset from its usual place: keyframes on that offset (the same ones Track motion writes)             // a text only moves by tracking (no keyframe bar)
+  if (kind === 'text') return ['x', 'y', 'size', 'rot', 'opacity', 'arc', 'ls', 'lh', 'c_r', 'c_g', 'c_b'];   /* Naki:text-kf2 */    // a text moves by an offset from its usual place: keyframes on that offset (the same ones Track motion writes)             // a text only moves by tracking (no keyframe bar)
   return kind === 'overlay' ? ['x', 'y', 'size', 'rot', 'opacity'] : ['zoom', 'x', 'y'];
 }
 // The moments (ms since the clip started) that have a keyframe on any property; keyframes within a frame of each other count as one.
@@ -2699,6 +2725,7 @@ function cleanRbg(r){
     var st = { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts }; if (s && s.quick) st.quick = true; return st;
   }).filter(function (s){ return s.pts.length; });
   var o = { cut: cut, soft: soft }; if (r.inv) o.inv = true; if (strokes.length) o.strokes = strokes; var bgc = cleanRbgBg(r.bg); if (bgc) o.bg = bgc; if (r.auto === false) o.auto = false;
+  if (r.ol && +r.ol.w > 0) o.ol = { w: Math.max(0.5, Math.min(8, +r.ol.w)), color: /^#[0-9a-f]{6}$/i.test(r.ol.color) ? r.ol.color.toLowerCase() : '#ffffff' };
   return o;
 }
 // info = { name, w, h } of the cut-out picture. out.asset = the asset the page must put the cut-out file under.
@@ -2771,7 +2798,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   insertFreeze: insertFreeze, ensureMusic: ensureMusic, removeMusic: removeMusic,
   setFilterKf: setFilterKf, delFilterKf: delFilterKf, clearFilterKf: clearFilterKf, filterAt: filterAt,   // Naki:adjust-kf
   setOpacity: setOpacity, setTransform: setTransform, duplicateClip: duplicateClip, shiftVoice: shiftVoice, movieNeeded: movieNeeded, setMovieAsset: setMovieAsset, setReverse: setReverse, linkedClips: linkedClips, setKeyframeSeries: setKeyframeSeries, setDenoise: setDenoise, setMotionBlur: setMotionBlur, addPiece: addPiece, addCountdown: addCountdown, PIECES: PIECE_LIST.map(function (d){ return { key: d.key, label: d.label, numbered: !!d.numbered }; }), groupIds: groupIds, groupClips: groupClips, ungroupClips: ungroupClips, copyGroup: copyGroup, pasteGroup: pasteGroup, setSmooth: setSmooth, setCrop: setCrop, cropRect: cropRect, cleanCrop: cleanCrop, setAssetSync: setAssetSync, angleList: angleList, switchAngle: switchAngle, setAssetTts: setAssetTts, ttsOf: ttsOf, replaceSpeech: replaceSpeech, setStabilize: setStabilize, setGrade: setGrade, setGradeKf: setGradeKf, delGradeKf: delGradeKf, clearGradeKf: clearGradeKf, setAudioFx: setAudioFx, cleanAfx: cleanAfx, setOverlayPlace: setOverlayPlace, pipPlacement: pipPlacement, PIP_PRESETS: PIP_PRESETS, PIP_SIZES: PIP_SIZES, autoCutClip: autoCutClip, reframeClip: reframeClip,
-  addCaptions: addCaptions, lyricLines: lyricLines, lyricsSpread: lyricsSpread, lyricsFromTaps: lyricsFromTaps, parseLrc: parseLrc, addCaptionLine: addCaptionLine, captionList: captionList, setCaptionStyle: setCaptionStyle, removeCaptions: removeCaptions,
+  addCaptions: addCaptions, lyricLines: lyricLines, lyricsSpread: lyricsSpread, lyricsFromTaps: lyricsFromTaps, parseLrc: parseLrc, addCaptionLine: addCaptionLine, captionList: captionList, setCaptionStyle: setCaptionStyle, copyTextLook: copyTextLook, removeCaptions: removeCaptions,
   parseSrt: parseSrt, toSrt: toSrt, detachAudio: detachAudio, healLinks: healLinks, captionTrackOf: captionTrackOf,
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,

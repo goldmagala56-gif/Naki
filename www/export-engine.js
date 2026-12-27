@@ -152,7 +152,7 @@ function planToJobs(plan, movieInfo, opts) {
       var n = Math.max(1, Math.ceil((sg.b - sg.a) / step)), w = (sg.b - sg.a) / n;
       for (var k = 0; k < n; k++) {
         var a = Math.round(sg.a + k * w), b = k === n - 1 ? sg.b : Math.round(sg.a + (k + 1) * w), lk = _NA.textLook(t, (a + b) / 2) || { scale: 1, rot: t.rot || 0, alpha: 1 };
-        var st = Object.assign({}, sg.st, { alpha: sg.st.alpha * lk.alpha, scale: sg.st.scale * lk.scale, rot: sg.st.rot + lk.rot });
+        var st = Object.assign({}, sg.st, { alpha: sg.st.alpha * lk.alpha, scale: sg.st.scale * lk.scale, rot: sg.st.rot + lk.rot, over: lk.over });   // Naki:text-kf2
         if (st.alpha > 0.003 && st.scale > 0.003 && !(len > 0 && st.chars <= 0)) out.push({ a: a, b: b, st: st, noRot: true });
       }
     });

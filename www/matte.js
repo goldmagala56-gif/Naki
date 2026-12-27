@@ -18,6 +18,7 @@ var NakiMatte = (function () {
       var pts = s.pts.slice(0, 600).map(function (p) { return [Math.round(clamp(num(p[0], 0), -0.5, 1.5) * 10000) / 10000, Math.round(clamp(num(p[1], 0), -0.5, 1.5) * 10000) / 10000]; });
       var so = { erase: !!s.erase, r: Math.round(clamp(num(s.r, 0.04), 0.005, 0.3) * 1000) / 1000, t0: Math.round(num(s.t0, 0)), t1: Math.round(num(s.t1, 1e9)), pts: pts };
       if (Array.isArray(s.rle) && s.rle.length && s.rle.length <= 20000 && num(s.rw, 0) > 0 && num(s.rh, 0) > 0) { so.rle = s.rle.map(function (v) { return v | 0; }); so.rw = s.rw | 0; so.rh = s.rh | 0; }   // Naki:quick-rembg
+      if (Array.isArray(s.mv) && s.mv.length) so.mv = s.mv.slice(0, 600).map(function (p) { return [Math.round(num(p[0], 0)), Math.round(clamp(num(p[1], 0), -1.5, 1.5) * 10000) / 10000, Math.round(clamp(num(p[2], 0), -1.5, 1.5) * 10000) / 10000]; });   // Naki:match-capcut
       return so;
     }).filter(Boolean);
   }
@@ -117,14 +118,27 @@ var NakiMatte = (function () {
     for (k = 0; k < s.rle.length && i < grid.length; k++) { L = s.rle[k] | 0; if (v) grid.fill(255, i, Math.min(grid.length, i + L)); i += L; v ^= 1; }
     var reg = new Uint8ClampedArray(w * h);
     for (y = 0; y < h; y++) { var gy = Math.min(gh - 1, Math.floor((y + 0.5) * gh / h)); for (x = 0; x < w; x++) reg[y * w + x] = grid[gy * gw + Math.min(gw - 1, Math.floor((x + 0.5) * gw / w))]; }
+    if (s.off) reg = shift(reg, w, h, Math.round(s.off[0] * w), Math.round(s.off[1] * h));
     reg = blur(reg, w, h, 1);
     for (var j = 0; j < reg.length; j++) { var cov = reg[j] / 255; if (cov > 0) a[j] = s.erase ? Math.round(a[j] * (1 - cov)) : Math.round(a[j] + (255 - a[j]) * cov); }
+  }
+  function moved(s, ms) {   // the stroke as it sits at this source time
+    var v = s.mv; if (!v || !v.length) return s;
+    var i = 0; while (i < v.length - 1 && v[i + 1][0] <= ms) i++;
+    var A = v[i], B = v[Math.min(v.length - 1, i + 1)], f = B[0] > A[0] ? clamp((ms - A[0]) / (B[0] - A[0]), 0, 1) : 0;
+    var dx = A[1] + (B[1] - A[1]) * f, dy = A[2] + (B[2] - A[2]) * f;
+    return Object.assign({}, s, { off: [dx, dy], pts: s.pts.map(function (p) { return [p[0] + dx, p[1] + dy]; }) });
+  }
+  function shift(a, w, h, ox, oy) {
+    var o = new Uint8ClampedArray(a.length), x, y;
+    for (y = Math.max(0, oy); y < Math.min(h, h + oy); y++) for (x = Math.max(0, ox); x < Math.min(w, w + ox); x++) o[y * w + x] = a[(y - oy) * w + x - ox];
+    return o;
   }
   function finish(a, m, o, srcMs) {
     var w = m.w, h = m.h, R = Math.max(2, Math.round(Math.min(w, h) * 0.05));
     if (o.grow) a = morph(a, w, h, Math.max(1, Math.round(Math.abs(o.grow) / 100 * R)), o.grow > 0);
     if (o.feather) a = blur(a, w, h, Math.max(1, Math.round(o.feather / 100 * R)));
-    if (o.strokes && o.strokes.length) { if (!(a instanceof Uint8ClampedArray)) a = new Uint8ClampedArray(a); o.strokes.forEach(function (s) { if (srcMs >= s.t0 && srcMs <= s.t1) { if (s.rle) paintRegion(a, w, h, s); else paint(a, w, h, s); } }); }
+    if (o.strokes && o.strokes.length) { if (!(a instanceof Uint8ClampedArray)) a = new Uint8ClampedArray(a); o.strokes.forEach(function (s) { if (srcMs >= s.t0 && srcMs <= s.t1) { var ms = moved(s, srcMs); if (ms.rle) paintRegion(a, w, h, ms); else paint(a, w, h, ms); } }); }
     return a;
   }
   // All frames, final, as one block of grey bytes: this is what ffmpeg reads as a raw video (alphamerge).

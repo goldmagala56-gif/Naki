@@ -144,10 +144,45 @@ var NakiLook = (function () {
     baloo2: { label: 'Baloo', css: '"Baloo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' }
   };
   function fontCss(k){ return (FONTS[k] || FONTS.sans).css; }
+  /* ---------- your own fonts (Naki:fonts-own): kept in this browser, registered on start, waited for before any drawing ---------- */
+  var MYREADY = Promise.resolve(), MYSEQ = 0, MYPENDING = false;   // Naki:fonts-sync
+  function myOpen(){ return new Promise(function (res, rej){ if (typeof indexedDB === 'undefined') return rej(new Error('no indexedDB')); var r = indexedDB.open('naki-fonts', 1); r.onupgradeneeded = function (){ r.result.createObjectStore('f'); }; r.onsuccess = function (){ res(r.result); }; r.onerror = function (){ rej(r.error); }; }); }
+  function myPut(key, rec){ return myOpen().then(function (db){ return new Promise(function (res, rej){ var tx = db.transaction('f', 'readwrite'); tx.objectStore('f').put(rec, key); tx.oncomplete = function (){ res(); }; tx.onerror = function (){ rej(tx.error); }; }); }); }
+  function myDel(key){ return myOpen().then(function (db){ return new Promise(function (res, rej){ var tx = db.transaction('f', 'readwrite'); tx.objectStore('f')['delete'](key); tx.oncomplete = function (){ res(); }; tx.onerror = function (){ rej(tx.error); }; }); }); }
+  function myAll(){ return myOpen().then(function (db){ return new Promise(function (res, rej){ var out = [], q = db.transaction('f').objectStore('f').openCursor(); q.onsuccess = function (){ var c = q.result; if (c){ out.push({ key: c.key, rec: c.value }); c['continue'](); } else res(out); }; q.onerror = function (){ rej(q.error); }; }); }); }
+  function myReg(key, label, buf){
+    var fam = 'NakiMy' + String(key).replace(/[^a-z0-9]/g, '');
+    FONTS[key] = { label: label, mine: true, css: '"' + fam + '", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' };
+    if (typeof FontFace === 'undefined' || typeof document === 'undefined' || !document.fonts) return Promise.resolve();
+    var ff = new FontFace(fam, buf, { weight: '100 900' });
+    return ff.load().then(function (){ document.fonts.add(ff); FONTS[key].face = ff; });
+  }
+  // file: a File from a picker. Gives back the font's key (my-...) once it is ready to draw with; it rejects when the file is not a font.
+  function addFontFile(file){
+    if (!file || !(file.size > 0) || file.size > 15e6) return Promise.reject(new Error('not a usable font file'));
+    return file.arrayBuffer().then(function (buf){
+      var key = 'my-' + Date.now().toString(36) + (MYSEQ++).toString(36), label = String(file.name || '').replace(/\.[^.]*$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 24) || 'My font';
+      return myReg(key, label, buf.slice(0)).then(function (){ return myPut(key, { label: label, buf: buf }).catch(function (){}); }, function (e){ delete FONTS[key]; throw e; }).then(function (){ return key; });
+    });
+  }
+  function removeFont(key){
+    var f = FONTS[key]; if (!f || !f.mine) return Promise.resolve();
+    delete FONTS[key]; try { if (f.face && document.fonts && document.fonts['delete']) document.fonts['delete'](f.face); } catch (e) {}
+    return myDel(key).catch(function (){});
+  }
+  function restoreFonts(){
+    MYPENDING = true;
+    MYREADY = myAll().then(function (list){ return Promise.all(list.map(function (it){ return myReg(it.key, it.rec.label, it.rec.buf.slice(0)).catch(function (){ delete FONTS[it.key]; }); })); }).catch(function (){}).then(function (){ MYPENDING = false; });
+    return MYREADY;
+  }
+  function fontsReady(){ return MYREADY; }
+  function isMyFont(k){ return typeof k === 'string' && /^my-[a-z0-9]{4,16}$/.test(k); }
+  if (typeof indexedDB !== 'undefined' && typeof document !== 'undefined') restoreFonts();
   function fontList(){ return Object.keys(FONTS).map(function (k){ return { key: k, label: FONTS[k].label }; }); }
   // Loads the web fonts the titles use, so a canvas draws them and not a stand-in. items: { font, weight, text } (or just a font key). Only the parts of a font
   // that the text needs are fetched. It never waits more than 8 seconds and never fails, so an export is not held up.
-  function loadFonts(items){
+  function loadFonts(items){ return MYPENDING ? MYREADY.then(function (){ return loadFonts0(items); }) : loadFonts0(items); }   // Naki:fonts-own: your own fonts are in before anything is drawn
+  function loadFonts0(items){
     if (typeof document === 'undefined' || !document.fonts || !document.fonts.load) return Promise.resolve();
     var seen = {}, jobs = [];
     (items || []).forEach(function (it){
@@ -238,7 +273,8 @@ var NakiLook = (function () {
         var ix = +ik, e = v[ik]; if (!(ix >= 0 && ix < 400) || !e || typeof e !== 'object') return;
         var ent = {}, cc = hex6(e.c, null), ss = e.s != null ? r4(clamp(+e.s || 1, 0.3, 3)) : 1;
         if (cc) ent.c = cc; if (Math.abs(ss - 1) >= 0.01) ent.s = ss;
-        if (ent.c || ent.s){ wo[Math.round(ix)] = ent; any = true; }
+        if (e.b) ent.b = 1; if (e.i) ent.i = 1; if (e.u) ent.u = 1;   // Naki:word-style
+        if (ent.c || ent.s || ent.b || ent.i || ent.u){ wo[Math.round(ix)] = ent; any = true; }
       });
       return any ? wo : null;
     }
@@ -264,25 +300,27 @@ var NakiLook = (function () {
   // Size, wrapped lines (88% of the width, letter spacing counted), line height and top of a title. Sets the font on g.
   // Naki:text-words: the size multipliers of single words (null when none can apply: bend and letter spacing draw letter by letter)
   function wordScales(t){
-    if (!t.wd || t.arc || t.ls) return null;
+    if (!t.wd) return null;   // Naki:word-bend: bent and spaced text are measured word by word too
     var o = {}; Object.keys(t.wd).forEach(function (k){ o[k] = (t.wd[k] && t.wd[k].s) || 1; }); return o;
   }
+  // Naki:word-break: a word wider than the line is cut into pieces that fit (at least one letter each)
+  function breakWord(w, maxW, mw){ var out = [], cur = ''; Array.from(w).forEach(function (ch){ var t = cur + ch; if (cur && mw(t) > maxW){ out.push(cur); cur = ch; } else cur = t; }); out.push(cur); return out; }
   function layoutOf(g, t, W, H){
     var L = titleLook(t, H), px = L.px, sp = num(t.ls) * px, maxW = W * (t.ww > 0 ? Math.max(0.2, Math.min(1, +t.ww)) : 0.88);   // Naki:text-width
     var fontStr = (t.italic ? 'italic ' : '') + (t.weight || 700) + ' ' + px + 'px ' + fontCss(t.font);
     g.font = fontStr;
     function mw(s){ var n = Array.from(s).length; return g.measureText(s).width + (n > 1 ? sp * (n - 1) : 0); }
     var lines = [], widest = 0, ws = wordScales(t), runs = null, lw = null, maxS = 1, w0 = [];
-    function fontAt(s){ return (t.italic ? 'italic ' : '') + (t.weight || 700) + ' ' + Math.max(1, Math.round(px * s)) + 'px ' + fontCss(t.font); }
+    function fontAt(s, e){ var bw = t.weight || 700; if (e && e.b) bw = bw >= 700 ? 400 : 700; return ((t.italic || (e && e.i)) ? 'italic ' : '') + bw + ' ' + Math.max(1, Math.round(px * s)) + 'px ' + fontCss(t.font); }   // Naki:word-style
     if (ws){   // Naki:text-words: words with their own size, measured one by one
       runs = []; lw = [];
-      var wi = 0, spW = g.measureText(' ').width;
+      var wi = 0, spW = g.measureText(' ').width + 2 * sp;   // Naki:word-bend: a gap between words carries the letter spacing on both sides
       Object.keys(ws).forEach(function (k){ maxS = Math.max(maxS, ws[k]); });
       applyCaps(String(t.text || ''), t.caps).split('\n').forEach(function (par){
         var cur = [], curW = 0;
         par.split(' ').forEach(function (w){
-          var s = ws[wi] || 1; g.font = fontAt(s);
-          var r = { w: w, i: wi++, s: s, wd: g.measureText(w).width }, add = cur.length ? spW + r.wd : r.wd;
+          var s = ws[wi] || 1, we = t.wd && t.wd[wi]; g.font = fontAt(s, we);
+          var r = { w: w, i: wi++, s: s, e: we, wd: g.measureText(w).width + (Array.from(w).length > 1 ? sp * (Array.from(w).length - 1) : 0) }, add = cur.length ? spW + r.wd : r.wd;
           if (cur.length && curW + add > maxW){ runs.push(cur); lines.push(cur.map(function (x){ return x.w; }).join(' ')); lw.push(curW); cur = [r]; curW = r.wd; }
           else { cur.push(r); curW += add; }
         });
@@ -292,6 +330,7 @@ var NakiLook = (function () {
     } else applyCaps(String(t.text || ''), t.caps).split('\n').forEach(function (par){
       var line = '';
       par.split(' ').forEach(function (w){
+        if (Array.from(w).length > 1 && mw(w) > maxW){ if (line){ lines.push(line); line = ''; } var pcs = breakWord(w, maxW, mw); for (var q = 0; q < pcs.length - 1; q++) lines.push(pcs[q]); line = pcs[pcs.length - 1]; return; }   // Naki:word-break
         var test = line ? line + ' ' + w : w;
         if (line && mw(test) > maxW){ lines.push(line); line = w; } else line = test;
       });
@@ -332,22 +371,24 @@ var NakiLook = (function () {
       var wdm = t.wd || null;
       if (lo.runs && !arc && !sp){   // Naki:text-words
         var rr = lo.runs[i], x0w = al === 'left' ? leftX : al === 'right' ? rightX - lo.lw[i] : W / 2 - lo.lw[i] / 2, spw = g.measureText(' ').width;
-        rr.forEach(function (r){ items.push({ s: r.w, x: x0w, y: yy + (lo.maxS - r.s) * px * 0.8, rot: 0, al: 'left', col: wdm && wdm[r.i] ? wdm[r.i].c : null, f: r.s !== 1 ? lo.fontAt(r.s) : null }); x0w += r.wd + spw; });
+        rr.forEach(function (r){ items.push({ s: r.w, x: x0w, y: yy + (lo.maxS - r.s) * px * 0.8, rot: 0, al: 'left', col: wdm && wdm[r.i] ? wdm[r.i].c : null, f: (r.s !== 1 || r.e) ? lo.fontAt(r.s, r.e) : null, u: r.e && r.e.u ? 1 : 0, uw: r.wd, sc: r.s }); x0w += r.wd + spw; });
         return;
       }
       if (!arc && !sp){ items.push({ s: l, x: al === 'left' ? leftX : al === 'right' ? rightX : W / 2, y: yy, rot: 0, al: al }); return; }
-      var chars = Array.from(l), cw = chars.map(function (ch){ return g.measureText(ch).width; }), total = sp * (chars.length - 1);
+      var wi3 = lo.w0[i], chars = Array.from(l), ents = chars.map(function (ch){ var e3 = ch === ' ' ? null : (wdm && wdm[wi3]); if (ch === ' ') wi3++; return e3; });   // Naki:word-bend: each letter takes its word's size and style
+      var scs = ents.map(function (e3){ return (e3 && e3.s) || 1; });
+      var cw = chars.map(function (ch, k){ var own = scs[k] !== 1 || ents[k]; if (own) g.font = lo.fontAt(scs[k], ents[k]); var w = g.measureText(ch).width; if (own) g.font = fontStr; return w; }), total = sp * (chars.length - 1);
       cw.forEach(function (w){ total += w; });
       var wi2 = lo.w0[i], cols = chars.map(function (ch){ var c0 = wdm && wdm[wi2] ? wdm[wi2].c : null; if (ch === ' ') wi2++; return c0; });   // Naki:text-words
       if (!arc){
         var x0 = al === 'left' ? leftX : al === 'right' ? rightX - total : W / 2 - total / 2;
-        chars.forEach(function (ch, k){ items.push({ s: ch, x: x0 + cw[k] / 2, y: yy, rot: 0, al: 'center', col: cols[k] }); x0 += cw[k] + sp; });
+        chars.forEach(function (ch, k){ items.push({ s: ch, x: x0 + cw[k] / 2, y: yy, rot: 0, al: 'center', col: cols[k], f: (scs[k] !== 1 || ents[k]) ? lo.fontAt(scs[k], ents[k]) : null, dy: (lo.maxS - scs[k]) * px * 0.8 }); x0 += cw[k] + sp; });
         return;
       }
       var R = total / theta, acc = -total / 2;
       chars.forEach(function (ch, k){
         var s = acc + cw[k] / 2, phi = s / R, sag = R * (1 - Math.cos(phi)); acc += cw[k] + sp;
-        items.push({ s: ch, x: W / 2 + R * Math.sin(phi), y: yy + (arc > 0 ? sag : -sag), rot: arc > 0 ? phi : -phi, al: 'center', col: cols[k] });
+        items.push({ s: ch, x: W / 2 + R * Math.sin(phi), y: yy + (arc > 0 ? sag : -sag), rot: arc > 0 ? phi : -phi, al: 'center', col: cols[k], f: (scs[k] !== 1 || ents[k]) ? lo.fontAt(scs[k], ents[k]) : null, dy: (lo.maxS - scs[k]) * px * 0.8 });
       });
     });
     function paint(gx, how, useCol){
@@ -355,9 +396,10 @@ var NakiLook = (function () {
         if (!it.s) return;
         if (useCol === 'only' && !it.col) return;
         gx.textAlign = it.al; gx.font = it.f || fontStr; if (useCol) gx.fillStyle = it.col || base;   // Naki:text-words
-        if (!it.rot){ if (how === 'fill') gx.fillText(it.s, it.x, it.y); else gx.strokeText(it.s, it.x, it.y); return; }
+        var dy = it.dy || 0;   // Naki:word-bend: smaller words sit on the same baseline
+        if (!it.rot){ if (how === 'fill') gx.fillText(it.s, it.x, it.y + dy); else gx.strokeText(it.s, it.x, it.y + dy); return; }
         gx.save(); gx.translate(it.x, it.y); gx.rotate(it.rot);
-        if (how === 'fill') gx.fillText(it.s, 0, 0); else gx.strokeText(it.s, 0, 0);
+        if (how === 'fill') gx.fillText(it.s, 0, dy); else gx.strokeText(it.s, 0, dy);
         gx.restore();
       });
     }
@@ -404,6 +446,7 @@ var NakiLook = (function () {
       g.fillStyle = (t.grad && widest > 0) ? gradient(g) : base; dropShadow(g); paint(g, 'fill', !t.grad); noShadow(g);
     }
     if (t.grad && hasCols) paint(g, 'fill', 'only');   // Naki:text-words
+    items.forEach(function (it){ if (!it.u) return; g.fillStyle = it.col || base; g.fillRect(Math.round(it.x), Math.round(it.y + px * it.sc * 1.02), Math.round(it.uw), Math.max(1, Math.round(px * it.sc * 0.06))); });   // Naki:word-style: underlined words
     if (t.underline && !arc){
       var ut = Math.max(1, Math.round(px * 0.06)); g.fillStyle = base;
       lines.forEach(function (l, i){
@@ -503,6 +546,23 @@ var NakiLook = (function () {
     return lines;
   }
   // The drawing itself, not turned.
+  // Naki:word-tap: which word of a title is at (x, y) in the W x H frame (x, y measured as if the title sat at its usual place, unturned). -1 when none, or when the title is bent / turned.
+  function wordAt(g, t, W, H, x, y){
+    if (!t || t.arc || t.rot) return -1;
+    var px0 = titleLook(t, H).px, gg = g || measureCtx(px0), m = layoutOf(gg, t, W, H), n = m.lines.length; if (!n) return -1;
+    var li = Math.floor((y - m.y0) / m.lh); if (li < 0 || li >= n) return -1;
+    var al = (t.align === 'left' || t.align === 'right') ? t.align : 'center', line = m.lines[li], lw = m.lw ? m.lw[li] : m.mw(line);
+    var xs = al === 'left' ? W / 2 - m.widest / 2 : al === 'right' ? W / 2 + m.widest / 2 - lw : W / 2 - lw / 2;
+    gg.font = m.fontAt(1); var spw = gg.measureText(' ').width, last = -1;
+    if (m.runs){
+      var rr = m.runs[li];
+      for (var i = 0; i < rr.length; i++){ last = rr[i].i; if (x <= xs + rr[i].wd + spw / 2) return last; xs += rr[i].wd + spw; }
+      return last;
+    }
+    var ws = line.split(' ');
+    for (var j = 0; j < ws.length; j++){ var wd = gg.measureText(ws[j]).width; last = m.w0[li] + j; if (x <= xs + wd + spw / 2) return last; xs += wd + spw; }
+    return last;
+  }
   function drawTitlePlain(g, t, W, H){
     if (hasTitleFx(t)) return drawStyledTitle(g, t, W, H);
     var L = titleLook(t, H), px = L.px;
@@ -512,6 +572,7 @@ var NakiLook = (function () {
     String(t.text || '').split('\n').forEach(function (par){
       var line = '';
       par.split(' ').forEach(function (w){
+        if (Array.from(w).length > 1 && g.measureText(w).width > maxW){ if (line){ lines.push(line); line = ''; } var pcs = breakWord(w, maxW, function (s){ return g.measureText(s).width; }); for (var q = 0; q < pcs.length - 1; q++) lines.push(pcs[q]); line = pcs[pcs.length - 1]; return; }   // Naki:word-break
         var test = line ? line + ' ' + w : w;
         if (line && g.measureText(test).width > maxW){ lines.push(line); line = w; } else line = test;
       });
@@ -549,8 +610,8 @@ var NakiLook = (function () {
   var api = { KEYS: KEYS, extras: extras, hasExtras: hasExtras, tint: tint, tintCss: tintCss, matteAlpha: matteAlpha, matteCss: matteCss,
     vignetteAngle: vignetteAngle, vignetteLevel: vignetteLevel, vignetteStops: vignetteStops, vignetteCss: vignetteCss,
     sharpenKernel: sharpenKernel, ffmpegExtras: ffmpegExtras, MATTE_GRAY: MATTE_GRAY,
-    fontCss: fontCss, fontList: fontList, loadFonts: loadFonts, titleLook: titleLook, titleStyle: titleStyle, drawTitle: drawTitle, TITLE_POS: TITLE_POS,
-    hasTitleFx: hasTitleFx, cleanStyle: cleanStyle, ART: ART, art: art, FX_KEYS: FX_KEYS, titleBox: titleBox,
+    fontCss: fontCss, fontList: fontList, loadFonts: loadFonts, addFontFile: addFontFile, removeFont: removeFont, restoreFonts: restoreFonts, fontsReady: fontsReady, isMyFont: isMyFont, titleLook: titleLook, titleStyle: titleStyle, drawTitle: drawTitle, TITLE_POS: TITLE_POS,
+    hasTitleFx: hasTitleFx, cleanStyle: cleanStyle, ART: ART, art: art, FX_KEYS: FX_KEYS, titleBox: titleBox, wordAt: wordAt,
     NEW_KEYS: NEW_KEYS, STYLES: STYLES, TEMPLATES: TEMPLATES, style: style, styleKey: styleKey };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.NakiLook = api;

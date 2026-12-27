@@ -1,0 +1,14 @@
+'use strict';
+const assert = require('assert'), F = require('../www/fx.js');
+assert.strictEqual(F.cleanChroma({}).feather, undefined);
+assert.strictEqual(F.cleanChroma({ feather: 0.5 }).feather, 0.5);
+assert(!F.chromaFilter({}).includes('gblur'));
+assert(F.chromaFilter({ feather: 0.5 }).endsWith(',gblur=sigma=3.00:planes=8'));
+const w = 1280, h = 4, data = new Uint8ClampedArray(w * h * 4);
+for (let i = 0; i < w * h; i++) data.set(i % w < 640 ? [0, 255, 0, 255] : [255, 0, 0, 255], i * 4);
+const g = { clearRect() {}, drawImage() {}, getImageData: () => ({ data }), putImageData() {} };
+F.fxInto({ width: w, height: h, getContext: () => g }, {}, { chroma: { color: '#00ff00', similarity: 0.3, blend: 0, feather: 1 } });
+const al = x => data[(w + x) * 4 + 3];
+assert.strictEqual(al(100), 0); assert.strictEqual(al(1000), 255);
+assert(al(639) > 0 && al(640) < 255, 'the edge is soft');
+console.log('chroma-feather.test.js passed');

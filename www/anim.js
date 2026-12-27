@@ -8,7 +8,7 @@ var NakiAnim = (function () {
   var PICTURE = { zoom: 1, x: 0, y: 0 };
   var STICKER = { x: 0.5, y: 0.5, size: 0.2, rot: 0 };
   var LOOK0 = { brightness: 1, contrast: 1, saturate: 1, warmth: 0, sharpen: 0, vignette: 0, matte: 0 };   // Naki:overlay-keyframes: an overlay's colour look when nothing is set
-  var RANGE = { overlay: { x: [0, 1], y: [0, 1], size: [0.05, 1.5], rot: [-180, 180], opacity: [0, 1], lk_brightness: [0.4, 1.6], lk_contrast: [0.4, 1.6], lk_saturate: [0, 2], lk_warmth: [-1, 1], lk_vignette: [0, 1], lk_matte: [0, 1], cr_x: [0, 0.9], cr_y: [0, 0.9] }, picture: { zoom: [1, 4], x: [-1, 1], y: [-1, 1] }, audio: { volume: [0, 2] }, sticker: { x: [0, 1], y: [0, 1], size: [0.04, 0.9], rot: [-180, 180] }, text: { x: [-1, 1], y: [-1, 1], size: [3, 1000], rot: [-180, 180], opacity: [0, 1] } };   // Naki:text-size
+  var RANGE = { overlay: { x: [0, 1], y: [0, 1], size: [0.05, 1.5], rot: [-180, 180], opacity: [0, 1], lk_brightness: [0.4, 1.6], lk_contrast: [0.4, 1.6], lk_saturate: [0, 2], lk_warmth: [-1, 1], lk_vignette: [0, 1], lk_matte: [0, 1], cr_x: [0, 0.9], cr_y: [0, 0.9] }, picture: { zoom: [1, 4], x: [-1, 1], y: [-1, 1] }, audio: { volume: [0, 2] }, sticker: { x: [0, 1], y: [0, 1], size: [0.04, 0.9], rot: [-180, 180] }, text: { x: [-1, 1], y: [-1, 1], size: [3, 1000], rot: [-180, 180], opacity: [0, 1], arc: [-1, 1], ls: [-0.2, 1], lh: [0.7, 3], c_r: [0, 255], c_g: [0, 255], c_b: [0, 255] } };   // Naki:text-size, Naki:text-kf2
 
   // ---------- easing: how a value travels from one keyframe to the next ----------
   // A keyframe can carry a third item that says how the value moves from IT to the NEXT keyframe: nothing = in a straight line; 'hold' = it stays
@@ -168,13 +168,29 @@ var NakiAnim = (function () {
       return c[prop] != null ? c[prop] : OVERLAY[prop];
     }
     if (kind === 'sticker') return c[prop] != null ? c[prop] : (STICKER[prop] != null ? STICKER[prop] : 0.5);
-    if (kind === 'text') { if (prop === 'x') return c.dx || 0; if (prop === 'y') return c.dy || 0; if (prop === 'size') return c.size || 7; if (prop === 'rot') return c.rot || 0; if (prop === 'opacity') return c.opacity != null ? c.opacity : 1; return 0; }   // a text moves by an offset from its usual place
+    if (kind === 'text') { if (prop === 'x') return c.dx || 0; if (prop === 'y') return c.dy || 0; if (prop === 'size') return c.size || 7; if (prop === 'rot') return c.rot || 0; if (prop === 'opacity') return c.opacity != null ? c.opacity : 1;
+      if (prop === 'arc') return +c.arc || 0; if (prop === 'ls') return +c.ls || 0; if (prop === 'lh') return c.lh != null ? +c.lh : 1.2;   // Naki:text-kf2
+      if (prop === 'c_r' || prop === 'c_g' || prop === 'c_b') return rgbOf(c.color)['rgb'.indexOf(prop.charAt(2))]; return 0; }   // a text moves by an offset from its usual place
     return c.transform && c.transform[prop] != null ? c.transform[prop] : PICTURE[prop];
+  }
+  // Naki:text-kf2: the colour of a title as [red, green, blue] (white when it has none), and the settings that keyframes change from frame to frame
+  function rgbOf(hex) { var m = /^#?([0-9a-f]{6})$/i.exec(String(hex == null ? '' : hex)); var h = m ? m[1] : 'ffffff'; return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; }
+  var TEXT_DRAW_KF = ['arc', 'ls', 'lh', 'c_r', 'c_g', 'c_b'];
+  function textHasDrawKf(t) { var kf = (t && t.kf) || {}; return TEXT_DRAW_KF.some(function (k) { return kf[k] && kf[k].length; }); }
+  // { arc, ls, lh, color } for the ones that have keyframes, worked out at relMs (they replace the title's fixed values when it is drawn), or null.
+  function textOver(t, relMs) {
+    var kf = (t && t.kf) || {}, o = null, has = function (k) { return kf[k] && kf[k].length; };
+    ['arc', 'ls', 'lh'].forEach(function (k) { if (has(k)) { o = o || {}; o[k] = fitVal('text', k, kfValue(kf[k], relMs)); } });
+    if (has('c_r') || has('c_g') || has('c_b')) {
+      var base = rgbOf(t.color), hex = ['c_r', 'c_g', 'c_b'].map(function (k, i) { var v = has(k) ? fitVal('text', k, kfValue(kf[k], relMs)) : base[i]; v = Math.max(0, Math.min(255, Math.round(v))); return (v < 16 ? '0' : '') + v.toString(16); });
+      o = o || {}; o.color = '#' + hex.join('');
+    }
+    return o;
   }
   // A title that has size / turn / opacity keyframes (or a fixed opacity below 1) is drawn as its base picture, then scaled, turned and faded around its middle line.
   function textHasLook(t) {
     var kf = (t && t.kf) || {};
-    return !!((kf.size && kf.size.length) || (kf.rot && kf.rot.length) || (kf.opacity && kf.opacity.length) || (t && t.opacity != null && t.opacity < 0.999));
+    return !!((kf.size && kf.size.length) || (kf.rot && kf.rot.length) || (kf.opacity && kf.opacity.length) || (t && t.opacity != null && t.opacity < 0.999) || textHasDrawKf(t));   // Naki:text-kf2
   }
   // { scale (against the title's own size), rot (the whole turn, in degrees), alpha } at relMs, or null when the title has none of those. When this is not null the base
   // picture of the title must be drawn without its own fixed turn (rot 0), because rot here already holds it.
@@ -182,7 +198,8 @@ var NakiAnim = (function () {
     if (!textHasLook(t)) return null;
     var kf = t.kf || {}, has = function (k) { return kf[k] && kf[k].length; }, base = t.size > 0 ? t.size : 7;
     var sz = has('size') ? fitVal('text', 'size', kfValue(kf.size, relMs)) : base, op = has('opacity') ? kfValue(kf.opacity, relMs) : (t.opacity != null ? t.opacity : 1);
-    return { scale: sz / base, rot: has('rot') ? kfValue(kf.rot, relMs) : (t.rot || 0), alpha: Math.max(0, Math.min(1, op)) };
+    var res = { scale: sz / base, rot: has('rot') ? kfValue(kf.rot, relMs) : (t.rot || 0), alpha: Math.max(0, Math.min(1, op)) }, ov = textOver(t, relMs); if (ov) res.over = ov;   // Naki:text-kf2: over = bend, spacing and colour at this moment
+    return res;
   }
   // A sticker's x, y, size and turn at relMs.
   function stickerState(s, relMs) { var o = {}; ['x', 'y', 'size', 'rot'].forEach(function (k) { o[k] = valueOf(s, 'sticker', k, relMs); }); return o; }
@@ -371,7 +388,7 @@ function simplifyKf(pts, tol) {
   var api = { overlayLook: overlayLook, overlayCrop: overlayCrop, LOOK0: LOOK0, maskAt: maskAt, OVERLAY: OVERLAY, PICTURE: PICTURE, RANGE: RANGE, kfValue: kfValue, valueOf: valueOf, overlayState: overlayState, pictureTransform: pictureTransform,
     spanAt: spanAt, overlayRect: overlayRect, shiftKf: shiftKf, kfExpr: kfExpr,
     EASES: EASES, EASE_GROUPS: EASE_GROUPS, YMIN: YMIN, YMAX: YMAX, cleanEase: cleanEase, bezierOf: bezierOf, easeName: easeName, easeProgress: easeProgress, subEase: subEase, sliceKf: sliceKf, insertKf: insertKf, bakeKf: bakeKf, makeTracker: makeTracker, findBlock: findBlock, smoothSeries: smoothSeries, simplifyKf: simplifyKf, LOST_ERR: LOST_ERR, shiftOf: shiftOf,
-    textHasLook: textHasLook, textLook: textLook, stickerState: stickerState, wrapDeg: wrapDeg, snapTo: snapTo, snapRot: snapRot, pointInBox: pointInBox, handlePos: handlePos, scaleRotate: scaleRotate, pinch: pinch, panFor: panFor };
+    textHasLook: textHasLook, textLook: textLook, textOver: textOver, textHasDrawKf: textHasDrawKf, rgbOf: rgbOf, TEXT_DRAW_KF: TEXT_DRAW_KF, stickerState: stickerState, wrapDeg: wrapDeg, snapTo: snapTo, snapRot: snapRot, pointInBox: pointInBox, handlePos: handlePos, scaleRotate: scaleRotate, pinch: pinch, panFor: panFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiAnim = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['anim.js'] = 'gesture'; }
   return api;

@@ -11,12 +11,12 @@ var NakiMotion = (function () {
     { key: 'zoomin', label: 'Zoom in' }, { key: 'grow', label: 'Grow' }, { key: 'drop', label: 'Drop in' }, { key: 'riseup', label: 'Rise up' }, { key: 'swing', label: 'Swing' },
     { key: 'tilt', label: 'Tilt' }, { key: 'whipleft', label: 'Whip left' }, { key: 'whipright', label: 'Whip right' }, { key: 'elastic', label: 'Elastic' }, { key: 'rubber', label: 'Rubber' },
     { key: 'spinzoom', label: 'Spin + zoom' }, { key: 'spinright', label: 'Spin right' }, { key: 'flicker', label: 'Neon flicker' }, { key: 'glitch', label: 'Glitch' },
-    { key: 'shake', label: 'Shake' }, { key: 'reveal', label: 'Reveal' }];
+    { key: 'shake', label: 'Shake' }, { key: 'reveal', label: 'Reveal' }, { key: 'wordbyword', label: 'Word by word' }];   // Naki:word-anim
   var TEXT_OUT = [{ key: 'none', label: 'None' }, { key: 'fade', label: 'Fade' }, { key: 'slideup', label: 'Slide up' }, { key: 'slidedown', label: 'Slide down' },
     { key: 'slideleft', label: 'To left' }, { key: 'slideright', label: 'To right' }, { key: 'pop', label: 'Shrink' }, { key: 'typewriter', label: 'Erase' },
     { key: 'zoomout', label: 'Zoom away' }, { key: 'collapse', label: 'Collapse' }, { key: 'drop', label: 'Fall' }, { key: 'flyup', label: 'Fly up' }, { key: 'whipleft', label: 'Whip left' },
     { key: 'whipright', label: 'Whip right' }, { key: 'spinout', label: 'Spin away' }, { key: 'tiltout', label: 'Tilt away' }, { key: 'flicker', label: 'Neon off' },
-    { key: 'glitch', label: 'Glitch' }, { key: 'shake', label: 'Shake' }];
+    { key: 'glitch', label: 'Glitch' }, { key: 'shake', label: 'Shake' }, { key: 'wordbyword', label: 'Words away' }];
   var TEXT_LOOP = [{ key: 'none', label: 'None' }, { key: 'pulse', label: 'Pulse' }, { key: 'float', label: 'Float' }, { key: 'wiggle', label: 'Wiggle' },
     { key: 'heartbeat', label: 'Heartbeat' }, { key: 'hop', label: 'Hop' }, { key: 'swing', label: 'Swing' }, { key: 'shake', label: 'Shake' }, { key: 'breathe', label: 'Breathe' },
     { key: 'neon', label: 'Neon flicker' }, { key: 'drift', label: 'Drift' }, { key: 'turn', label: 'Spin slow' }, { key: 'blink', label: 'Blink' }, { key: 'glitchloop', label: 'Glitch bursts' }];
@@ -60,6 +60,7 @@ var NakiMotion = (function () {
     else if (kind === 'bounce') { st.dy = -(1 - bounceOut(p)) * 0.15; st.alpha = Math.min(1, p * 5); }
     else if (kind === 'spin') { st.rot = -(1 - e) * 180; st.scale = Math.max(0.01, e); st.alpha = Math.min(1, p * 3); }
     else if (kind === 'typewriter') st.chars = p;
+    else if (kind === 'wordbyword') { st.chars = p; st.words = true; }   // Naki:word-anim
     else if (kind === 'zoomin') { st.scale = 1 + (1 - e) * 2.2; st.alpha = Math.min(1, p * 3); }
     else if (kind === 'grow') { st.scale = Math.max(0.01, e); st.alpha = Math.min(1, p * 3); }
     else if (kind === 'drop') { st.dy = -(1 - bounceOut(p)) * 0.4; st.alpha = Math.min(1, p * 6); }
@@ -86,6 +87,7 @@ var NakiMotion = (function () {
     else if (kind === 'slideright') { st.alpha *= 1 - q; st.dx += e * 0.2; }
     else if (kind === 'pop') { st.scale *= Math.max(0.01, 1 - 0.6 * e); st.alpha *= 1 - q; }
     else if (kind === 'typewriter') st.chars = 1 - q;
+    else if (kind === 'wordbyword') { st.chars = 1 - q; st.words = true; }   // Naki:word-anim
     else if (kind === 'zoomout') { st.scale *= 1 + e * 2.2; st.alpha *= 1 - q; }
     else if (kind === 'collapse') { st.scale *= Math.max(0.01, 1 - e); st.alpha *= 1 - q * 0.5; }
     else if (kind === 'drop') { st.dy += e * 0.4; st.alpha *= 1 - q; }
@@ -129,7 +131,16 @@ var NakiMotion = (function () {
     return st;
   }
   // The first part of a text that is "typed" so far (frac 0 to 1 of its letters).
-  function visibleText(text, frac) {
+  // Naki:word-anim: the first whole words of a text (frac 0 to 1 of its words), with the spaces and line breaks between them kept.
+  function visibleWords(text, frac) {
+    var parts = String(text == null ? '' : text).split(/(\s+)/), total = 0, i;
+    for (i = 0; i < parts.length; i++) if (parts[i] && !/^\s+$/.test(parts[i])) total++;
+    var keep = Math.max(0, Math.floor(frac * total + 1e-9)), seen = 0, out = '';
+    for (i = 0; i < parts.length; i++) { if (parts[i] && !/^\s+$/.test(parts[i])) { if (seen >= keep) break; seen++; } out += parts[i]; }
+    return out.replace(/\s+$/, '');
+  }
+  function visibleText(text, frac, byWord) {
+    if (byWord && frac < 1) return visibleWords(text, frac);
     var a = Array.from(String(text == null ? '' : text));
     if (frac >= 1) return a.join('');
     return a.slice(0, Math.max(0, Math.floor(frac * a.length + 1e-9))).join('');
@@ -169,12 +180,13 @@ var NakiMotion = (function () {
   // Draws a title in some state onto g (a W x H canvas context). o = { drawFn(g, title, W, H) -> lines, makeCanvas(w, h), cache: {} };
   // keep the same cache object for every frame of one title: the text picture is only redrawn when the typed text changes.
   function drawTitleState(g, t, st, W, H, o) {
-    var shown = st.chars < 1 ? visibleText(t.text, st.chars) : String(t.text == null ? '' : t.text), c = o.cache;
+    var shown = st.chars < 1 ? visibleText(t.text, st.chars, st.words) : String(t.text == null ? '' : t.text), c = o.cache;
     if (!shown.trim() || st.alpha <= 0.001 || st.scale <= 0.001) return;
-    if (!c.c || c.key !== shown) {
+    var ovs = st.over ? JSON.stringify(st.over) : '';   // Naki:text-kf2
+    if (!c.c || c.key !== shown + '|' + ovs) {
       if (!c.c) c.c = o.makeCanvas(W, H);
       var cg = c.c.getContext('2d'); cg.clearRect(0, 0, W, H); cg.save();
-      c.lines = o.drawFn(cg, Object.assign({}, t, { text: shown }), W, H); cg.restore(); c.key = shown;
+      c.lines = o.drawFn(cg, Object.assign({}, t, { text: shown }, st.over || {}), W, H); cg.restore(); c.key = shown + '|' + ovs;
     }
     var py = pivotY(t, H, (c.lines || [1]).length);
     g.save(); g.globalAlpha = st.alpha;
@@ -218,7 +230,7 @@ var NakiMotion = (function () {
   var LOOP_PERIOD = { pulse: 900, float: 1800, wiggle: 500, heartbeat: 1100, hop: 700, swing: 1600, shake: 220, breathe: 2600, drift: 3200, blink: 1000, psway: 2400, pdrift: 3200, pfloat: 2000 };
   function pick(list, keys) { return list.filter(function (x) { return x.key === 'none' || keys.indexOf(x.key) >= 0; }); }
   function drop(list, keys) { return list.filter(function (x) { return keys.indexOf(x.key) < 0; }); }
-  var NOT_CLIP = ['typewriter', 'reveal', 'spinzoom', 'turn', 'neon', 'glitchloop'];   // letters, a turn past 180 degrees, and flicker that cannot be drawn as a few keyframes
+  var NOT_CLIP = ['typewriter', 'reveal', 'spinzoom', 'turn', 'neon', 'glitchloop', 'wordbyword'];   // letters, a turn past 180 degrees, and flicker that cannot be drawn as a few keyframes
   var CLIP_LISTS = {
     overlay: { in: drop(TEXT_IN, NOT_CLIP), out: drop(TEXT_OUT, NOT_CLIP), loop: drop(TEXT_LOOP, NOT_CLIP) },
     sticker: { in: drop(drop(TEXT_IN, NOT_CLIP), ['fade', 'flicker']), out: drop(drop(TEXT_OUT, NOT_CLIP), ['fade', 'flicker']), loop: drop(drop(TEXT_LOOP, NOT_CLIP), ['blink']) },

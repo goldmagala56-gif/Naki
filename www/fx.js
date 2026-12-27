@@ -65,7 +65,9 @@ var NakiFx = (function () {
   function cleanColor(c) { var m = /^#?([0-9a-f]{6})$/i.exec(String(c == null ? '' : c).trim()); return m ? '#' + m[1].toLowerCase() : CHROMA.color; }
   function cleanChroma(c) {
     if (!c) return null;
-    return { color: cleanColor(c.color), similarity: r3(clamp(num(c.similarity, CHROMA.similarity), 0.01, 0.9)), blend: r3(clamp(num(c.blend, CHROMA.blend), 0, 0.5)) };
+    var out = { color: cleanColor(c.color), similarity: r3(clamp(num(c.similarity, CHROMA.similarity), 0.01, 0.9)), blend: r3(clamp(num(c.blend, CHROMA.blend), 0, 0.5)) };
+    var fe = r3(clamp(num(c.feather, 0), 0, 1)); if (fe > 0) out.feather = fe;   // Naki:chroma-feather
+    return out;
   }
 
   // ---------- chroma key ----------
@@ -83,7 +85,7 @@ var NakiFx = (function () {
   }
   function chromaFilter(ch) {
     var c = cleanChroma(ch);
-    return 'chromakey=color=0x' + c.color.slice(1) + ':similarity=' + c.similarity.toFixed(3) + ':blend=' + c.blend.toFixed(3);
+    return 'chromakey=color=0x' + c.color.slice(1) + ':similarity=' + c.similarity.toFixed(3) + ':blend=' + c.blend.toFixed(3) + (c.feather ? ',gblur=sigma=' + (c.feather * 6).toFixed(2) + ':planes=8' : '');
   }
 
   // ---------- masks: one signed-distance formula per shape, used by the canvas and (as an expression) by ffmpeg ----------
@@ -186,12 +188,28 @@ var NakiFx = (function () {
     return cv;
   }
   // Draws src into the canvas cv (already the size you want), makes the key colour see-through, then cuts it to the mask shape.
+  // softens only the see-through values (every 4th byte): across, then down
+  function featherAlpha(d, w, h, r) {
+    if (r < 1) return;
+    var line = new Float32Array(Math.max(w, h));
+    function pass(count, len, start, step) {
+      for (var n = 0; n < count; n++) {
+        var o = start(n), i, sum = 0;
+        for (i = 0; i < len; i++) line[i] = d[o + i * step];
+        for (i = -r; i <= r; i++) sum += line[clamp(i, 0, len - 1)];
+        for (i = 0; i < len; i++) { d[o + i * step] = Math.round(sum / (2 * r + 1)); sum += line[clamp(i + r + 1, 0, len - 1)] - line[clamp(i - r, 0, len - 1)]; }
+      }
+    }
+    pass(h, w, function (y) { return y * w * 4 + 3; }, 4);
+    pass(w, h, function (x) { return x * 4 + 3; }, w * 4);
+  }
   function fxInto(cv, src, fx) {
     var w = cv.width, h = cv.height, g = cv.getContext('2d', { willReadFrequently: true });
     g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); g.drawImage(src, 0, 0, w, h);
     if (fx.chroma) {
       var im = g.getImageData(0, 0, w, h), d = im.data, key = keyOf(fx.chroma.color), sim = fx.chroma.similarity, bl = fx.chroma.blend;
       for (var i = 0; i < d.length; i += 4) { var a = chromaAlpha(d[i], d[i + 1], d[i + 2], key, sim, bl); if (a < d[i + 3]) d[i + 3] = a; }
+      if (fx.chroma.feather) featherAlpha(d, w, h, Math.round(fx.chroma.feather * 6 * w / 1280));
       g.putImageData(im, 0, 0);
     }
     if (fx.mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(maskCanvas(fx.mask, w, h, fx.fast), 0, 0); g.globalCompositeOperation = 'source-over'; }
