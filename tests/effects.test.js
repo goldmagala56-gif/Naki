@@ -119,7 +119,7 @@ ok('engine choice: a project with a transition goes to the ffmpeg engine; sticke
   const plan = (v) => ({ durationMs: 10000, video: v, audio: [] }), play = { type: 'play', sessionStart: 0, sessionEnd: 4000, movieStart: 0 };
   assert.strictEqual(WebCodecsExport.canRender(plan([play])), true);
   assert.strictEqual(WebCodecsExport.canRender(Object.assign(plan([play]), { stickers: [{ startMs: 0, durMs: 1000, glyph: '★' }] })), true);
-  assert.strictEqual(WebCodecsExport.canRender(plan([play, Object.assign({}, play, { sessionStart: 4000, sessionEnd: 8000, transitionIn: { type: 'fade', durMs: 500 } })])), false);
+  assert.strictEqual(WebCodecsExport.canRender(plan([play, Object.assign({}, play, { sessionStart: 4000, sessionEnd: 8000, transitionIn: { type: 'zoomin', durMs: 500 } })])), false);   // fade, fadeblack, wipeleft, slideleft, circleopen are drawn by the fast engine now (Naki:fast-trans)
 });
 
 // ---------- the ffmpeg engine ----------

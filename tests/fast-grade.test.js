@@ -1,0 +1,27 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').replace(/\r\n/g, '\n');
+new vm.Script(rd('webcodecs-export.js'), { filename: 'webcodecs-export.js' });
+const src = rd('webcodecs-export.js');
+['Naki:fast-grade', 'function gradeLayer(sp, tMs)', 'layerSrc = gradeLayer(sp, tMs)', 'function gradeNeedsOtherEngine(plan)'].forEach(x => assert(src.includes(x), 'webcodecs-export.js is missing ' + x));
+assert(!src.includes('return s.grade || s.gk || s.fk; })) return false;'), 'the old rule that sent every grade to ffmpeg is gone');
+const { WebCodecsExport } = require('../www/webcodecs-export.js'), other = WebCodecsExport._test.needsOtherEngine;
+WebCodecsExport._test.setFilterSupport(true);
+const grade = { curves: { m: [[0, 0], [0.5, 0.75], [1, 1]] } };
+const play = (o) => Object.assign({ type: 'play', sessionStart: 0, sessionEnd: 1000, movieStart: 0 }, o);
+const plan = (video) => ({ durationMs: 3000, video, audio: [] });
+assert.strictEqual(other(plan([play({ grade })])), false, 'a graded clip is drawn by the fast engine');
+assert.strictEqual(other(plan([play({ gk: [[0, grade], [900, {}]] })])), false, 'so is a keyframed grade');
+assert.strictEqual(other(plan([play({ fk: [[0, { brightness: 1, contrast: 1, saturate: 1 }]] })])), true, 'Adjust keyframes still go to ffmpeg');
+assert.strictEqual(other(plan([play({ grade }), play({ sessionStart: 1000, sessionEnd: 2000, transitionIn: { type: 'fade', durMs: 400 } })])), true, 'a graded clip before a transition goes to ffmpeg');
+assert.strictEqual(other(plan([play({}), play({ sessionStart: 1000, sessionEnd: 2000, grade, transitionIn: { type: 'fade', durMs: 400 } })])), true, 'a graded clip after a transition goes to ffmpeg');
+assert.strictEqual(other(plan([play({})])), false, 'nothing graded: unchanged');
+// the maths the fast engine uses (the same calls as the editor preview): a brightening curve lifts a mid grey, a neutral grade leaves it alone
+const NCL = require('../www/colour.js'), px = () => new Uint8ClampedArray([64, 64, 64, 255, 128, 128, 128, 255]);
+const g = NCL.merge(null, grade); assert(g, 'the grade is kept');
+const lit = px(); NCL.applyToImageData(lit, NCL.bakeLut(g, 33), 33);
+assert(lit[4] > 128 + 15, 'the middle grey got brighter: ' + lit[4]); assert.strictEqual(lit[3], 255, 'alpha is untouched');
+const flat = px(); NCL.applyToImageData(flat, NCL.bakeLut({}, 33), 33); assert(Math.abs(flat[4] - 128) <= 2 && Math.abs(flat[0] - 64) <= 2, 'a neutral grade changes nothing');
+const mid = NCL.lerpLut(NCL.bakeLut({}, 33), NCL.bakeLut(g, 33), 0.5), half = px(); NCL.applyToImageData(half, mid, 33);
+assert(half[4] > 128 + 4 && half[4] < lit[4], 'halfway between two grades is halfway in brightness: ' + half[4]);
+console.log('fast-grade ok');

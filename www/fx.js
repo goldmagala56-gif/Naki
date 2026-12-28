@@ -249,6 +249,8 @@ var NakiFx = (function () {
     var SHAPES = [{ key: 'rect', label: 'Rectangle' }, { key: 'rounded', label: 'Rounded' }, { key: 'circle', label: 'Circle' }, { key: 'triangle', label: 'Triangle' },
       { key: 'diamond', label: 'Diamond' }, { key: 'hexagon', label: 'Hexagon' }, { key: 'star', label: 'Star' }, { key: 'heart', label: 'Heart' }, { key: 'line', label: 'Line' }];
     var AR = { rect: 0.6, rounded: 0.6, circle: 1, triangle: 0.9, diamond: 1, hexagon: 0.9, star: 1, heart: 0.95, line: 0.08 };   // height / width of the box
+    var LEAKS = [{ key: 'warm', label: 'Warm leak' }, { key: 'sunset', label: 'Sunset' }, { key: 'cool', label: 'Cool leak' }, { key: 'prism', label: 'Prism' }, { key: 'edge', label: 'Edge glow' },
+      { key: 'flare', label: 'Lens flare' }, { key: 'dust', label: 'Dust' }, { key: 'grain', label: 'Film grain' }, { key: 'scratches', label: 'Scratches' }];   // Naki:overlay-leaks
     var ARROWS = [{ key: 'classic', label: 'Classic' }, { key: 'open', label: 'Open' }, { key: 'double', label: 'Double' }];
     var SPOTS = [{ key: 'circle', label: 'Circle' }, { key: 'rect', label: 'Rectangle' }, { key: 'heart', label: 'Heart' }, { key: 'star', label: 'Star' }, { key: 'diamond', label: 'Diamond' }];
     var FRAMES = [{ key: 'border', label: 'Border' }, { key: 'polaroid', label: 'Polaroid' }, { key: 'film', label: 'Film strip' }, { key: 'camcorder', label: 'Camcorder' },
@@ -276,6 +278,7 @@ var NakiFx = (function () {
         return { kind: 'arrow', style: has(ARROWS, g.style) ? g.style : 'classic', color: hex(g.color, '#ff3b30'), thick: r3(clamp(num(g.thick, 0.2), 0.05, 0.5)),
           ar: r3(clamp(num(g.ar, 0.4), 0.15, 1.5)), curve: r3(clamp(num(g.curve, 0), -1, 1)) };
       }
+      if (g.kind === 'leak') return { kind: 'leak', full: true, leak: has(LEAKS, g.leak) ? g.leak : 'warm', hue: Math.round(clamp(num(g.hue, 0), -180, 180)), seed: Math.round(clamp(num(g.seed, 1), 1, 9999)), flip: !!g.flip };   // Naki:overlay-leaks
       if (g.kind === 'spotlight') {
         return { kind: 'spotlight', full: true, shape: has(SPOTS, g.shape) ? g.shape : 'circle', cx: r3(clamp(num(g.cx, 0.5), 0, 1)), cy: r3(clamp(num(g.cy, 0.5), 0, 1)),
           size: r3(clamp(num(g.size, 0.5), 0.1, 1.5)), stretch: r3(clamp(num(g.stretch, 1), 0.3, 3)), dim: r3(clamp(num(g.dim, 0.7), 0, 1)),
@@ -292,6 +295,7 @@ var NakiFx = (function () {
       if (g.kind === 'shape') return 'Shape \u00b7 ' + nameOf(SHAPES, g.shape);
       if (g.kind === 'arrow') return 'Arrow \u00b7 ' + nameOf(ARROWS, g.style);
       if (g.kind === 'spotlight') return 'Spotlight';
+      if (g.kind === 'leak') return 'Light \u00b7 ' + nameOf(LEAKS, g.leak);   // Naki:overlay-leaks
       if (g.kind === 'frame') return 'Frame \u00b7 ' + nameOf(FRAMES, g.frame);
       return 'Overlay';
     }
@@ -1250,16 +1254,84 @@ var NakiFx = (function () {
       })();
 
     // Draws gen onto g (a 2D context of size w x h) on a see-through background.
+    // ----- Naki:overlay-leaks: light leaks, a lens flare and film textures -----
+    // Soft see-through glows meant for the Screen blend (they are drawn on a clear background, so Normal works too), and dust, grain and scratches. Still pictures.
+    // hue turns the colours of the glows, seed shuffles the specks, flip mirrors the picture.
+    function rng(seed) { var a = seed | 0; return function () { a = (a + 0x6D2B79F5) | 0; var t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    function turn(rgb, deg) {
+      if (!deg) return rgb;
+      var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), r = rgb[0], g2 = rgb[1], b = rgb[2], k = function (v) { return Math.max(0, Math.min(255, Math.round(v))); };
+      return [k(r * (0.213 + c * 0.787 - s * 0.213) + g2 * (0.715 - c * 0.715 - s * 0.715) + b * (0.072 - c * 0.072 + s * 0.928)),
+        k(r * (0.213 - c * 0.213 + s * 0.143) + g2 * (0.715 + c * 0.285 + s * 0.140) + b * (0.072 - c * 0.072 - s * 0.283)),
+        k(r * (0.213 - c * 0.213 - s * 0.787) + g2 * (0.715 - c * 0.715 + s * 0.715) + b * (0.072 + c * 0.928 + s * 0.072))];
+    }
+    function rgbaOf(rgb, a) { return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + Math.max(0, Math.min(1, a)).toFixed(3) + ')'; }
+    function glow(g, x, y, r, rgb, a, w, h) {
+      var gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, rgbaOf(rgb, a)); gr.addColorStop(0.45, rgbaOf(rgb, a * 0.4)); gr.addColorStop(1, rgbaOf(rgb, 0));
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    }
+    function drawLeak(g, c, w, h) {
+      var m = Math.max(w, h), T = function (rgb) { return turn(rgb, c.hue); }, R = rng(c.seed * 7919 + 13), i, lg;
+      if (c.flip) { g.translate(w, 0); g.scale(-1, 1); }
+      if (c.leak === 'warm') { glow(g, -0.02 * w, 0.30 * h, 0.75 * m, T([255, 120, 30]), 0.9, w, h); glow(g, 0.06 * w, 0.80 * h, 0.55 * m, T([255, 60, 90]), 0.65, w, h); glow(g, 0.14 * w, 0.08 * h, 0.45 * m, T([255, 215, 120]), 0.7, w, h); }
+      else if (c.leak === 'sunset') {
+        lg = g.createLinearGradient(w, 0, 0, h); lg.addColorStop(0, rgbaOf(T([255, 90, 45]), 0.85)); lg.addColorStop(0.35, rgbaOf(T([255, 170, 80]), 0.5)); lg.addColorStop(0.7, rgbaOf(T([255, 225, 160]), 0.12)); lg.addColorStop(1, rgbaOf(T([255, 225, 160]), 0));
+        g.fillStyle = lg; g.fillRect(0, 0, w, h); glow(g, 0.98 * w, 0.02 * h, 0.5 * m, T([255, 235, 190]), 0.8, w, h);
+      }
+      else if (c.leak === 'cool') { glow(g, 1.02 * w, 0.60 * h, 0.75 * m, T([50, 170, 255]), 0.85, w, h); glow(g, 0.94 * w, 0.18 * h, 0.5 * m, T([130, 90, 255]), 0.6, w, h); glow(g, 0.88 * w, 0.96 * h, 0.42 * m, T([60, 230, 220]), 0.55, w, h); }
+      else if (c.leak === 'prism') {
+        var cols = [[255, 40, 80], [255, 170, 40], [255, 240, 90], [60, 220, 120], [60, 170, 255], [170, 90, 255]], bh = h * 0.28;
+        g.save(); g.translate(w * 0.5, h * 0.5); g.rotate(-0.35);
+        for (i = 0; i < cols.length; i++) {
+          var y0 = (i - 3) * bh * 0.5 - bh * 0.3, band = g.createLinearGradient(0, y0, 0, y0 + bh);
+          band.addColorStop(0, rgbaOf(T(cols[i]), 0)); band.addColorStop(0.5, rgbaOf(T(cols[i]), 0.55)); band.addColorStop(1, rgbaOf(T(cols[i]), 0));
+          g.fillStyle = band; g.fillRect(-w, y0, w * 2, bh);
+        }
+        g.restore();
+        lg = g.createLinearGradient(0, 0, w, 0); lg.addColorStop(0, 'rgba(0,0,0,1)'); lg.addColorStop(0.55, 'rgba(0,0,0,0.4)'); lg.addColorStop(1, 'rgba(0,0,0,0)');
+        g.globalCompositeOperation = 'destination-in'; g.fillStyle = lg; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over';
+      }
+      else if (c.leak === 'edge') {
+        lg = g.createLinearGradient(0, 0, w, 0); lg.addColorStop(0, rgbaOf(T([255, 170, 70]), 0.95)); lg.addColorStop(0.12, rgbaOf(T([255, 120, 60]), 0.6)); lg.addColorStop(0.35, rgbaOf(T([255, 90, 60]), 0.18)); lg.addColorStop(1, rgbaOf(T([255, 90, 60]), 0));
+        g.fillStyle = lg; g.fillRect(0, 0, w, h); glow(g, 0, 0.5 * h, 0.55 * m, T([255, 240, 200]), 0.5, w, h);
+      }
+      else if (c.leak === 'flare') {
+        var sx = 0.72 * w, sy = 0.28 * h, cx = w / 2, cy = h / 2, ghosts = [0.6, 1.2, 1.5, 1.9, 2.4], hues = [[255, 120, 60], [80, 200, 255], [200, 120, 255], [120, 255, 160]];
+        glow(g, sx, sy, 0.38 * m, T([255, 235, 190]), 0.95, w, h); glow(g, sx, sy, 0.12 * m, [255, 255, 255], 1, w, h);
+        [[0.012, 0.7], [0.05, 0.18]].forEach(function (s) { var st = g.createLinearGradient(sx - 0.6 * w, 0, sx + 0.6 * w, 0); st.addColorStop(0, 'rgba(255,230,180,0)'); st.addColorStop(0.5, 'rgba(255,230,180,' + s[1] + ')'); st.addColorStop(1, 'rgba(255,230,180,0)'); g.fillStyle = st; g.fillRect(0, sy - s[0] * h / 2, w, s[0] * h); });
+        ghosts.forEach(function (k) {
+          var px = sx + (cx - sx) * k, py = sy + (cy - sy) * k, r = (0.02 + R() * 0.05) * m, col = T(hues[Math.floor(R() * hues.length)]), gr = g.createRadialGradient(px, py, 0, px, py, r);
+          gr.addColorStop(0, rgbaOf(col, 0.05)); gr.addColorStop(0.7, rgbaOf(col, 0.35)); gr.addColorStop(1, rgbaOf(col, 0)); g.fillStyle = gr; g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill();
+        });
+        g.beginPath(); g.arc(cx + (cx - sx) * 0.3, cy + (cy - sy) * 0.3, 0.2 * m, 0, Math.PI * 2); g.lineWidth = Math.max(1, 0.006 * m); g.strokeStyle = rgbaOf(T([255, 200, 150]), 0.25); g.stroke();
+      }
+      else if (c.leak === 'dust') {
+        var sc = w / 720, n = Math.round(150 + 0.0004 * w * h);
+        for (i = 0; i < n; i++) { var px2 = R() * w, py2 = R() * h, r2 = (0.4 + R() * 1.8) * sc; g.fillStyle = 'rgba(255,252,240,' + (0.15 + R() * 0.75).toFixed(3) + ')'; g.beginPath(); g.arc(px2, py2, r2, 0, Math.PI * 2); g.fill(); }
+        g.lineWidth = Math.max(0.6, 0.8 * sc); g.lineCap = 'round';
+        for (i = 0; i < 18; i++) { var hx = R() * w, hy = R() * h, ang = R() * Math.PI * 2, len = (8 + R() * 26) * sc; g.strokeStyle = 'rgba(255,252,240,' + (0.2 + R() * 0.45).toFixed(3) + ')'; g.beginPath(); g.moveTo(hx, hy); g.quadraticCurveTo(hx + Math.cos(ang) * len * 0.5 + R() * 4 * sc, hy + Math.sin(ang) * len * 0.5, hx + Math.cos(ang) * len, hy + Math.sin(ang) * len); g.stroke(); }
+      }
+      else if (c.leak === 'grain') {
+        var id = g.createImageData(w, h), d = id.data;
+        for (i = 0; i < d.length; i += 4) { var v = Math.floor(R() * 256); d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = Math.floor(R() * 80); }
+        g.putImageData(id, 0, 0);
+      }
+      else if (c.leak === 'scratches') {
+        var sc2 = w / 720; g.lineCap = 'round';
+        for (i = 0; i < 26; i++) { var lx = R() * w, ly = R() * h * 0.5, ll = h * (0.15 + R() * 0.85); g.lineWidth = Math.max(0.5, (0.4 + R() * 1.1) * sc2); g.strokeStyle = 'rgba(255,255,255,' + (0.12 + R() * 0.5).toFixed(3) + ')'; g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx + (R() - 0.5) * 6 * sc2, ly + ll); g.stroke(); }
+      }
+    }
     function draw(g, gen, w, h) {
       var c = clean(gen); if (!c) return;
       g.save(); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, w, h);
       if (c.kind === 'shape') drawShape(g, c, w, h);
       else if (c.kind === 'arrow') drawArrow(g, c, w, h);
       else if (c.kind === 'spotlight') drawSpot(g, c, w, h);
+      else if (c.kind === 'leak') drawLeak(g, c, w, h);   // Naki:overlay-leaks
       else FR[c.frame](g, w, h, c.width * Math.min(w, h), c.color);
       g.restore();
     }
-    return { SHAPES: SHAPES, AR: AR, ARROWS: ARROWS, SPOTS: SPOTS, FRAMES: FRAMES, frameDefaults: frameDefaults, clean: clean, label: label, natural: natural, draw: draw };
+    return { SHAPES: SHAPES, LEAKS: LEAKS, AR: AR, ARROWS: ARROWS, SPOTS: SPOTS, FRAMES: FRAMES, frameDefaults: frameDefaults, clean: clean, label: label, natural: natural, draw: draw };
   })();
 
     // ---------- voice enhance ----------

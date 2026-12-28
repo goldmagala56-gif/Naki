@@ -14,7 +14,7 @@ const familyOf = (k) => /^"([^"]+)"/.exec(L.fontCss(k))[1];
 
 ok('fonts: the five old fonts are still there, the fourteen new ones are added, and each names its own font first with a stand-in after it', () => {
   const keys = L.fontList().map(f => f.key);
-  ['sans', 'serif', 'mono', 'bold', 'script'].forEach(k => assert(keys.includes(k), k)); assert.strictEqual(keys.length, 80); assert.strictEqual(new Set(keys).size, keys.length);
+  ['sans', 'serif', 'mono', 'bold', 'script'].forEach(k => assert(keys.includes(k), k)); assert.strictEqual(keys.length, 101); assert.strictEqual(new Set(keys).size, keys.length);
   NEW.forEach(k => { assert(keys.includes(k), k); assert(/^"[^"]+", [^,]+/.test(L.fontCss(k)), k + ': ' + L.fontCss(k)); });
   L.fontList().forEach(f => assert(f.label, f.key));
 });

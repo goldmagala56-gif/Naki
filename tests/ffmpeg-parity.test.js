@@ -7,7 +7,7 @@ const M = require('../www/matte.js'), RF = require('../www/refine.js'), ee = rd(
 // ---- wired
 assert(typeof M.refinedRaw === 'function' && typeof M.refinedRawFrames === 'function');
 assert(ee.includes('_MT.refinedRaw(cvc.m, svp.cut, rfFile') && ee.includes('svp.cut.rawSpan = true') && ee.includes('refBudget'), 'the engine asks for a refined matte for each stretch');
-assert(ee.includes("'-ss', sp.cut.rawSpan ?") && ee.includes('cvCache[cvKey] = { raw: cvName, mw: cvm.w, mh: cvm.h, fps: cvm.fps, m: cvm }'));
+assert(ee.includes("'-ss', sp.cut.rawSpan ?") && ee.includes('cvCache[cvKey] = { raw: cvName, mw: cvm.w, mh: cvm.h, fps: cvm.fps, m: cvm, ring: cvRing }'));
 assert(/catch \(rfe\) \{ if \(rfe && rfe\.cancelled\) throw rfe; \}/.test(ee), 'only a cancel stops the export; any other problem falls back to the plain matte');
 
 // ---- refinedRawFrames, with a fake video

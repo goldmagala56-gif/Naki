@@ -702,7 +702,7 @@ function zoomToSel(){
     if (!E.sel){ toast('Tap a clip first.'); return; }
     var lk = P.findClip(E.proj, E.sel); if (lk && lk.track.locked){ toast('This row is locked. Tap its icon on the left to unlock it.'); return; }
     var id = E.sel, f0 = P.findClip(E.proj, id), pic = !!(f0 && (f0.track.role === 'movie' || f0.track.role === 'movieSound')); E.sel = null;
-    var q0 = P.deleteClip(E.hist.cur, id); commit(pic ? tidy(q0) : q0);
+    var q0 = P.deleteClips(E.hist.cur, [id]); commit(pic ? tidy(q0) : q0);
   }
   function freezeHere(ms){
     var q = P.insertFreeze(E.hist.cur, Math.round(E.t), ms || E.freezeMs);
@@ -1060,7 +1060,7 @@ function zoomToSel(){
     { key: 'clip', label: 'Clip', icon: G.pip, quick: true, ids: ['edSplit', 'edSpeed', 'edAnimate', 'edVolume', 'edDelete', 'edToOverlay', 'edDuplicate', 'edReplace', 'edOpacity', 'edMask', 'edPicRemoveBg', 'edPicChroma', 'edFreeze', 'edReverse', 'edDetach'] },   // Naki:clip-toolbar: what CapCut shows when you tap a clip
     { key: 'cut', label: 'Cut', icon: G.cut, ids: ['edSplit', 'edCut', 'edTrimBefore', 'edTrimAfter', 'edDelClose', 'edDelete', 'edDuplicate', 'edJoin', 'edCloseGap', 'edMagnet', 'edDetach', 'edLayers', 'edReplace'] },
     { key: 'look', label: 'Look', icon: G.adjust, ids: ['edAdjust', 'edEffects', 'edQuality', 'edAutoAdjust', 'edGrade', 'edScopes', 'edFilters', 'edOpacity', 'edMask', 'edPicRemoveBg', 'edPicChroma', 'edFade', 'edTransition'] },
-    { key: 'motion', label: 'Motion', icon: G.motion, ids: ['edTracking', 'edSpeed', 'edCurve', 'edZoom', 'edCrop', 'edRotate', 'edFlip', 'edReverse', 'edFreeze', 'edStill', 'edStabilize', 'edReframe', 'edMotion', 'edAnimate', 'edMotionBlur'] },
+    { key: 'motion', label: 'Motion', icon: G.motion, ids: ['edTracking', 'edSpeed', 'edCurve', 'edZoom', 'edCrop', 'edRotate', 'edFlip', 'edPlace', 'edReverse', 'edFreeze', 'edStill', 'edStabilize', 'edReframe', 'edMotion', 'edAnimate', 'edMotionBlur'] },
     { key: 'add', label: 'Add', icon: G.addVideo, ids: ['edAddVideo', 'edAddPhoto', 'edToOverlay', 'edSlideshow', 'edPhoto', 'edCameras', 'edProjTpl'] },
     { key: 'smart', label: 'Smart', icon: G.reframe, ids: ['edVolume', 'edAutoCut', 'edSmartCut', 'edSpeedRamp', 'edBeats', 'edQuiet'] },
     { key: 'more', label: 'More', icon: G.style, ids: ['edReset'] }
@@ -1104,6 +1104,7 @@ function zoomToSel(){
         { id: 'edSpeedRamp', label: 'Auto ramp', icon: G.curve, run: P2('speedramp') },
         { id: 'edRotate', label: 'Rotate', icon: G.rotate, run: rotateSel },
         { id: 'edFlip', label: 'Flip', icon: G.flip, run: flipSel },
+        { id: 'edPlace', label: 'Position', icon: G.pencil, run: P2('place') },   // Naki:free-transform
         { id: 'edOpacity', label: 'Opacity', icon: G.opacity, run: P2('opacity') },
         { id: 'edMask', label: 'Mask', icon: G.shape, run: P2('clipmask') },
         { id: 'edPicRemoveBg', label: 'Remove BG', icon: G.rembg, run: P2('removebgpic') },
@@ -1150,9 +1151,9 @@ function zoomToSel(){
     },
     overlay: function (){   // Naki:clip-to-overlay: nothing selected = ways to add; an overlay selected = the tools that edit it
       var all = ROWS.overlayAll(), f = E.sel && P.findClip(E.proj, E.sel), isO = !!(f && f.track.kind === 'overlay');
-      var ADD = ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddDraw'], isAdd = function (it){ return ADD.indexOf(it.id) >= 0; };
+      var ADD = ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddLeak', 'edAddDraw'], isAdd = function (it){ return ADD.indexOf(it.id) >= 0; };
       if (!isO) return all.filter(isAdd).concat([{ id: 'edOverlayFromMain', label: 'From picture line', icon: G.pip, run: makeOverlayFromSel, disabled: !canMakeOverlay(targetVideo()) }]);
-      var ORDER = ['edOverlaySplit', 'edOverlayVolume', 'edOverlaySpeed', 'edOverlayOpacity', 'edOverlayFade', 'edOverlayFx', 'edOverlayFront', 'edOverlayBack', 'edOverlayAnim', 'edOverlayFilters', 'edOverlayAdjust', 'edOverlayStyle', 'edOverlayEffects', 'edOverlayCrop', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayMask', 'edOverlayMotion', 'edOverlayMblur', 'edOverlayTrack', 'edOverlayLayers', 'edOverlayTurn', 'edOverlayFlip', 'edOverlayReverse', 'edOverlayFreeze', 'edOverlayStab', 'edOverlayReplace', 'edOverlayMain', 'edOverlayPip', 'edOverlayEdit', 'edOverlayDup', 'edOverlayDel'];   // Naki:overlay-parity: CapCut's order
+      var ORDER = ['edOverlaySplit', 'edOverlayVolume', 'edOverlayAfx', 'edOverlayDetach', 'edOverlaySpeed', 'edOverlayOpacity', 'edOverlayFade', 'edOverlayFx', 'edOverlayFront', 'edOverlayBack', 'edOverlayAnim', 'edOverlayFilters', 'edOverlayAdjust', 'edOverlayStyle', 'edOverlayEffects', 'edOverlayCrop', 'edOverlayDistort', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayMask', 'edOverlayMotion', 'edOverlayMblur', 'edOverlayTrack', 'edOverlayLayers', 'edOverlayTurn', 'edOverlayFlip', 'edOverlayReverse', 'edOverlayFreeze', 'edOverlayStab', 'edOverlayReplace', 'edOverlayMain', 'edOverlayPip', 'edOverlayEdit', 'edOverlayDup', 'edOverlayDel'];   // Naki:overlay-parity: CapCut's order
       var SUB = ['edOverlayCrop', 'edOverlayFlip', 'edOverlayTurn', 'edOverlayXform', 'edOverlayReplace'];   // Naki:overlay-toolbar: these live under Edit
       var rest = all.filter(function (it){ return !isAdd(it) && SUB.indexOf(it.id) < 0; }), by = {}; rest.forEach(function (it){ by[it.id] = it; });
       var ordered = ORDER.map(function (id){ return by[id]; }).filter(Boolean); rest.forEach(function (it){ if (ORDER.indexOf(it.id) < 0) ordered.push(it); });
@@ -1170,6 +1171,7 @@ function zoomToSel(){
         { id: 'edAddArrow', label: 'Arrows', icon: G.arrow, run: function (){ openPanel('arrowpick'); } },
         { id: 'edAddSpot', label: 'Spotlight', icon: G.spot, run: function (){ openPanel('spotpick'); } },
         { id: 'edAddFrame', label: 'Frames', icon: G.frame, run: function (){ openPanel('framepick'); } },
+        { id: 'edAddLeak', label: 'Light leaks', icon: G.fx, run: function (){ openPanel('leakpick'); } },   // Naki:overlay-leaks
         { id: 'edAddDraw', label: 'Draw', icon: G.pencil, run: function (){ openDraw(); } },   // Naki:draw
         { id: 'edOverlayPip', label: 'PiP', icon: G.pip, run: function (){ openPanel('pip'); }, disabled: !isO || !!selGen() },
         { id: 'edOverlayEdit', label: 'Edit', icon: G.pencil, run: function (){ if (selGen()) openPanel('genedit'); else { E.tool = 'overlaysub'; E.panel = null; E.autoDock = false; renderDock(); } }, disabled: !isO },   // Naki:overlay-toolbar
@@ -1188,12 +1190,12 @@ function zoomToSel(){
         { id: 'edOverlayLayers', label: 'Layers', icon: G.layout, run: function (){ openPanel('layers'); }, disabled: !isO },
         { id: 'edOverlayTurn', label: 'Turn', icon: G.rotate, run: turnOverlaySel, disabled: !isO },
         { id: 'edOverlayMain', label: 'Main track', icon: G.pip, run: overlayToMainSel, disabled: !(isO && !selGen() && selOverlay() && !selOverlay().cut && (E.proj.assets[selOverlay().asset] || {}).type === 'video') },
-        { id: 'edOverlaySpeed', label: 'Speed', icon: G.speed || G.motion, run: function (){ openPanel('overlayspeed'); }, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen() && !selOverlay().cut) },   // Naki:overlay-tools
+        { id: 'edOverlaySpeed', label: 'Speed', icon: G.speed || G.motion, run: function (){ openPanel('overlayspeed'); }, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },   // Naki:overlay-tools
         { id: 'edOverlayAdjust', label: 'Adjust', icon: G.adjust, run: function (){ openPanel('overlayadjust'); }, disabled: !isO || !!selGen() },
         { id: 'edOverlayFlip', label: 'Flip', icon: G.flip, run: flipOverlaySel, disabled: !isO },
         { id: 'edOverlayReplace', label: 'Replace', icon: G.replace, run: replaceOverlaySel, disabled: !isO || !!selGen() },
         { id: 'edOverlayVolume', label: 'Volume', icon: G.volume || G.audio, run: function (){ openPanel('overlayvol'); }, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },   // Naki:overlay-rest
-        { id: 'edOverlayCrop', label: 'Crop', icon: G.crop, run: function (){ if (selOverlay() && selOverlay().cut){ toast('Switch off Remove BG first, then crop.', 5000); return; } openPanel('overlaycrop'); }, disabled: !isO || !!selGen() },
+        { id: 'edOverlayCrop', label: 'Crop', icon: G.crop, run: function (){ openPanel('overlaycrop'); }, disabled: !isO || !!selGen() },
         { id: 'edOverlayReverse', label: 'Reverse', icon: G.reverse, run: reverseOverlaySel, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },
         { id: 'edOverlayFreeze', label: 'Freeze', icon: G.freeze, run: freezeOverlaySel, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },
         { id: 'edOverlayStab', label: 'Stabilise', icon: G.stabilize || G.stab, run: function (){ openPanel('overlaystab'); }, disabled: !(isO && selOverlay() && selOverlay().type === 'video' && !selGen()) },
@@ -1202,6 +1204,9 @@ function zoomToSel(){
         { id: 'edOverlayStyle', label: 'Style', icon: G.style, run: function (){ openPanel('overlaystyle'); }, disabled: !isO || !!selGen() },   // Naki:overlay-deco
         { id: 'edOverlayFilters', label: 'Filters', icon: G.filters, run: function (){ openPanel('overlayfilters'); }, disabled: !isO || !!selGen() },   // Naki:overlay-effects
         { id: 'edOverlayEffects', label: 'Effects', icon: G.fx, run: function (){ openPanel('overlayeffects'); }, disabled: !isO || !!selGen() },
+        { id: 'edOverlayAfx', label: 'Voice FX', icon: G.mix, run: function (){ openPanel('overlayafx'); }, disabled: !isO || !!selGen() || !(selOverlay() && selOverlay().type === 'video') },   // Naki:overlay-audio
+        { id: 'edOverlayDetach', label: 'Detach audio', icon: G.detach, run: detachOverlayAudioSel, disabled: !isO || !!selGen() || !(selOverlay() && selOverlay().type === 'video') },
+        { id: 'edOverlayDistort', label: 'Distort', icon: G.curve, run: function (){ openPanel('overlaydistort'); }, disabled: !isO || !!selGen() },   // Naki:overlay-distort
         { id: 'edOverlayDup', label: 'Duplicate', icon: G.dup, run: duplicateSel, disabled: !isO },
         { id: 'edOverlayDel', label: 'Delete', icon: G.trash, run: deleteSel, disabled: !isO }
       ];
@@ -1627,6 +1632,19 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(sliderRow('Isolate', 0, 100, 5, Math.round(cur * 100), pct, null, function (v){ set(v / 100); }));
       body.appendChild(mk('div', 'ed-hint', 'Keeps the speech range, takes steady noise out and closes the gaps between words. It is a filter, not AI: music playing over a voice is reduced, not removed. Made when you export; the preview plays the original.'));
     } },
+    place: { title: 'Position', build: function (body){   // Naki:free-transform
+      var c = needPicture(body); if (!c) return;
+      if (c.type !== 'video' && c.type !== 'freeze'){ body.appendChild(mk('div', 'ed-hint', 'Pick a picture clip.')); return; }
+      var pl = Object.assign({ scale: 1, x: 0, y: 0, rot: 0 }, c.place || {}), set = function (o){ return P.setPlace(E.hist.cur, c.id, o); };
+      body.appendChild(sliderRow('Scale', 10, 300, 1, Math.round(pl.scale * 100), pct, function (v){ live(set({ scale: v / 100 })); }, function (v){ commit(set({ scale: v / 100 })); }));
+      body.appendChild(sliderRow('Left / right', -100, 100, 1, Math.round(pl.x * 100), function (v){ return v + '%'; }, function (v){ live(set({ x: v / 100 })); }, function (v){ commit(set({ x: v / 100 })); }));
+      body.appendChild(sliderRow('Up / down', -100, 100, 1, Math.round(pl.y * 100), function (v){ return v + '%'; }, function (v){ live(set({ y: v / 100 })); }, function (v){ commit(set({ y: v / 100 })); }));
+      body.appendChild(sliderRow('Rotate', -180, 180, 1, Math.round(pl.rot), function (v){ return v + '\u00b0'; }, function (v){ live(set({ rot: v })); }, function (v){ commit(set({ rot: v })); }));
+      body.appendChild(actions([
+        { id: 'edPlaceReset', label: 'Reset', run: function (){ commit(set({ scale: 1, x: 0, y: 0, rot: 0 })); } },
+        { id: 'edPlaceAll', label: 'Apply to all', run: function (){ commit(P.setPlace(E.hist.cur, null, pl)); toast('This position is on every clip now.'); } }]));
+      body.appendChild(mk('div', 'ed-hint', 'Moves, shrinks and turns the whole picture inside the frame; the background shows around it. Zoom, Crop and Rotate (90\u00b0) still work inside the picture. With a Crop on, the preview turns around a different point; the exported video is right.'));
+    } },
     fade: { title: 'Fade', build: function (body){
       var c = needPicture(body); if (!c) return;
       var keys = [{ key: 'vFadeIn', label: 'Fade in' }, { key: 'vFadeOut', label: 'Fade out' }], cur = chipKey('fade', keys, 'vFadeIn'), half = Math.min(1500, Math.floor(c.dur / 2));
@@ -1957,8 +1975,11 @@ crop: { title: 'Crop', build: function (body){
         { key: 'brightness', label: 'Brightness', min: 40, max: 160 }, { key: 'contrast', label: 'Contrast', min: 40, max: 160 },
         { key: 'saturate', label: 'Colour', min: 0, max: 200 }, { key: 'warmth', label: 'Warmth', min: -100, max: 100 },
         { key: 'sharpen', label: 'Sharpen', min: 0, max: 100 }, { key: 'vignette', label: 'Vignette', min: 0, max: 100 },
-        { key: 'matte', label: 'Faded', min: 0, max: 100 }];
-      var cur = chipKey('overlayadjust', DEF, 'brightness'), d = DEF.filter(function (o){ return o.key === cur; })[0], kfOk = cur !== 'sharpen', prop = 'lk_' + cur;
+        { key: 'matte', label: 'Faded', min: 0, max: 100 },
+        { key: 'highlights', label: 'Highlights', min: -100, max: 100 }, { key: 'shadows', label: 'Shadows', min: -100, max: 100 }, { key: 'whites', label: 'Whites', min: -100, max: 100 },
+        { key: 'blacks', label: 'Blacks', min: -100, max: 100 }, { key: 'brilliance', label: 'Brilliance', min: -100, max: 100 }, { key: 'tint', label: 'Tint', min: -100, max: 100 },
+        { key: 'hue', label: 'Hue', min: -100, max: 100 }, { key: 'clarity', label: 'Clarity', min: 0, max: 100 }, { key: 'grain', label: 'Grain', min: 0, max: 100 }];   // Naki:overlay-adjust
+      var cur = chipKey('overlayadjust', DEF, 'brightness'), d = DEF.filter(function (o){ return o.key === cur; })[0], kfOk = !!(NANIM.RANGE && NANIM.RANGE.overlay && NANIM.RANGE.overlay['lk_' + cur]), prop = 'lk_' + cur;
       var val = kfOk ? NANIM.valueOf(c, 'overlay', prop, rel) : ((P.clipLook(c) || {})[cur] || 0);
       var one = function (v){ if (kfOk) return P.setAnimated(E.hist.cur, c.id, prop, v / 100, relNow(c)); var o = {}; o[cur] = v / 100; return P.setOverlayLook(E.hist.cur, c.id, o); };
       body.appendChild(chips(DEF, cur, pickChip('overlayadjust')));
@@ -1973,10 +1994,10 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(row);
       var lkKeys = Object.keys(c.kf || {}).filter(function (k){ return k.indexOf('lk_') === 0; });
       var clearKf = function (q0){ var q = q0; lkKeys.forEach(function (k){ q = P.clearKeyframes(q, c.id, k, relNow(c)); }); return q; };
-      var acts = [{ id: 'edOvAdjReset', label: 'Reset', run: function (){ commit(P.setOverlayLook(clearKf(E.hist.cur), c.id, { brightness: 1, contrast: 1, saturate: 1, warmth: 0, sharpen: 0, vignette: 0, matte: 0 })); } }];
+      var acts = [{ id: 'edOvAdjReset', label: 'Reset', run: function (){ commit(P.setOverlayLook(clearKf(E.hist.cur), c.id, { brightness: 1, contrast: 1, saturate: 1, warmth: 0, sharpen: 0, vignette: 0, matte: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0, brilliance: 0, tint: 0, hue: 0, clarity: 0, grain: 0 })); } }];
       if (lkKeys.length) acts.push({ id: 'edOvAdjKfClear', label: 'Clear keyframes', run: function (){ commit(clearKf(E.hist.cur)); } });
       body.appendChild(actions(acts));
-      body.appendChild(mk('div', 'ed-hint', 'The diamond keys the slider you are on, so the look can change over time. Sharpen is made when you export; the preview shows the original.'));
+      body.appendChild(mk('div', 'ed-hint', 'The diamond keys the slider you are on, so the look can change over time. Sharpen, Clarity and Grain are made when you export; the preview shows the original. Brightness, Contrast, Colour, Warmth, Vignette and Faded can be keyed.'));
     } },
     overlayfade: { title: 'Fade', build: function (body){   // Naki:overlay-look
       var c = selOverlay(); if (!c){ body.appendChild(mk('div', 'ed-hint', 'Tap an overlay on the timeline or the picture first.')); return; }
@@ -2006,7 +2027,7 @@ crop: { title: 'Crop', build: function (body){
       var c = selOverlay(); if (!c || c.gen || !NPR){ body.appendChild(mk('div', 'ed-hint', 'Tap a picture or video overlay on the timeline first.')); return; }
       var key = E.chip.ovFilterKey || 'none', amt = E.chip.ovFilterAmt != null ? E.chip.ovFilterAmt : 100;
       var clearKf = function (q0){ var q = q0; Object.keys(c.kf || {}).forEach(function (k){ if (k.indexOf('lk_') === 0) q = P.clearKeyframes(q, c.id, k, relNow(c)); }); return q; };
-      var set = function (k, a){ return P.setOverlayLook(clearKf(E.hist.cur), c.id, NPR.apply(k, a / 100)); };
+      var set = function (k, a){ return P.setOverlayLook(clearKf(E.hist.cur), c.id, presetPatch(k, a / 100)); };
       body.appendChild(chips(NPR.LIST, key, function (k){ E.chip.ovFilterKey = k; commit(set(k, k === 'none' ? 0 : amt)); }));
       if (key !== 'none') body.appendChild(sliderRow('Intensity', 0, 100, 5, amt, pct, function (v){ live(set(key, v)); }, function (v){ E.chip.ovFilterAmt = v; commit(set(key, v)); }));
       body.appendChild(mk('div', 'ed-hint', 'A filter sets this overlay\'s Adjust sliders (and clears their keyframes). Fine-tune them under Adjust.'));
@@ -2024,6 +2045,33 @@ crop: { title: 'Crop', build: function (body){
       if (sel){ var setS = function (v){ return P.setOverlayEffect(E.hist.cur, c.id, sel, v / 100); }; body.appendChild(sliderRow('Strength', 0, 100, 5, Math.round(on[sel] * 100), pct, function (v){ live(setS(v)); }, function (v){ commit(setS(v)); })); }
       if (list.length) body.appendChild(actions([{ id: 'edOvFxClear', label: 'Remove all', run: function (){ var q = E.hist.cur; list.forEach(function (x){ q = P.setOverlayEffect(q, c.id, x.fx, null); }); E.chip.ovFx = null; commit(q); } }]));
       body.appendChild(mk('div', 'ed-hint', 'Tap an effect to add it, tap it again to pick it, and once more to take it off. Effects last as long as the overlay. The preview does not show Film grain, and a project with an effect is exported with ffmpeg (a little slower).'));
+    } },
+    overlayafx: { title: 'Voice effects', build: function (body){   // Naki:overlay-audio: the Sound FX of a sound clip, on a video overlay's own sound
+      var c = selOverlay(); if (!c || c.gen || c.type !== 'video'){ body.appendChild(mk('div', 'ed-hint', 'Tap a video overlay on the timeline first.')); return; }
+      var a = Object.assign({ bass: 0, mid: 0, treble: 0, pitch: 0, echo: 0, normalize: false }, c.afx || {});
+      var set = function (patch){ var q = P.setOverlayAfx(E.hist.cur, c.id, patch); if (q === E.hist.cur) renderDock(); else commit(q); };
+      var keys = [{ key: 'bass', label: 'Bass' }, { key: 'mid', label: 'Mid' }, { key: 'treble', label: 'Treble' }, { key: 'pitch', label: 'Pitch' }, { key: 'echo', label: 'Echo' }], cur = chipKey('overlayafx', keys, 'bass');
+      body.appendChild(chips(AFX_PRESETS, null, function (k){ var p = AFX_PRESETS.filter(function (x){ return x.key === k; })[0]; if (p) set(p.v); }));
+      body.appendChild(chips(keys, cur, pickChip('overlayafx')));
+      var one = function (v){ var patch = {}; patch[cur] = cur === 'echo' ? v / 100 : v; set(patch); };
+      if (cur === 'echo') body.appendChild(sliderRow('Echo', 0, 100, 5, Math.round(a.echo * 100), pct, null, one));
+      else if (cur === 'pitch') body.appendChild(sliderRow('Pitch', -12, 12, 1, a.pitch, function (v){ return (v > 0 ? '+' : '') + v + ' st'; }, null, one));
+      else body.appendChild(sliderRow(cur === 'bass' ? 'Bass' : cur === 'mid' ? 'Mid' : 'Treble', -12, 12, 1, a[cur], function (v){ return (v > 0 ? '+' : '') + v + ' dB'; }, null, one));
+      body.appendChild(actions([{ id: 'edOvAfxNorm', label: a.normalize ? 'Even out loudness: on' : 'Even out loudness: off', on: !!a.normalize, run: function (){ set({ normalize: !a.normalize }); } }, { id: 'edOvAfxReset', label: 'Reset', run: function (){ set({ bass: 0, mid: 0, treble: 0, pitch: 0, echo: 0, normalize: false, isolate: 0 }); } }]));
+      body.appendChild(mk('div', 'ed-hint', 'An overlay is silent until you raise its Volume. The preview plays the sound without these effects; the exported video has them (it is exported with ffmpeg, a little slower).'));
+    } },
+    overlaydistort: { title: 'Distort', build: function (body){   // Naki:overlay-distort: tilt (3D) and corner pin
+      var c = selOverlay(); if (!c || c.gen){ body.appendChild(mk('div', 'ed-hint', 'Tap a picture or video overlay on the timeline first.')); return; }
+      var D = c.dist || {}, deg = function (v){ return v + '\u00b0'; };
+      var DEF = [{ key: 'tx', label: 'Tilt left / right', min: -70, max: 70, k: 1, f: deg }, { key: 'ty', label: 'Tilt up / down', min: -70, max: 70, k: 1, f: deg },
+        { key: 'tlx', label: 'Top-left \u2194', min: -50, max: 50, k: 100 }, { key: 'tly', label: 'Top-left \u2195', min: -50, max: 50, k: 100 }, { key: 'trx', label: 'Top-right \u2194', min: -50, max: 50, k: 100 }, { key: 'try', label: 'Top-right \u2195', min: -50, max: 50, k: 100 },
+        { key: 'brx', label: 'Bottom-right \u2194', min: -50, max: 50, k: 100 }, { key: 'bry', label: 'Bottom-right \u2195', min: -50, max: 50, k: 100 }, { key: 'blx', label: 'Bottom-left \u2194', min: -50, max: 50, k: 100 }, { key: 'bly', label: 'Bottom-left \u2195', min: -50, max: 50, k: 100 }];
+      var cur = chipKey('overlaydistort', DEF, 'tx'), d = DEF.filter(function (o){ return o.key === cur; })[0];
+      var one = function (v){ var o = {}; o[cur] = v / d.k; return P.setOverlayDist(E.hist.cur, c.id, o); };
+      body.appendChild(chips(DEF, cur, pickChip('overlaydistort')));
+      body.appendChild(sliderRow(d.label, d.min, d.max, 1, Math.round((D[cur] || 0) * d.k), d.f || pct, function (v){ live(one(v)); }, function (v){ commit(one(v)); }));
+      body.appendChild(actions([{ id: 'edOvDistReset', label: 'Reset', run: function (){ commit(P.setOverlayDist(E.hist.cur, c.id, { reset: true })); } }]));
+      body.appendChild(mk('div', 'ed-hint', 'Tilt turns the overlay in 3D. A corner pin moves one corner of the picture to make a shape (a screen on a wall, a card standing up).' + (c.crop ? ' With Crop on, the shape shows only in the exported video.' : '') + ' A project with a distorted overlay is exported with ffmpeg (a little slower).'));
     } },
     overlayvol: { title: 'Volume', build: function (body){   // Naki:overlay-rest
       var c = selOverlay(); if (!c || c.type !== 'video' || c.gen){ body.appendChild(mk('div', 'ed-hint', 'Tap a video overlay on the timeline first.')); return; }
@@ -2130,6 +2178,11 @@ crop: { title: 'Crop', build: function (body){
       body.appendChild(chips(NFX.gen.SPOTS, null, function (k){ addGenHere({ kind: 'spotlight', shape: k }); }));
       body.appendChild(mk('div', 'ed-hint', 'Darkens everything except one spot. With the spotlight selected, drag on the picture to move the spot.'));
     } },
+    leakpick: { title: 'Light leaks', build: function (body){   // Naki:overlay-leaks
+      if (!NFX || !NFX.gen || !NFX.gen.LEAKS){ body.appendChild(mk('div', 'ed-hint', 'Light leaks are not available here.')); return; }
+      body.appendChild(chips(NFX.gen.LEAKS, null, function (k){ addGenHere({ kind: 'leak', leak: k }); }));
+      body.appendChild(mk('div', 'ed-hint', 'A light leak goes over the whole picture for 4 seconds from the playhead, lit with Screen so only the glow shows. Drag its end to make it shorter, or tap it to change the colour, mirror it or set its opacity.'));
+    } },
     framepick: { title: 'Frames', build: function (body){
       if (!NFX || !NFX.gen){ body.appendChild(mk('div', 'ed-hint', 'Frames are not available here.')); return; }
       var fcats = []; NFX.gen.FRAMES.forEach(function (f){ var c = f.cat || 'Classic'; if (fcats.indexOf(c) < 0) fcats.push(c); });
@@ -2148,6 +2201,10 @@ crop: { title: 'Crop', build: function (body){
       } else if (g.kind === 'arrow') keys = [{ key: 'style', label: 'Style' }, { key: 'color', label: 'Colour' }, { key: 'thick', label: 'Thickness' }, { key: 'ar', label: 'Height' }, { key: 'curve', label: 'Curve' }];
       else if (g.kind === 'spotlight') keys = [{ key: 'shape', label: 'Shape' }, { key: 'size', label: 'Size' }, { key: 'stretch', label: 'Wide / tall' }, { key: 'dim', label: 'Darkness' }, { key: 'feather', label: 'Soft edge' },
         { key: 'cx', label: 'Left / right' }, { key: 'cy', label: 'Up / down' }, { key: 'rot', label: 'Turn' }];
+      else if (g.kind === 'leak'){   // Naki:overlay-leaks
+        var texLeak = ['dust', 'grain', 'scratches'].indexOf(g.leak) >= 0;
+        keys = [{ key: 'leak', label: 'Light' }].concat(texLeak ? [{ key: 'seed', label: 'Shuffle' }] : [{ key: 'hue', label: 'Colour shift' }], [{ key: 'flip', label: 'Mirror' }, { key: 'opacity', label: 'Opacity' }]);
+      }
       else keys = [{ key: 'frame', label: 'Frame' }, { key: 'color', label: 'Colour' }, { key: 'width', label: 'Width' }, { key: 'opacity', label: 'Opacity' }, { key: 'anim', label: 'Animate' }];
       if (g.kind === 'shape' || g.kind === 'arrow') ['size', 'rot', 'opacity', 'x', 'y'].forEach(function (k){ keys.push({ key: k, label: KF_LABEL[k] }); });
       var cur = chipKey('genedit', keys, keys[0].key);
@@ -2191,6 +2248,10 @@ crop: { title: 'Crop', build: function (body){
         body.appendChild(chips(P.FRAME_ANIMS, fa.key, function (k){ commit(P.setFrameAnim(E.hist.cur, c.id, k, fa.speed)); }));
         if (fa.key !== 'none' && fa.key.indexOf('fade') !== 0) body.appendChild(chips([{ key: 'slow', label: 'Slow' }, { key: 'normal', label: 'Normal' }, { key: 'fast', label: 'Fast' }], fa.speed, function (k){ commit(P.setFrameAnim(E.hist.cur, c.id, fa.key, k)); }));
       }
+      else if (kc === 'leak:leak') body.appendChild(chips(GN.LEAKS, g.leak, function (k){ commit(gp({ leak: k })); }));   // Naki:overlay-leaks
+      else if (kc === 'leak:hue') body.appendChild(sliderRow('Colour shift', -180, 180, 5, g.hue || 0, deg, function (v){ live(gp({ hue: v })); }, function (v){ commit(gp({ hue: v })); }));
+      else if (kc === 'leak:flip') body.appendChild(actions([{ id: 'edLeakFlip', label: g.flip ? 'Mirrored: on' : 'Mirrored: off', on: !!g.flip, run: function (){ commit(gp({ flip: !g.flip })); } }]));
+      else if (kc === 'leak:seed') body.appendChild(actions([{ id: 'edLeakSeed', label: 'Shuffle the specks', run: function (){ commit(gp({ seed: 1 + Math.floor(Math.random() * 9998) })); } }]));
       else if (kc === 'frame:color') col('Colour', 'color', '#ffffff');
       else if (kc === 'frame:width') sg('Width', 'width', 2, 30, 1);
       else {   // size, turn, opacity and position of a shape or an arrow, and the opacity of a frame: with keyframes, like any overlay
@@ -2520,7 +2581,7 @@ crop: { title: 'Crop', build: function (body){
     });
   }
   // Naki:flat-edit: the Edit row, CapCut style: the tools used most in one row, the rest in the More sheet. (The old tab version stays above, unused.)
-  var FLAT_MAIN = ['edSplit', 'edSpeed', 'edAnimate', 'edVolume', 'edAdjust', 'edFilters', 'edEffects', 'edOpacity', 'edCrop', 'edRotate', 'edFlip', 'edReverse', 'edFreeze', 'edReplace', 'edDuplicate', 'edToOverlay', 'edDelete'];
+  var FLAT_MAIN = ['edSplit', 'edSpeed', 'edAnimate', 'edVolume', 'edAdjust', 'edFilters', 'edEffects', 'edOpacity', 'edCrop', 'edRotate', 'edFlip', 'edPlace', 'edReverse', 'edFreeze', 'edReplace', 'edDuplicate', 'edToOverlay', 'edDelete'];
   E.flatEdit = true;
   ROWS.edit = function (){
     var by = {}; ROWS.editAll().forEach(function (it){ by[it.id] = it; });
@@ -2586,7 +2647,7 @@ crop: { title: 'Crop', build: function (body){
     : ['edAddMusic', 'edSfx', 'edVoiceOver', 'edTts', 'edBeatsA', 'edDuck', 'edSmartCutA', 'edSilence']; });
   flatRow('overlay', function (f){ return (f && f.track.kind === 'overlay')
     ? ['edOverlayAddMore', 'edOverlaySplit', 'edOverlayVolume', 'edOverlaySpeed', 'edOverlayAnim', 'edOverlayAdjust', 'edOverlayOpacity', 'edOverlayCrop', 'edOverlayMask', 'edOverlayRemoveBg', 'edOverlayChroma', 'edOverlayDup', 'edOverlayDel']
-    : ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddDraw', 'edOverlayFromMain']; });
+    : ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddLeak', 'edAddDraw', 'edOverlayFromMain']; });
   ROWS.marker = function (){
     var has = !!(NMK && NMK.list(E.hist.cur).length), cm = curMarker();
     return [
@@ -2832,18 +2893,18 @@ crop: { title: 'Crop', build: function (body){
   } };
 
   /* ---------- scopes and the eyedropper ---------- */
-  var NSC = (typeof module !== 'undefined' && module.exports) ? require('./scopes.js') : (typeof window !== 'undefined' ? window.NakiScopes : null);
+  var NScope = (typeof module !== 'undefined' && module.exports) ? require('./scopes.js') : (typeof window !== 'undefined' ? window.NakiScopes : null);
   G.scopes = svg('<path d="M3 20h18M5 20V12M9 20V6M13 20V10M17 20V4"/>');
   // The frame at the playhead, with the colour look, as a small picture; the scope is worked out from it.
   function drawScopesNow(){
-    var m = E.hooks && E.hooks.movie, cv = E.scopeCv; if (!NSC || !m || !cv || !m.videoWidth || m.readyState < 2) return;
+    var m = E.hooks && E.hooks.movie, cv = E.scopeCv; if (!NScope || !m || !cv || !m.videoWidth || m.readyState < 2) return;
     var sc = E.scopeSrc || (E.scopeSrc = document.createElement('canvas')); sc.width = 160; sc.height = Math.max(2, Math.round(160 * m.videoHeight / m.videoWidth));
     var g = sc.getContext('2d', { willReadFrequently: true });
     try { g.filter = String(E.lastFilter || 'none').replace(/url\([^)]*\)\s*/g, '').trim() || 'none'; } catch (e) {}
     g.drawImage(m, 0, 0, sc.width, sc.height); try { g.filter = 'none'; } catch (e) {}
     var px; try { px = g.getImageData(0, 0, sc.width, sc.height); } catch (e) { return; }
-    var a = NSC.analyze(px.data, sc.width, sc.height), type = E.chip.scopes || 'hist', c = cv.getContext('2d');
-    if (type === 'hist') NSC.drawHistogram(c, a, cv.width, cv.height); else NSC.drawWaveform(c, a, cv.width, cv.height, type === 'parade' ? 'parade' : 'luma');
+    var a = NScope.analyze(px.data, sc.width, sc.height), type = E.chip.scopes || 'hist', c = cv.getContext('2d');
+    if (type === 'hist') NScope.drawHistogram(c, a, cv.width, cv.height); else NScope.drawWaveform(c, a, cv.width, cv.height, type === 'parade' ? 'parade' : 'luma');
   }
   function syncScopes(){
     if (E.panel !== 'scopes' || !E.scopeCv || !E.scopeCv.parentNode) return;
@@ -2851,7 +2912,7 @@ crop: { title: 'Crop', build: function (body){
     drawScopesNow();
   }
   PANELS.scopes = { title: 'Scopes', build: function (body){
-    if (!NSC){ body.appendChild(mk('div', 'ed-hint', 'Scopes are not loaded. Add <script src="scopes.js"></script> to index.html, before editor.js.')); return; }
+    if (!NScope){ body.appendChild(mk('div', 'ed-hint', 'Scopes are not loaded. Add <script src="scopes.js"></script> to index.html, before editor.js.')); return; }
     var types = [{ key: 'hist', label: 'Histogram' }, { key: 'wave', label: 'Waveform' }, { key: 'parade', label: 'RGB parade' }], cur = chipKey('scopes', types, 'hist');
     body.appendChild(chips(types, cur, pickChip('scopes')));
     var cv = mk('canvas', 'ed-scopecv'); cv.width = 320; cv.height = 140; E.scopeCv = cv; E.scopeAt = 0; body.appendChild(cv);
@@ -3489,7 +3550,6 @@ crop: { title: 'Crop', build: function (body){
   // Naki:overlay-rest
   function reverseOverlaySel(){
     var c = selOverlay(); if (!c || c.type !== 'video' || c.gen){ toast('Tap a video overlay first.'); return; }
-    if (c.cut){ toast('Switch off Remove BG first: a cut-out overlay cannot be reversed.', 5000); return; }
     var wasRev = !!c.reverse; commit(P.setOverlayReverse(E.hist.cur, c.id)); toast(wasRev ? 'Plays forwards again.' : 'Reversing... the preview plays it smoothly in a moment.', 5000);
     var nfo = P.findClip(E.hist.cur, c.id); if (nfo) revCopy(nfo.clip);   // Naki:reverse-preview
   }
@@ -3565,6 +3625,16 @@ crop: { title: 'Crop', build: function (body){
   }
   // Naki:overlay-toolbar: after an overlay is added or converted, show its tool row (CapCut style), never a panel
   function showOverlayTools(){ E.tool = 'overlay'; E.panel = null; E.autoDock = false; renderDock(); }
+  // Naki:overlay-audio: Detach audio. The sound of a video overlay becomes its own clip on the movie sound line.
+  function detachOverlayAudioSel(){
+    var c = selOverlay(); if (!c || c.gen || c.type !== 'video'){ toast('Tap a video overlay first.'); return; }
+    var gf = E.hooks.getAssetFile ? E.hooks.getAssetFile(c.asset) : null;
+    if (!gf || !E.hooks.setVideoFile){ toast('That video file is not available here.'); return; }
+    pause(); var out = {}, q = P.detachOverlayAudio(E.hist.cur, c.id, out);
+    if (q === E.hist.cur){ toast('The movie sound line is locked or already has sound there. Make room and try again.', 6000); return; }
+    E.hooks.setVideoFile(out.asset, gf); commit(q);
+    toast('The sound is now its own clip on the movie sound line. Tap it to change volume, speed or effects.', 6000);
+  }
   function addOverlayFromFile(){
     if (!E.hooks.pickOverlay || !E.hooks.setOverlayFile){ toast('Overlays are not available here.'); return; }
     pause();
@@ -3598,7 +3668,9 @@ crop: { title: 'Crop', build: function (body){
       d.style.left = (s.x * 100) + '%'; d.style.top = (s.y * 100) + '%'; d.style.width = (s.size * 100 / (cr ? cr.w : 1)) + '%';
       d.style.transform = 'translate(-50%,-50%) rotate(' + s.rot + 'deg)' + (cr ? ' translate(' + ((c.flip ? ccx - 0.5 : 0.5 - ccx) * 100) + '%,' + ((0.5 - ccy) * 100) + '%)' : '') + (c.flip ? ' scaleX(-1)' : ''); d.style.opacity = String(s.opacity * ovFadeLevel(c, E.t - c.start));   // Naki:overlay-tools, Naki:overlay-look
       var lkn = NANIM.overlayLook(c, E.t - c.start); d.style.filter = lkn ? ('brightness(' + lkn.brightness + ') contrast(' + lkn.contrast + ') saturate(' + lkn.saturate + ')') : '';   // Naki:overlay-keyframes
+      var xf = ovExtraFilter(c, lkn); if (xf.trim()) d.style.filter = (d.style.filter ? d.style.filter + ' ' : '') + xf.trim();   // Naki:overlay-adjust
       applyOverlayDeco(d, c, s, layer);   // Naki:overlay-deco
+      applyOverlayDist(d, c, s, layer);   // Naki:overlay-distort
       applyOverlayEffects(d, c);   // Naki:overlay-effects
       if (!isImg && !c.gen){ var rt = c.speed || 1; if (d.playbackRate !== rt) d.playbackRate = rt; }
       applyOverlayFx(d, c);
@@ -3621,7 +3693,7 @@ crop: { title: 'Crop', build: function (body){
       }
     });
     Object.keys(E.overlayEls).forEach(function (id){   // Naki:overlay-playback
-      if (!want[id]){ var d = E.overlayEls[id]; try { if (d.pause) d.pause(); } catch (e) {} if (d._cv) d._cv.remove(); d.remove(); delete E.overlayEls[id]; }
+      if (!want[id]){ var d = E.overlayEls[id]; try { if (d.pause) d.pause(); } catch (e) {} if (d._cv) d._cv.remove(); d.remove(); delete E.overlayEls[id]; if (E.ovSvg && E.ovSvg[id]){ E.ovSvg[id].svg.remove(); delete E.ovSvg[id]; } }   // Naki:overlay-adjust
     });
   }
   // The blend mode, the mask and the chroma key of an overlay, on the preview. With a mask or a key, the picture or video is drawn on a canvas laid exactly
@@ -3663,6 +3735,35 @@ crop: { title: 'Crop', build: function (body){
     if (r.flash) fl += ' brightness(' + (1 + r.flash * 1.5).toFixed(3) + ')';
     if (fl.trim()) d.style.filter = (d.style.filter ? d.style.filter + ' ' : '') + fl.trim();
   }
+  // Naki:overlay-adjust: the tone sliders (Highlights, Shadows, Whites, Blacks, Brilliance), Tint and Hue of one overlay on the preview. The tone curve and the tint go through
+  // a small SVG filter of the overlay's own (the picture line uses one shared filter); hue is a CSS hue turn. Returns the filter text to add, or ''.
+  function ovExtraFilter(c, look){
+    var u = E.ui, NSV = 'http://www.w3.org/2000/svg'; E.ovSvg = E.ovSvg || {};
+    var rec = E.ovSvg[c.id];
+    if (!look || !NL2){ if (rec){ rec.svg.remove(); delete E.ovSvg[c.id]; } return ''; }
+    var tone = NL2.previewTone(look).join(' '), plain = NL2.previewTone(null).join(' '), tint = NL2.previewTint(look), hue = NL2.previewHue(look);
+    if (tone === plain && !tint){ if (rec){ rec.svg.remove(); delete E.ovSvg[c.id]; } return hue; }
+    if (!rec){
+      var svg = document.createElementNS(NSV, 'svg'), fl = document.createElementNS(NSV, 'filter'), ct = document.createElementNS(NSV, 'feComponentTransfer'), cm = document.createElementNS(NSV, 'feColorMatrix'), fn = [];
+      svg.setAttribute('width', '0'); svg.setAttribute('height', '0'); svg.style.position = 'absolute'; fl.setAttribute('id', 'ovx_' + c.id);
+      ['R', 'G', 'B'].forEach(function (ch){ var f = document.createElementNS(NSV, 'feFunc' + ch); f.setAttribute('type', 'table'); ct.appendChild(f); fn.push(f); });
+      cm.setAttribute('type', 'matrix'); fl.appendChild(ct); fl.appendChild(cm); svg.appendChild(fl); u.stage.appendChild(svg);
+      rec = E.ovSvg[c.id] = { svg: svg, fn: fn, cm: cm, tone: null, tint: null };
+    }
+    if (rec.tone !== tone){ rec.fn.forEach(function (f){ f.setAttribute('tableValues', tone); }); rec.tone = tone; }
+    if (rec.tint !== tint){
+      var m = /rgb\((\d+),(\d+),(\d+)\)/.exec(tint || ''), r = m ? m[1] / 255 : 1, g = m ? m[2] / 255 : 1, b = m ? m[3] / 255 : 1;
+      rec.cm.setAttribute('values', r.toFixed(3) + ' 0 0 0 0 0 ' + g.toFixed(3) + ' 0 0 0 0 0 ' + b.toFixed(3) + ' 0 0 0 0 0 1 0'); rec.tint = tint;
+    }
+    return 'url(#ovx_' + c.id + ') ' + hue;
+  }
+  // Naki:overlay-distort: the four-corner shape of an overlay on the preview (a CSS 3D matrix on top of its own move and turn). The sizes use the same box as the export.
+  function applyOverlayDist(d, c, s, layer){
+    if (!c.dist || c.gen || c.crop || !NANIM || !NANIM.homography) return;
+    var a = E.proj.assets[c.asset] || {}, asp = a.w > 0 && a.h > 0 ? a.h / a.w : 9 / 16, w = (layer.clientWidth || 0) * s.size, h = w * asp; if (!(w > 0)) return;
+    var q = NANIM.overlayQuad(c.dist, w, h), H = NANIM.homography([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], q); if (!H) return;
+    d.style.transform += ' matrix3d(' + [H[0], H[3], 0, H[6], H[1], H[4], 0, H[7], 0, 0, 1, 0, H[2], H[5], 0, H[8]].map(function (v){ return (+v).toFixed(6); }).join(',') + ')';
+  }
   function keyOverlayFrame(d){
     var cv = d._cv; if (!cv || !NFX || !(d._ch || d._mk || d._ct || d._lx)) return;
     var w = d.videoWidth || d.naturalWidth || (d.getContext ? d.width : 0), h = d.videoHeight || d.naturalHeight || (d.getContext ? d.height : 0); if (!w || !h) return;
@@ -3678,14 +3779,15 @@ crop: { title: 'Crop', build: function (body){
       var rv = rbgViewFor(cv.dataset.id), og = null;
       try {
         if (rv === 'overlay'){ og = d._rvc || (d._rvc = document.createElement('canvas')); og.width = cv.width; og.height = cv.height; og.getContext('2d').drawImage(cv, 0, 0); }
-        NMT.cutInto(cv.getContext('2d'), cv.width, cv.height, d._ct.m, d.tagName === 'VIDEO' ? d.currentTime * 1000 : 0, d._ct.o, function (w, h){ var c2 = document.createElement('canvas'); c2.width = w; c2.height = h; return c2; }, (!!E.playing && !(window.NakiRefine && window.NakiRefine.refineWhilePlaying)));
+        NMT.cutInto(cv.getContext('2d'), cv.width, cv.height, d._ct.m, d._rvMs != null ? d._rvMs : d.tagName === 'VIDEO' ? d.currentTime * 1000 : 0, d._ct.o, function (w, h){ var c2 = document.createElement('canvas'); c2.width = w; c2.height = h; return c2; }, (!!E.playing && !(window.NakiRefine && window.NakiRefine.refineWhilePlaying)));
         if (rv) rbgViewPost(cv.getContext('2d'), cv.width, cv.height, rv, og);
       } catch (e) {}
     }
   }
   function applyOverlayFx(d, c){
     var show = d, ch = NFX && c.chroma ? NFX.cleanChroma(c.chroma) : null, mkk = NFX && c.mask ? NFX.cleanMask(NANIM.maskAt(c.mask, c.kf, E.t - c.start)) : null;
-    var ct = NMT && c.cut ? NMT.cleanCut(c.cut) : null, mm = ct ? matteOf(c) : null; d._ct = ct && mm ? { m: mm, o: ct } : null;   // Naki:video-cutout
+    var ct = NMT && c.cut ? NMT.cleanCut(c.cut) : null, mm = ct ? matteOf(c) : null; d._ct = ct && mm ? { m: mm, o: ct } : null;
+    d._rvMs = c.reverse && c.type === 'video' ? (c.in || 0) + (c.dur - (E.t - c.start)) * (c.speed || 1) : null;   // Naki:video-cutout
     var LKx = typeof window !== 'undefined' ? window.NakiLook : null; var lkn2 = NANIM.overlayLook(c, E.t - c.start); d._lx = (LKx && lkn2 && (lkn2.warmth || lkn2.matte || lkn2.vignette)) ? lkn2 : null;   // Naki:overlay-keyframes   // Naki:overlay-look
     if (ch || mkk || d._ct || d._lx){
       var cv = d._cv;
@@ -3856,6 +3958,11 @@ crop: { title: 'Crop', build: function (body){
       if (ct.bg && ct.bg.type === 'color'){ g2.fillStyle = ct.bg.color; g2.fillRect(0, 0, cw, chh); }
       else if (ct.bg && ct.bg.type === 'blur'){ g2.save(); g2.filter = 'blur(' + Math.round(chh * (0.012 + (ct.bg.amount == null ? 50 : ct.bg.amount) / 100 * 0.04)) + 'px)'; g2.drawImage(el, 0, 0, cw, chh); g2.restore(); }
       else if (ct.bg && ct.bg.type === 'image'){ var cbm = cutBgBitmap(ct.bg.img); if (cbm){ var csc = Math.max(cw / cbm.width, chh / cbm.height), cdw = cbm.width * csc, cdh = cbm.height * csc; g2.drawImage(cbm, (cw - cdw) / 2, (chh - cdh) / 2, cdw, cdh); } }   // Naki:video-bg
+      else if (ct.bg && ct.bg.type === 'video'){   // Naki:video-bg2: a looping video behind the person
+        var bva = E.proj && E.proj.assets && E.proj.assets[ct.bg.img], bvd = bva && bva.durMs > 0 ? bva.durMs : 0, bve = bvd ? cutBgVideoEl(ct.bg.img) : null;
+        if (bvd) syncCutBgVideo(ct.bg.img, bvd);
+        if (bve && bve.videoWidth){ var vsc = Math.max(cw / bve.videoWidth, chh / bve.videoHeight), vdw = bve.videoWidth * vsc, vdh = bve.videoHeight * vsc; g2.drawImage(bve, (cw - vdw) / 2, (chh - vdh) / 2, vdw, vdh); }
+      }
       g2.drawImage(tc, 0, 0);
       var rv = rbgViewFor(t.clip.id);   // Naki:mask-view
       if (rv){ var og = null; if (rv === 'overlay'){ og = u.rbgtmp || (u.rbgtmp = document.createElement('canvas')); og.width = cw; og.height = chh; og.getContext('2d').drawImage(el, 0, 0, cw, chh); } g2.clearRect(0, 0, cw, chh); g2.drawImage(tc, 0, 0); rbgViewPost(g2, cw, chh, rv, og); }
@@ -3879,7 +3986,7 @@ crop: { title: 'Crop', build: function (body){
   var _syncFx0 = syncFx; syncFx = function (){ var r = _syncFx0.apply(this, arguments); try { syncPicMask(); syncPicChroma(); } catch (e) {} return r; };
   var _syncOv0 = syncOverlays; syncOverlays = function (){ var r = _syncOv0.apply(this, arguments); try { syncMaskHandles(); syncPaintLayer(); syncRbgView(); } catch (e) {} return r; };
   var _renderDock0 = renderDock; renderDock = function (){ var r = _renderDock0.apply(this, arguments); try { syncMaskHandles(); syncPaintLayer(); syncRbgView(); } catch (e) {} return r; };
-  function pauseOverlays(){ Object.keys(E.overlayEls || {}).forEach(function (id){ try { if (E.overlayEls[id].pause) E.overlayEls[id].pause(); } catch (e) {} }); }
+  function pauseOverlays(){ Object.keys(E.overlayEls || {}).forEach(function (id){ try { if (E.overlayEls[id].pause) E.overlayEls[id].pause(); } catch (e) {} }); Object.keys(E.cutBgVid || {}).forEach(function (id){ try { E.cutBgVid[id].v.pause(); } catch (e) {} }); }   // Naki:video-bg2
   function removeOverlays(){ Object.keys(E.overlayEls || {}).forEach(function (id){ try { if (E.overlayEls[id].pause) E.overlayEls[id].pause(); } catch (e) {} if (E.overlayEls[id]._cv) E.overlayEls[id]._cv.remove(); E.overlayEls[id].remove(); }); E.overlayEls = {}; }
   function overlayDown(ev){
     var id = ev.currentTarget.dataset.id, f = P.findClip(E.proj, id); if (!f) return;
@@ -5027,7 +5134,7 @@ crop: { title: 'Crop', build: function (body){
   }
   // When a clip is selected, its own tools come first and the "add something" tools go to the end, so Edit is never hidden off to the right.
   (function (){
-    var CREATE = { overlay: ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddDraw'], sticker: ['edAddSticker'], fx: ['edAddFx'], text: ['edAddText', 'edTextTpl', 'edCaptions', 'edLyrics'] };
+    var CREATE = { overlay: ['edAddOverlay', 'edAddShape', 'edAddArrow', 'edAddSpot', 'edAddFrame', 'edAddLeak', 'edAddDraw'], sticker: ['edAddSticker'], fx: ['edAddFx'], text: ['edAddText', 'edTextTpl', 'edCaptions', 'edLyrics'] };
     var WHICH = { overlay: function (){ return selOverlay(); }, sticker: function (){ return selSticker(); }, fx: function (){ return selFx(); }, text: function (){ return selText(); } };
     Object.keys(CREATE).forEach(function (k){
       var orig = ROWS[k];
@@ -5409,6 +5516,11 @@ crop: { title: 'Crop', build: function (body){
     });
   }
   // CSS for a clip's zoom / turn / flip. Same order as the export: flip, turn, zoom into what you see.
+  // Naki:free-transform: the picture's free place (Edit > Position), put in front of its other transform. Origin = the middle of the picture, which is the middle of the frame.
+  function placeCss(pl){
+    var f = E.ui.picframe, W = (f && f.clientWidth) || 0, H = (f && f.clientHeight) || 0;
+    return 'translate(' + ((pl.x || 0) * W) + 'px,' + ((pl.y || 0) * H) + 'px) rotate(' + (pl.rot || 0) + 'deg) scale(' + (pl.scale || 1) + ')';
+  }
   function transformCss(t, aspect){
     if (!t) return '';
     var z = t.zoom || 1, rot = t.rot || 0, fit = (rot === 90 || rot === 270) ? Math.min(aspect, 1 / aspect) : 1;
@@ -5782,6 +5894,7 @@ crop: { title: 'Crop', build: function (body){
     else if (E.revShown){ E.revShown = false; if (!E.skipMsg) E.ui.stageMsg.textContent = ''; }
     var op = vc ? String(vc.opacity != null ? vc.opacity : 1) : '0';
     var tcss = vc ? (E.cropOn ? framePicture(null, em, null) : framePicture((vc.kf && NANIM) ? NANIM.pictureTransform(vc.transform, vc.kf, E.t - vc.start) : vc.transform, em, vc.crop)) : '';
+    if (vc && vc.place && !E.cropOn) tcss = placeCss(vc.place) + ' ' + tcss;   // Naki:free-transform
     if (tcss !== E.lastTransform){ em.style.transform = tcss; E.lastTransform = tcss; }
     if (css !== E.lastFilter){ em.style.filter = css; E.lastFilter = css; }
     if (op !== E.lastOpacity){ em.style.opacity = op; E.lastOpacity = op; }
@@ -6399,7 +6512,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     if (c.gen){ body.appendChild(mk('div', 'ed-hint', 'Shapes, arrows, spotlights and frames have no background to remove.')); return; }
     if (E.chip.rbgFor !== c.id){ E.chip.rbgFor = c.id; E.chip.rbgMode = E.chip.rbgMode || 'auto'; }
     var key = rbgKey(c), st = rbgSt(key), photo = rbgIsPhoto(c), video = c.type === 'video', mode = E.chip.rbgMode || 'auto';
-    var blocked = video && where !== 'pic' && !!(c.crop || c.reverse || (c.speed || 1) !== 1);
+    var blocked = false;
     var canAuto = (photo && !!NRB) || (video && !blocked && !!NMT), autoOn = photo ? !!c.rbg : !!c.cut;
     var whyNot = !photo && !video ? 'Auto removal works on photos and videos. For a paused picture of the movie, use Chroma key.'
       : blocked ? 'Auto removal follows the original video, so turn off Crop, Reverse and Speed on this overlay first. Chroma key still works.' : 'Tap Auto removal to find the person and remove the background.';
@@ -7124,7 +7237,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     if (E.chip.rbgFor !== c.id){ E.chip.rbgFor = c.id; E.chip.rbgMode = E.chip.rbgMode || 'auto'; }
     var key = rbgKey(c), st = rbgSt(key), photo = rbgIsPhoto(c), video = c.type === 'video', mode = E.chip.rbgMode || 'auto';
     var blankId = P.blankMatteOf(E.proj, c.asset || 'movie');
-    var blocked = video && where !== 'pic' && !!(c.crop || c.reverse || (c.speed || 1) !== 1);
+    var blocked = false;
     var can = (photo && !!NRB) || (video && !blocked && !!NMT);
     var autoOn = photo ? !!(c.rbg && c.rbg.auto !== false) : !!(c.cut && c.cut.m !== blankId);
     var hasCustom = photo ? !!(c.rbg && c.rbg.strokes && c.rbg.strokes.length) : !!(c.cut && c.cut.strokes && c.cut.strokes.length);
@@ -7214,14 +7327,14 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
           { id: 'edRbgRerun', label: 'Run again', run: function (){ rbgVideoRun(c); } }]));
         if (where === 'pic'){
           var bg0 = cu.bg || null;
-          body.appendChild(chips([{ key: 'none', label: 'Behind: as set' }, { key: 'color', label: 'Colour' }, { key: 'blur', label: 'Blur' }, { key: 'image', label: 'Image' }], bg0 ? bg0.type : 'none', function (k){ if (k === 'image'){ rbgPickCutBg(c.id); return; } commit(set({ bg: k === 'none' ? null : { type: k, color: bg0 && bg0.color, amount: bg0 && bg0.amount } })); }));   // Naki:video-bg
+          body.appendChild(chips([{ key: 'none', label: 'Behind: as set' }, { key: 'color', label: 'Colour' }, { key: 'blur', label: 'Blur' }, { key: 'image', label: 'Picture or video' }], bg0 ? (bg0.type === 'video' ? 'image' : bg0.type) : 'none', function (k){ if (k === 'image'){ rbgPickCutBg(c.id); return; } commit(set({ bg: k === 'none' ? null : { type: k, color: bg0 && bg0.color, amount: bg0 && bg0.amount } })); }));   // Naki:video-bg
           if (bg0 && bg0.type === 'color'){
             var ci = document.createElement('input'); ci.type = 'color'; ci.id = 'edRbgBgColour'; ci.value = bg0.color || '#000000'; ci.className = 'ed-wide';
             ci.oninput = function (){ live(set({ bg: { type: 'color', color: ci.value } })); }; ci.onchange = function (){ commit(set({ bg: { type: 'color', color: ci.value } })); };
             body.appendChild(ci);
           }
           if (bg0 && bg0.type === 'blur') body.appendChild(sliderRow('Blur', 0, 100, 1, bg0.amount == null ? 50 : bg0.amount, function (v){ return v + '%'; }, function (v){ live(set({ bg: { type: 'blur', amount: v } })); }, function (v){ commit(set({ bg: { type: 'blur', amount: v } })); }));
-          if (bg0 && bg0.type === 'image') body.appendChild(actions([{ id: 'edRbgCutBgChange', label: 'Change picture', run: function (){ rbgPickCutBg(c.id); } }]));
+          if (bg0 && (bg0.type === 'image' || bg0.type === 'video')) body.appendChild(actions([{ id: 'edRbgCutBgChange', label: 'Change picture or video', run: function (){ rbgPickCutBg(c.id); } }]));
         }
       }
       if (video && !autoOn && !st.busy && can && !c.cutOff) body.appendChild(mk('div', 'ed-hint', 'A video is worked out frame by frame on this device. A minute of video can take a few minutes on a phone; keep this screen open.'));
@@ -7772,6 +7885,9 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       body.appendChild(chips([{ key: 'top', label: 'Top' }, { key: 'center', label: 'Middle' }, { key: 'bottom', label: 'Bottom' }], (c.dx || c.dy) ? '' : c.pos, function (k){ commit(pt({ pos: k, dx: 0, dy: 0 })); }));
       bendDragRow(body);   // Naki:bend-drag
       body.appendChild(mkRuler('Bend', -100, 100, Math.round((c.arc || 0) * 100), function (v){ return v > 0 ? v + '% up' : v < 0 ? (-v) + '% down' : 'Straight'; }, function (v){ live(pt({ arc: v / 100 })); }, function (v){ commit(pt({ arc: v / 100 })); }, 3));   // Naki:kf-single: curve the text
+      // Naki:text-layouts: how the letters sit
+      body.appendChild(chips([{ key: '', label: 'Straight' }, { key: 'wave', label: 'Wave' }, { key: 'zigzag', label: 'Zigzag' }, { key: 'rise', label: 'Rising' }, { key: 'fall', label: 'Falling' }, { key: 'tilt', label: 'Tilt' }, { key: 'vertical', label: 'Vertical' }], c.lay || '', function (k){ commit(pt(k === 'vertical' ? { lay: k, arc: null } : { lay: k || null })); }));
+      if (c.lay && c.lay !== 'vertical') body.appendChild(mkRuler('Layout strength', 10, 150, Math.round((c.lam != null ? c.lam : 0.6) * 100), pct, function (v){ live(pt({ lam: v / 100 })); }, function (v){ commit(pt({ lam: v / 100 })); }, 2));
       var crow = mk('div', 'ed-fmt'); crow.appendChild(cenb); body.appendChild(crow);
       body.appendChild(mk('div', 'ed-hint', 'Up to 1000%: one letter can be many screens tall. You can also pinch the text, or drag the round handle on its corner. Use Width to change where the words wrap. Drag the text with one finger to move it.'));
     } else if (cur === 'colour'){
@@ -7926,13 +8042,31 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     createImageBitmap(f).then(function (b){ e.bmp = b; try { syncPicChroma(); } catch (e2) {} }, function (){ e.bad = true; });
     return null;
   }
+  /* ---------- Naki:video-bg2: a looping video behind the person (preview) ---------- */
+  function cutBgVideoEl(id){   // the video element, or null while it is still loading (the preview is drawn again when it is ready)
+    var cache = E.cutBgVid || (E.cutBgVid = {}), e = cache[id];
+    if (e) return e.v.readyState >= 2 ? e.v : null;
+    var f = E.hooks.getAssetFile ? E.hooks.getAssetFile(id) : null; if (!f) return null;
+    var v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
+    e = cache[id] = { v: v }; var redraw = function (){ try { syncPicChroma(); } catch (x) {} };
+    v.addEventListener('loadeddata', redraw); v.addEventListener('seeked', redraw); v.src = URL.createObjectURL(f);
+    return null;
+  }
+  function syncCutBgVideo(id, durMs){   // the time inside the video is the timeline time modulo its length: it plays along, and is set exactly when paused or scrubbed
+    var e = (E.cutBgVid || {})[id]; if (!e) return;
+    var v = e.v, want = (((E.t % durMs) + durMs) % durMs) / 1000, off = Math.abs(v.currentTime - want), dur = durMs / 1000;
+    if (E.playing){
+      if (v.paused){ v.currentTime = want; var pr = v.play(); if (pr && pr.catch) pr.catch(function (){}); }
+      else if (off > 0.4 && off < dur - 0.4) v.currentTime = want;   // far off, but not just a loop apart
+    } else { if (!v.paused) v.pause(); if (off > 0.03) v.currentTime = want; }
+  }
   function rbgPickCutBg(id){
     if (!E.hooks.pickOverlay || !E.hooks.setOverlayFile){ toast('Choosing a picture is not available here.'); return; }
     Promise.resolve(E.hooks.pickOverlay()).then(function (info){
       if (!info) return;
-      if (info.kind !== 'image'){ toast('Choose a photo (JPG or PNG), not a video.', 5000); return; }
-      var out = {}, q = P.addImageAsset(E.hist.cur, info, out); if (q === E.hist.cur || !out.asset) return;
-      E.hooks.setOverlayFile(out.asset, info.file); commit(cutSet(q, id, { bg: { type: 'image', img: out.asset } })); renderDock();
+      if (info.kind === 'video' && !(info.durMs > 0)){ toast('This video has no length I can read. Choose another.', 5000); return; }
+      var out = {}, q = P.addBgAsset(E.hist.cur, info, out); if (q === E.hist.cur || !out.asset) return;
+      E.hooks.setOverlayFile(out.asset, info.file); commit(cutSet(q, id, { bg: { type: info.kind === 'video' ? 'video' : 'image', img: out.asset } })); renderDock();
     });
   }
 
@@ -8031,13 +8165,38 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     if (typeof tick === 'function') tick = wrapSlow('tick', tick);
   })();
   /* ---------- Naki:slow-probe end ---------- */
+  /* ---------- Naki:slow-probe2 begin ---------- */
+  (function (){
+    var now = function (){ return typeof performance !== 'undefined' ? performance.now() : Date.now(); };
+    function w2(name, fn){ return function (){ var t0 = now(); try { return fn.apply(this, arguments); } finally { var dt = now() - t0; if (dt > 30){ try { console.warn('[naki-slow2] ' + name + ' ' + Math.round(dt) + 'ms'); } catch (e) {} } } }; }
+    if (typeof layoutTextLayerBase === 'function') layoutTextLayerBase = w2('layoutTextLayerBase', layoutTextLayerBase);
+    if (typeof layoutPicture === 'function') layoutPicture = w2('layoutPicture', layoutPicture);
+    if (typeof drawCrop === 'function') drawCrop = w2('drawCrop', drawCrop);
+    if (typeof syncTrackBox === 'function') syncTrackBox = w2('syncTrackBox', syncTrackBox);
+    if (typeof paintGen === 'function') paintGen = w2('paintGen', paintGen);
+    if (typeof applyOverlayDeco === 'function') applyOverlayDeco = w2('applyOverlayDeco', applyOverlayDeco);
+    if (typeof applyOverlayEffects === 'function') applyOverlayEffects = w2('applyOverlayEffects', applyOverlayEffects);
+    if (typeof applyOverlayFx === 'function') applyOverlayFx = w2('applyOverlayFx', applyOverlayFx);
+    if (typeof gestureTarget === 'function') gestureTarget = w2('gestureTarget', gestureTarget);
+    if (typeof boxOf === 'function') boxOf = w2('boxOf', boxOf);
+    if (typeof readout === 'function') readout = w2('readout', readout);
+    if (typeof queueSave === 'function') queueSave = w2('queueSave', queueSave);
+    if (typeof renderAll === 'function') renderAll = w2('renderAll', renderAll);
+    if (typeof afterEdit === 'function') afterEdit = w2('afterEdit', afterEdit);
+    if (typeof select === 'function') select = w2('select', select);
+    if (typeof framePicture === 'function') framePicture = w2('framePicture', framePicture);
+  })();
+  /* ---------- Naki:slow-probe2 end ---------- */
+
   /* ---------- Naki:match-capcut ---------- */
   // Where the picture sits on the paint canvas (CSS px): centre, scale, turn, flip, size and crop. Same numbers as the preview.
   function rbgView2(c, where){
     var full = { x: 0, y: 0, w: 1, h: 1 }, lay = E.ui.overlaylayer.getBoundingClientRect();
     if (where !== 'pic'){
       var g = maskGeom(c); if (!g) return null;
-      return { cx: g.cx - lay.left, cy: g.cy - lay.top, s: 1, rot: g.s.rot, flip: !!c.flip, vw: g.OW, vh: g.OH, cr: full };
+      var kr = NANIM.overlayCrop(c, E.t - c.start), FW = kr ? g.OW / kr.w : g.OW, FH = FW * g.OH / g.OW, ox = 0, oy = 0, ra = g.s.rot * Math.PI / 180;
+      if (kr){ ox = (c.flip ? kr.x + kr.w / 2 - 0.5 : 0.5 - kr.x - kr.w / 2) * FW; oy = (0.5 - kr.y - kr.h / 2) * FH; }
+      return { cx: g.cx - lay.left + ox * Math.cos(ra) - oy * Math.sin(ra), cy: g.cy - lay.top + ox * Math.sin(ra) + oy * Math.cos(ra), s: 1, rot: g.s.rot, flip: !!c.flip, vw: FW, vh: FH, cr: full };
     }
     var el = rbgIsPhoto(c) ? E.ui.photo : E.hooks.movie, vw = el && (el.videoWidth || el.naturalWidth), vh = el && (el.videoHeight || el.naturalHeight), W = lay.width, H = lay.height;
     if (!vw || !vh || !W || !H) return null;
@@ -8164,6 +8323,18 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     var c = where === 'pic' ? targetVideo() : selOverlay(); if (!c || !c.chroma) return;
     var fx = function (v){ var o = { feather: v / 100 }; return where === 'pic' ? P.setClipChroma(E.hist.cur, c.id, o) : P.setOverlayFx(E.hist.cur, c.id, { chroma: o }); };
     body.appendChild(sliderRow('Feather edge', 0, 100, 1, Math.round((c.chroma.feather || 0) * 100), pct, function (v){ live(fx(v)); }, function (v){ commit(fx(v)); }));
+  };
+
+  /* ---------- Naki:cutout-export: outline round a video cut-out ---------- */
+  var rbgPanelLine = rbgPanel;
+  rbgPanel = function (body, where){
+    rbgPanelLine(body, where);
+    if ((E.chip.rbgMode || 'auto') !== 'auto') return;
+    var c = where === 'pic' ? targetVideo() : selOverlay(); if (!c || c.gen || c.type !== 'video' || !c.cut) return;
+    var ol = c.cut.ol || null, set = function (v){ return cutSet(E.hist.cur, c.id, { ol: v }); };
+    body.appendChild(mk('div', 'ed-hint', 'Outline:'));
+    body.appendChild(chips([{ key: 'none', label: 'None' }, { key: '#ffffff', label: 'White' }, { key: '#000000', label: 'Black' }, { key: '#ffd400', label: 'Yellow' }, { key: '#ff2d92', label: 'Pink' }], ol ? ol.color : 'none', function (k){ commit(set(k === 'none' ? null : { color: k, w: ol ? ol.w : 2 })); }));
+    if (ol) body.appendChild(sliderRow('Outline width', 0.5, 8, 0.5, ol.w, function (v){ return v + '%'; }, function (v){ live(set({ color: ol.color, w: v })); }, function (v){ commit(set({ color: ol.color, w: v })); }));
   };
 
   return { init: init, open: open, close: close, isOpen: function (){ return E.isOpen; },

@@ -1061,11 +1061,12 @@ function persistSession(s, all){
 // deletes now-stale trailing rows a shrink would leave behind.
 function persistTrimmed(s){
   if (!DB.ok) return Promise.resolve();
-  return Promise.all([DB.delRange('chunks', s.id), DB.delRange('levels', s.id)])
-    .then(function(){ return DB.putMany('chunks', s.chunks.map(function(b, i){ return { sid: s.id, i: i, blob: b }; })); })
+  function dropFrom(store, n){ return DB.tx(store, 'readwrite', function(st){ return st.delete(IDBKeyRange.bound([s.id, n], [s.id, Infinity])); }); }
+  return DB.putMany('chunks', s.chunks.map(function(b, i){ return { sid: s.id, i: i, blob: b }; }))
     .then(function(){ return DB.putMany('levels', levelChunks(s, 0)); })
     .then(function(){ return DB.put('sessions', sessionRecord(s)); })
-    .catch(function(e){ console.warn('trim save failed', e); });
+    .then(function(){ return Promise.all([dropFrom('chunks', s.chunks.length), dropFrom('levels', Math.ceil(s.levels.length / LEVEL_CHUNK))]); })
+    .catch(function(e){ console.warn('trim save failed', e); toast('The recording could not be saved. Free some storage space.', 9000); });
 }
 function loadSession(id){
   return DB.get('sessions', id).then(function(rec){
@@ -1231,7 +1232,7 @@ function loadMovie(file){
     S.movieFile = file; S.movieUrl = URL.createObjectURL(file); S.audioWarned = false;
     var v = el.movie;
     function done(){ v.removeEventListener('loadedmetadata', ok); v.removeEventListener('error', bad); }
-    function ok(){ done(); S.movieDurMs = Math.round((v.duration || 0) * 1000); res(); }
+    function ok(){ done(); S.movieH = v.videoHeight; S.movieDurMs = Math.round((v.duration || 0) * 1000); res(); }
     function bad(){ done(); rej(new Error('cannot play')); }
     v.addEventListener('loadedmetadata', ok); v.addEventListener('error', bad);
     v.src = S.movieUrl; v.load();
@@ -1866,7 +1867,13 @@ $('restorePick').addEventListener('change', function(){
 });
 function delSaved(s){
   if (!confirm('Delete "' + s.name + '"? This cannot be undone.')) return;
-  DB.delSession(s.id).then(refreshHome);
+  DB.delSession(s.id).then(function(){
+    return Promise.all([DB.all('sessions'), DB.all('movies')]).then(function(r){
+      var keep = {}; r[0].forEach(function(x){ keep[x.movieName] = 1; });
+      var dead = r[1].filter(function(m){ return String(m.sid).indexOf('proxy:') === 0 && !keep[m.name]; });
+      return Promise.all(dead.map(function(m){ return DB.tx('movies', 'readwrite', function(st){ return st.delete(m.sid); }); }));
+    }).catch(function(e){ console.warn('light copy cleanup failed', e); });
+  }).then(refreshHome);
 }
 
 /* ---------- files and reports ---------- */
@@ -2228,7 +2235,7 @@ $('bExport').onclick = function(){
   // the fallback ffmpeg.wasm engine is single-threaded and a phone can be far slower
   // than a desktop (the hardware engine doesn't need this cap nearly as much, but the
   // same target size is used for both so Faster/Sharper mean the same thing either way).
-  var sourceH = el.movie.videoHeight || 720;
+  var sourceH = S.movieH || el.movie.videoHeight || 720;
   var sharper = S.exportQuality === 'sharper';
   var targetH = S.exportRes === 'orig' ? sourceH : Math.max(240, Math.min(+S.exportRes || 720, sourceH));
   targetH -= targetH % 2;
@@ -2244,7 +2251,7 @@ $('bExport').onclick = function(){
   (plan.overlays || []).forEach(function(o){ var f = S.overlays[o.asset]; if (f && f.file) ovFiles[o.asset] = f.file; });
   (plan.overlays || []).forEach(function(o){ if (!o.cut) return; var mf = S.overlays[o.cut.m]; if (mf && mf.file) ovFiles[o.cut.m] = mf.file; else { delete o.cut; toast('The cut-out of a video overlay is missing, so it is shown uncut. Open Edit, Overlay, Remove BG and run it again.', 9000); } });   // Naki:video-cutout
   (plan.video || []).forEach(function(sp){ if (!sp.cut) return; var mf = S.overlays[sp.cut.m]; if (mf && mf.file) ovFiles[sp.cut.m] = mf.file; else { delete sp.cut; toast('The cut-out of a video is missing, so it is shown uncut. Open Edit, Remove BG and run it again.', 9000); } });   // Naki:cut-main
-  (plan.video || []).forEach(function(sp){ var b = sp.cut && sp.cut.bg; if (!b || b.type !== 'image') return; var bf = S.overlays[b.img]; if (bf && bf.file) ovFiles[b.img] = bf.file; else { delete sp.cut.bg; toast('The picture behind a cut-out video is missing, so the usual background is used.', 9000); } });   // Naki:video-bg
+  (plan.video || []).forEach(function(sp){ var b = sp.cut && sp.cut.bg; if (!b || (b.type !== 'image' && b.type !== 'video')) return; var bf = S.overlays[b.img]; if (bf && bf.file) ovFiles[b.img] = bf.file; else { delete sp.cut.bg; toast('The picture or video behind a cut-out video is missing, so the usual background is used.', 9000); } });   // Naki:video-bg
   if (plan.overlays && plan.overlays.some(function(o){ return !o.gen && !ovFiles[o.asset]; })){
     plan.overlays = plan.overlays.filter(function(o){ return o.gen || ovFiles[o.asset]; }); if (!plan.overlays.length) delete plan.overlays;
     toast('An overlay file is missing, so it was left out. Open Edit, Overlay and add it again.', 9000);
@@ -2264,6 +2271,7 @@ $('bExport').onclick = function(){
     lostFx = true; return false;
   });
   if (lostFx) toast('A sound effect file is missing, so it was left out.', 9000);
+  if (S.exportKind === 'audio') Object.keys(webcodecsOnly).forEach(function(k){ ovFiles[k.replace(/\.in$/, '')] = webcodecsOnly[k]; });
   ffmpegOpts.sfxFiles = sfxFiles; webcodecsOpts.sfxFiles = Object.assign({}, sfxFiles, webcodecsOnly);   // the ffmpeg engine already holds the overlay files
 
   // The files behind the videos added to the picture line. A part whose file is missing is left blank, and you are told.
@@ -2448,8 +2456,8 @@ function loadOverlays(s){
   Object.keys(S.overlays).forEach(function(k){ try { if (S.overlays[k].url) URL.revokeObjectURL(S.overlays[k].url); } catch (e) {} });
   S.overlays = {};
   Object.keys(keepOverlays).forEach(function(k){ var o = keepOverlays[k]; if (o && o.file) S.overlays[k] = Object.assign({}, o, { url: URL.createObjectURL(o.file) }); });
-  if (!DB.ok) return;
-  DB.range('overlays', s.id).then(function(list){
+  if (!DB.ok) return Promise.resolve();
+  return DB.range('overlays', s.id).then(function(list){
     list.forEach(function(r){
       if (r && r.link && !r.blob){ LINK.open(r.link, true).then(function(lf){ if (lf) { try { DB.put('overlays', Object.assign({}, r, { blob: lf })).catch(function(){}); } catch (e) {} } if (lf) S.overlays[r.id] = { file: lf, url: URL.createObjectURL(lf) }; }); return; }   // Naki:file-links
       if (!r || !r.blob) return;
@@ -2502,8 +2510,8 @@ function loadSfx(s){
   Object.keys(S.sfx).forEach(function(k){ try { if (S.sfx[k].url) URL.revokeObjectURL(S.sfx[k].url); } catch (e) {} });
   S.sfx = {};
   Object.keys(keepSfx).forEach(function(k){ var o = keepSfx[k]; if (o && o.file) S.sfx[k] = Object.assign({}, o, { url: URL.createObjectURL(o.file) }); });
-  if (!DB.ok) return;
-  DB.range('sfx', s.id).then(function(list){
+  if (!DB.ok) return Promise.resolve();
+  return DB.range('sfx', s.id).then(function(list){
     list.forEach(function(r){
       if (!r || !r.blob) return;
       var f = new File([r.blob], r.name || r.id, { type: r.blob.type });
@@ -2541,8 +2549,8 @@ function loadVideos(s){
   Object.keys(S.videos).forEach(function(k){ try { if (S.videos[k].url) URL.revokeObjectURL(S.videos[k].url); } catch (e) {} });
   S.videos = {};
   Object.keys(keepVideos).forEach(function(k){ var o = keepVideos[k]; if (o && o.file) S.videos[k] = Object.assign({}, o, { url: URL.createObjectURL(o.file) }); });
-  if (!DB.ok) return;
-  DB.range('videos', s.id).then(function(list){
+  if (!DB.ok) return Promise.resolve();
+  return DB.range('videos', s.id).then(function(list){
     list.forEach(function(r){
       if (r && r.link && !r.blob){ LINK.open(r.link, true).then(function(lf){ if (lf) { try { DB.put('videos', Object.assign({}, r, { blob: lf })).catch(function(){}); } catch (e) {} } if (lf) S.videos[r.id] = { file: lf, url: URL.createObjectURL(lf) }; }); return; }   // Naki:file-links
       if (!r || !r.blob) return;
@@ -2578,15 +2586,14 @@ function loadEdits(s){
   s.savedProject = null;
   s.editsReady = Promise.resolve();
   if (!DB.ok) return;
-  s.editsReady = DB.loadProject(s.id).then(function(r){ s.savedProject = r; }, function(){});
-  loadOverlays(s);
-  loadSfx(s);
-  loadVideos(s);
-  if (s.musicFile) return;
-  DB.get('music', s.id).then(function(rec){
+  var music = s.musicFile ? Promise.resolve() : DB.get('music', s.id).then(function(rec){
     if (rec && rec.blob) setMusicFile(new File([rec.blob], rec.name || 'music', { type: rec.blob.type }), true);
     else setMusicFile(null, true);
   }, function(){});
+  s.editsReady = Promise.all([
+    DB.loadProject(s.id).then(function(r){ s.savedProject = r; }, function(){}),
+    loadOverlays(s), loadSfx(s), loadVideos(s), music
+  ]);
 }
 
 function replaceMovie(){
@@ -2957,7 +2964,7 @@ DB.open().then(function(){}, function(){ DB.ok = false; }).then(function(){ show
   }
   function est(){
     if (!S.sess) return;
-    var ms = planMs(), src = el.movie.videoHeight || 720;
+    var ms = planMs(), src = S.movieH || el.movie.videoHeight || 720;
     var h0 = S.exportRes === 'orig' ? src : Math.min(+S.exportRes || 720, src);
     var mbps = Math.min(16, h0 * (h0 * 16 / 9) * 30 * (S.exportQuality === 'sharper' ? 0.28 : 0.17) / 1e6);
     var mb = Math.max(1, Math.round(ms / 1000 * mbps / 8));

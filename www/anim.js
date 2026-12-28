@@ -216,6 +216,32 @@ var NakiAnim = (function () {
     if (kf && kf.cr_y && kf.cr_y.length) out.y = Math.max(0, Math.min(1 - c.h, fitVal('overlay', 'cr_y', kfValue(kf.cr_y, relMs))));
     return out;
   }
+  // Naki:overlay-distort: the four corners (top-left, top-right, bottom-right, bottom-left) an overlay of w x h pixels is drawn in, measured from its centre.
+  // dist = { tx, ty (tilt, degrees), tlx, tly, trx, try, brx, bry, blx, bly (corner pin, fractions of the width / height) }.
+  function overlayQuad(dist, w, h) {
+    var D = dist || {}, a = (+D.tx || 0) * Math.PI / 180, b = (+D.ty || 0) * Math.PI / 180, cam = 1.5 * Math.max(w, h), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    var pin = [[+D.tlx || 0, +D.tly || 0], [+D.trx || 0, +D.try || 0], [+D.brx || 0, +D.bry || 0], [+D.blx || 0, +D.bly || 0]];
+    return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(function (p, i) {
+      var x1 = p[0] * ca, z1 = -p[0] * sa, y2 = p[1] * cb - z1 * sb, z2 = p[1] * sb + z1 * cb, s = cam / (cam - z2);
+      return [x1 * s + pin[i][0] * w, y2 * s + pin[i][1] * h];
+    });
+  }
+  // The 3x3 matrix (row by row, 9 numbers) that carries the four points in src to the four points in dst. Null when the points do not make a proper shape.
+  function homography(src, dst) {
+    var A = [], i, j, k;
+    for (i = 0; i < 4; i++) {
+      var x = src[i][0], y = src[i][1], u = dst[i][0], v = dst[i][1];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]); A.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+    }
+    for (i = 0; i < 8; i++) {
+      var piv = i; for (j = i + 1; j < 8; j++) if (Math.abs(A[j][i]) > Math.abs(A[piv][i])) piv = j;
+      if (Math.abs(A[piv][i]) < 1e-12) return null;
+      var t = A[i]; A[i] = A[piv]; A[piv] = t;
+      for (j = 0; j < 8; j++) if (j !== i) { var f = A[j][i] / A[i][i]; for (k = i; k < 9; k++) A[j][k] -= f * A[i][k]; }
+    }
+    var h = []; for (i = 0; i < 8; i++) h.push(A[i][8] / A[i][i]); h.push(1); return h;
+  }
+  function applyH(H, x, y) { var d = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / d, (H[3] * x + H[4] * y + H[5]) / d]; }
   function overlayState(o, relMs) {
     var s = {};
     ['x', 'y', 'size', 'rot', 'opacity'].forEach(function (k) { s[k] = valueOf(o, 'overlay', k, relMs); });
@@ -385,7 +411,7 @@ function simplifyKf(pts, tol) {
     ['x', 'y', 'w', 'h', 'rot', 'feather'].forEach(function (k) { var pts = kf['mk_' + k]; if (pts && pts.length) { o = o || Object.assign({}, m); o[k] = kfValue(pts, relMs); } });
     return o || m;
   }
-  var api = { overlayLook: overlayLook, overlayCrop: overlayCrop, LOOK0: LOOK0, maskAt: maskAt, OVERLAY: OVERLAY, PICTURE: PICTURE, RANGE: RANGE, kfValue: kfValue, valueOf: valueOf, overlayState: overlayState, pictureTransform: pictureTransform,
+  var api = { overlayQuad: overlayQuad, homography: homography, applyH: applyH, overlayLook: overlayLook, overlayCrop: overlayCrop, LOOK0: LOOK0, maskAt: maskAt, OVERLAY: OVERLAY, PICTURE: PICTURE, RANGE: RANGE, kfValue: kfValue, valueOf: valueOf, overlayState: overlayState, pictureTransform: pictureTransform,
     spanAt: spanAt, overlayRect: overlayRect, shiftKf: shiftKf, kfExpr: kfExpr,
     EASES: EASES, EASE_GROUPS: EASE_GROUPS, YMIN: YMIN, YMAX: YMAX, cleanEase: cleanEase, bezierOf: bezierOf, easeName: easeName, easeProgress: easeProgress, subEase: subEase, sliceKf: sliceKf, insertKf: insertKf, bakeKf: bakeKf, makeTracker: makeTracker, findBlock: findBlock, smoothSeries: smoothSeries, simplifyKf: simplifyKf, LOST_ERR: LOST_ERR, shiftOf: shiftOf,
     textHasLook: textHasLook, textLook: textLook, textOver: textOver, textHasDrawKf: textHasDrawKf, rgbOf: rgbOf, TEXT_DRAW_KF: TEXT_DRAW_KF, stickerState: stickerState, wrapDeg: wrapDeg, snapTo: snapTo, snapRot: snapRot, pointInBox: pointInBox, handlePos: handlePos, scaleRotate: scaleRotate, pinch: pinch, panFor: panFor };

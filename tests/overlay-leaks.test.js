@@ -1,0 +1,15 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').replace(/\r\n/g, '\n');
+['fx.js', 'project.js', 'editor.js'].forEach(f => new vm.Script(rd(f), { filename: f }));
+const FX = require('../www/fx.js'), P = require('../www/project.js'), GN = FX.gen;
+assert(GN.LEAKS.length === 9, 'nine light leaks');
+const g = GN.clean({ kind: 'leak', leak: 'nonsense', hue: 999, seed: 0 }); assert(g.leak === 'warm' && g.hue === 180 && g.seed === 1 && g.full === true, 'a leak is tidied');
+assert(GN.label(GN.clean({ kind: 'leak', leak: 'flare' })) === 'Light \u00b7 Lens flare', 'label'); assert.deepStrictEqual(GN.natural(g, 1280, 720), { w: 1280, h: 720 }, 'whole picture');
+const proj = { assets: {}, durationMs: 10000, tracks: [{ id: 't-ov1', kind: 'overlay', role: 'overlay', clips: [] }] };
+let out = {}, q = P.addGen(proj, 1000, { kind: 'leak', leak: 'warm' }, out); const c = q.tracks[0].clips.find(x => x.id === out.id);
+assert(c && c.dur === 4000 && c.blend === 'screen' && c.kf.opacity.length === 4 && c.gen.leak === 'warm', 'added: 4 seconds, Screen, a glow that comes and goes');
+out = {}; q = P.addGen(proj, 1000, { kind: 'leak', leak: 'dust' }, out); const d = q.tracks[0].clips.find(x => x.id === out.id); assert(d.blend === 'screen' && d.opacity === 0.8 && !d.kf, 'dust stays steady');
+q = P.setGenProps(q, out.id, { hue: 60, flip: true }); const e = q.tracks[0].clips.find(x => x.id === out.id); assert(e.gen.hue === 60 && e.gen.flip === true, 'edit');
+const ed = rd('editor.js'); assert(ed.includes("id: 'edAddLeak'") && ed.includes('leakpick: { title') && ed.includes("kc === 'leak:leak'") && ed.includes("'edAddFrame', 'edAddLeak', 'edAddDraw'"), 'buttons and panels');
+console.log('overlay-leaks ok');

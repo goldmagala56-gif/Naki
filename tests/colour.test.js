@@ -62,7 +62,7 @@ ok('a cut keeps the grade, a held picture copies it, and different grades are no
 });
 ok('the grade reaches the plan, and a plan with a grade goes to the ffmpeg engine', () => {
   const p = P.setGrade(base, 'vA', { curves: { m: [[0, 0], [0.5, 0.7], [1, 1]] } }), plan = PL.projectToPlan(p); assert(plan.video[0].grade.curves.m);
-  assert.strictEqual(WC.canRender(PL.projectToPlan(base)), true); assert.strictEqual(WC.canRender(plan), false);
+  assert.strictEqual(WC.canRender(PL.projectToPlan(base)), true); assert.strictEqual(WC.canRender(plan), true);   // Naki:fast-grade: a grade is drawn by the fast engine now
 });
 ok('the ffmpeg job applies one .cube file per different grade, and a plain clip is unchanged', () => {
   const info = { width: 320, height: 180, sar: 1, hasAudio: false, audioMono: false, durationSec: 8 }, g = { curves: { m: [[0, 0], [0.5, 0.7], [1, 1]] } };

@@ -31,12 +31,14 @@ var NakiPlan = (function () {
       if (c.opacity != null && c.opacity < 1) sp.opacity = c.opacity;
       if (c.transform) sp.transform = { zoom: c.transform.zoom, x: c.transform.x, y: c.transform.y, rot: c.transform.rot, flipH: !!c.transform.flipH };
       if (c.crop) sp.crop = { x: c.crop.x, y: c.crop.y, w: c.crop.w, h: c.crop.h };
+      if (c.place) sp.place = { scale: c.place.scale, x: c.place.x, y: c.place.y, rot: c.place.rot };   // Naki:free-transform
       if (c.grade) sp.grade = JSON.parse(JSON.stringify(c.grade));
       if (c.fk && c.fk.length) sp.fk = c.fk.map(function (k) { return [Math.round(c.start) + k[0], JSON.parse(JSON.stringify(k[1]))]; });   // Naki:adjust-kf (times are session ms)
       if (c.gk && c.gk.length) sp.gk = c.gk.map(function (k) { return [Math.round(c.start) + k[0], JSON.parse(JSON.stringify(k[1]))]; });   // Naki:colour-kf (times are session ms)
       if (c.mask) sp.mask = JSON.parse(JSON.stringify(c.mask));
       if (c.chroma) sp.chroma = JSON.parse(JSON.stringify(c.chroma));   // Naki:clip-chroma
       if (c.cut && c.type !== 'freeze') sp.cut = JSON.parse(JSON.stringify(c.cut));   // Naki:cut-main
+      if (sp.cut && sp.cut.bg && sp.cut.bg.type === 'video') { var bga = p.assets && p.assets[sp.cut.bg.img]; if (bga && bga.durMs > 0) sp.cut.bg.durMs = bga.durMs; else delete sp.cut.bg; }   // Naki:video-bg2
       if (c.mask && c.kf) { var mkk = {}; Object.keys(c.kf).forEach(function (k) { if (k.indexOf('mk_') === 0 && c.kf[k].length) mkk[k] = c.kf[k]; }); if (Object.keys(mkk).length) sp.mkf = NAN && NAN.bakeKf ? NAN.bakeKf(mkk) : JSON.parse(JSON.stringify(mkk)); }   // Naki:mask-keyframes
       if (sp.type === 'play' && c.stabilize && !c.reverse) sp.stabilize = c.stabilize;
       if (c.mblur) sp.mblur = c.mblur;
@@ -89,6 +91,7 @@ var NakiPlan = (function () {
           if (c.font) tx.font = c.font; if (c.outline) tx.outline = c.outline; if (c.shadow != null) tx.shadow = c.shadow;
           ['grad', 'arc', 'glow', 'bubble', 'extrude'].forEach(function (k) { if (c[k] != null) tx[k] = JSON.parse(JSON.stringify(c[k])); });
           ['align', 'caps', 'italic', 'underline', 'ls', 'lh', 'oc', 'shc', 'sha', 'shd', 'shb', 'bgc', 'bga', 'bgr', 'bgp', 'ww'].forEach(function (k) { if (c[k] != null && c[k] !== false) tx[k] = c[k]; });   // Naki:text-look
+          ['lay', 'lam'].forEach(function (k) { if (c[k] != null) tx[k] = c[k]; });   // Naki:text-layouts
           if (c.wd) tx.wd = JSON.parse(JSON.stringify(c.wd));   // Naki:text-words-plan: per-word colour and size
           if (c.anim) tx.anim = JSON.parse(JSON.stringify(c.anim));
           if (c.kf && NAN && NAN.bakeKf){ var tk = {}; ['x', 'y', 'size', 'rot', 'opacity', 'arc', 'ls', 'lh', 'c_r', 'c_g', 'c_b'].forEach(function (k) { if (c.kf[k] && c.kf[k].length) tk[k] = c.kf[k]; }); if (Object.keys(tk).length){ tx.kf = NAN.bakeKf(tk, 'text'); tx.kfT0 = s; } }   // tracked text: moves by an offset
@@ -131,9 +134,10 @@ var NakiPlan = (function () {
         if (c.cut) o.cut = JSON.parse(JSON.stringify(c.cut));   // Naki:video-cutout
         if (c.speed && c.speed !== 1 && c.type !== 'freeze' && !c.gen) o.speed = c.speed;   // Naki:overlay-tools
         if (c.flip) o.flip = true;
+        if (c.dist && !c.gen) o.dist = JSON.parse(JSON.stringify(c.dist));   // Naki:overlay-distort
         if (c.fxs && c.fxs.length && !c.gen) o.fxs = c.fxs.map(function (x){ return { fx: x.fx, strength: x.strength }; });   // Naki:overlay-effects
         if (c.deco && !c.gen) o.deco = JSON.parse(JSON.stringify(c.deco));   // Naki:overlay-deco
-        if (c.look){ o.look = { brightness: c.look.brightness, contrast: c.look.contrast, saturate: c.look.saturate }; ['warmth', 'sharpen', 'vignette', 'matte'].forEach(function (k){ if (c.look[k]) o.look[k] = c.look[k]; }); }   // Naki:overlay-look
+        if (c.look){ o.look = { brightness: c.look.brightness, contrast: c.look.contrast, saturate: c.look.saturate }; ['warmth', 'sharpen', 'vignette', 'matte', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'tint', 'hue', 'clarity', 'grain'].forEach(function (k){ if (c.look[k]) o.look[k] = c.look[k]; });   /* Naki:overlay-adjust */ }   // Naki:overlay-look
         if (c.vFadeIn) o.vFadeIn = c.vFadeIn; if (c.vFadeOut) o.vFadeOut = c.vFadeOut;   // Naki:overlay-look: the same names a picture clip uses
         if (c.reverse && c.type === 'video' && !c.gen) o.reverse = true;   // Naki:overlay-rest
         if (c.stab > 0 && c.type === 'video' && !c.gen) o.stab = c.stab;
@@ -146,6 +150,7 @@ var NakiPlan = (function () {
             if (c.speed && c.speed !== 1) oa.speed = c.speed;
             if (c.reverse) oa.reverse = true;
             if (c.denoise) oa.denoise = c.denoise;
+            if (c.afx) oa.afx = JSON.parse(JSON.stringify(c.afx));   // Naki:overlay-audio
             audio.push(oa);
           }
         }

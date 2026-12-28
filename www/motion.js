@@ -11,15 +11,21 @@ var NakiMotion = (function () {
     { key: 'zoomin', label: 'Zoom in' }, { key: 'grow', label: 'Grow' }, { key: 'drop', label: 'Drop in' }, { key: 'riseup', label: 'Rise up' }, { key: 'swing', label: 'Swing' },
     { key: 'tilt', label: 'Tilt' }, { key: 'whipleft', label: 'Whip left' }, { key: 'whipright', label: 'Whip right' }, { key: 'elastic', label: 'Elastic' }, { key: 'rubber', label: 'Rubber' },
     { key: 'spinzoom', label: 'Spin + zoom' }, { key: 'spinright', label: 'Spin right' }, { key: 'flicker', label: 'Neon flicker' }, { key: 'glitch', label: 'Glitch' },
-    { key: 'shake', label: 'Shake' }, { key: 'reveal', label: 'Reveal' }, { key: 'wordbyword', label: 'Word by word' }];   // Naki:word-anim
+    { key: 'shake', label: 'Shake' }, { key: 'reveal', label: 'Reveal' }, { key: 'wordbyword', label: 'Word by word' },
+    // Naki:text-pack
+    { key: 'swoop', label: 'Swoop' }, { key: 'balloon', label: 'Balloon' }, { key: 'slam', label: 'Slam' }, { key: 'dolly', label: 'Slow zoom' }, { key: 'wobble', label: 'Wobble' },
+    { key: 'dive', label: 'Dive' }, { key: 'jelly', label: 'Jelly' }, { key: 'zigzag', label: 'Zigzag' }, { key: 'fallspin', label: 'Fall + spin' }, { key: 'unfold', label: 'Unfold' }];
   var TEXT_OUT = [{ key: 'none', label: 'None' }, { key: 'fade', label: 'Fade' }, { key: 'slideup', label: 'Slide up' }, { key: 'slidedown', label: 'Slide down' },
     { key: 'slideleft', label: 'To left' }, { key: 'slideright', label: 'To right' }, { key: 'pop', label: 'Shrink' }, { key: 'typewriter', label: 'Erase' },
     { key: 'zoomout', label: 'Zoom away' }, { key: 'collapse', label: 'Collapse' }, { key: 'drop', label: 'Fall' }, { key: 'flyup', label: 'Fly up' }, { key: 'whipleft', label: 'Whip left' },
     { key: 'whipright', label: 'Whip right' }, { key: 'spinout', label: 'Spin away' }, { key: 'tiltout', label: 'Tilt away' }, { key: 'flicker', label: 'Neon off' },
-    { key: 'glitch', label: 'Glitch' }, { key: 'shake', label: 'Shake' }, { key: 'wordbyword', label: 'Words away' }];
+    { key: 'glitch', label: 'Glitch' }, { key: 'shake', label: 'Shake' }, { key: 'wordbyword', label: 'Words away' },
+    { key: 'swoopout', label: 'Swoop away' }, { key: 'balloonup', label: 'Float up' }, { key: 'implode', label: 'Implode' }, { key: 'dropoff', label: 'Drop off' },
+    { key: 'shrinkspin', label: 'Shrink + spin' }, { key: 'wobbleout', label: 'Wobble away' }, { key: 'slamout', label: 'Slam away' }];
   var TEXT_LOOP = [{ key: 'none', label: 'None' }, { key: 'pulse', label: 'Pulse' }, { key: 'float', label: 'Float' }, { key: 'wiggle', label: 'Wiggle' },
     { key: 'heartbeat', label: 'Heartbeat' }, { key: 'hop', label: 'Hop' }, { key: 'swing', label: 'Swing' }, { key: 'shake', label: 'Shake' }, { key: 'breathe', label: 'Breathe' },
-    { key: 'neon', label: 'Neon flicker' }, { key: 'drift', label: 'Drift' }, { key: 'turn', label: 'Spin slow' }, { key: 'blink', label: 'Blink' }, { key: 'glitchloop', label: 'Glitch bursts' }];
+    { key: 'neon', label: 'Neon flicker' }, { key: 'drift', label: 'Drift' }, { key: 'turn', label: 'Spin slow' }, { key: 'blink', label: 'Blink' }, { key: 'glitchloop', label: 'Glitch bursts' },
+    { key: 'bob', label: 'Bob' }, { key: 'sway', label: 'Sway' }, { key: 'tada', label: 'Ta-da' }, { key: 'jellyloop', label: 'Jelly' }, { key: 'rubberband', label: 'Rubber band' }, { key: 'spinpulse', label: 'Spin pulse' }];
   var PICTURE_PRESETS = [{ key: 'none', label: 'None' }, { key: 'zoomin', label: 'Zoom in' }, { key: 'zoomout', label: 'Zoom out' }, { key: 'pulse', label: 'Pulse' },
     { key: 'panright', label: 'Pan right' }, { key: 'panleft', label: 'Pan left' }];
   var OVERLAY_PRESETS = [{ key: 'none', label: 'None' }, { key: 'slideleft', label: 'From left' }, { key: 'slideright', label: 'From right' }, { key: 'slideup', label: 'From below' },
@@ -77,6 +83,17 @@ var NakiMotion = (function () {
     else if (kind === 'glitch') { var gj = jit(Math.floor(p * 14)); st.dx = p > 0.9 ? 0 : (gj - 0.5) * 0.08 * (1 - p); st.alpha = p > 0.9 ? 1 : (gj > 0.25 ? 1 : 0.3); }
     else if (kind === 'shake') { st.dx = Math.sin(p * 40) * 0.04 * (1 - p); st.alpha = Math.min(1, p * 6); }
     else if (kind === 'reveal') { st.chars = e; st.alpha = Math.min(1, p * 4); }
+    // Naki:text-pack
+    else if (kind === 'swoop') { st.dx = -(1 - e) * 0.45; st.dy = (1 - e) * 0.22; st.rot = -(1 - e) * 12; st.alpha = Math.min(1, p * 4); }
+    else if (kind === 'balloon') { st.dy = (1 - e) * 0.5; st.scale = Math.max(0.01, elasticOut(p)); st.alpha = Math.min(1, p * 5); }
+    else if (kind === 'slam') { st.scale = 1 + (1 - e) * 3.5; st.alpha = Math.min(1, p * 6); }
+    else if (kind === 'dolly') { st.scale = 1 + (1 - e) * 0.45; st.alpha = p; }
+    else if (kind === 'wobble') { st.rot = Math.sin(p * 18) * 22 * (1 - p); st.scale = Math.max(0.01, Math.min(1, p * 3)); st.alpha = Math.min(1, p * 5); }
+    else if (kind === 'dive') { st.dy = -(1 - e) * 0.5; st.rot = -(1 - e) * 25; st.alpha = Math.min(1, p * 5); }
+    else if (kind === 'jelly') { st.scale = Math.max(0.01, 1 + 0.35 * Math.sin(p * 20) * (1 - p) - (1 - Math.min(1, p * 4)) * 0.9); st.alpha = Math.min(1, p * 6); }
+    else if (kind === 'zigzag') { st.dx = Math.sin(p * 16) * 0.1 * (1 - p); st.dy = -(1 - e) * 0.2; st.alpha = Math.min(1, p * 5); }
+    else if (kind === 'fallspin') { st.dy = -(1 - bounceOut(p)) * 0.45; st.rot = (1 - e) * 180; st.alpha = Math.min(1, p * 5); }
+    else if (kind === 'unfold') { st.rot = -(1 - e) * 90; st.scale = Math.max(0.01, e); st.dx = -(1 - e) * 0.15; st.alpha = Math.min(1, p * 3); }
   }
   function applyOut(kind, q, st) {
     var e = q * q;
@@ -99,6 +116,14 @@ var NakiMotion = (function () {
     else if (kind === 'flicker') { st.alpha *= q > 0.85 ? 0 : q < 0.2 ? 1 : (Math.sin(q * 55) + Math.sin(q * 31) > 0.2 ? 1 : 0.08); }
     else if (kind === 'glitch') { var oj = jit(Math.floor(q * 14) + 40); if (q > 0.9) st.alpha = 0; else if (q > 0.15) { st.dx += (oj - 0.5) * 0.08 * q; st.alpha *= oj > 0.25 ? 1 : 0.3; } }
     else if (kind === 'shake') { st.dx += Math.sin(q * 40) * 0.04 * q; st.alpha *= 1 - e; }
+    // Naki:text-pack
+    else if (kind === 'swoopout') { st.dx += e * 0.45; st.dy += -e * 0.22; st.rot += e * 12; st.alpha *= 1 - q; }
+    else if (kind === 'balloonup') { st.dy += -e * 0.5; st.scale *= Math.max(0.01, 1 - 0.7 * e); st.alpha *= 1 - q; }
+    else if (kind === 'implode') { st.scale *= Math.max(0.01, 1 - e); st.rot += e * 120; st.alpha *= 1 - q * 0.6; }
+    else if (kind === 'dropoff') { st.dy += e * 0.5; st.rot += e * 20; st.alpha *= 1 - q; }
+    else if (kind === 'shrinkspin') { st.scale *= Math.max(0.01, 1 - e); st.rot += e * 180; }
+    else if (kind === 'wobbleout') { st.rot += Math.sin(q * 18) * 22 * q; st.scale *= Math.max(0.01, 1 - 0.8 * e); st.alpha *= 1 - e; }
+    else if (kind === 'slamout') { st.scale *= 1 + e * 3.5; st.alpha *= 1 - q; }
   }
   function applyLoop(kind, rel, st) {
     var T = Math.PI * 2;
@@ -117,6 +142,13 @@ var NakiMotion = (function () {
     else if (kind === 'drift') { st.dx += 0.015 * Math.sin(T * rel / 3200); st.dy += 0.01 * Math.sin(T * rel / 2300 + 1); }
     else if (kind === 'turn') st.rot += 360 * ((rel % 6000) / 6000);
     else if (kind === 'blink') { if (rel % 1000 >= 650) st.alpha *= 0.15; }
+    // Naki:text-pack
+    else if (kind === 'bob') st.dy += 0.014 * Math.sin(T * rel / 1400);
+    else if (kind === 'sway') { st.rot += 5 * Math.sin(T * rel / 2000); st.dx += 0.01 * Math.sin(T * rel / 2000 + 1); }
+    else if (kind === 'tada') { var td = rel % 2200; if (td < 800) { var tk = 1 - td / 800; st.rot += Math.sin(td / 800 * 6 * Math.PI) * 6 * tk; st.scale *= 1 + 0.12 * Math.sin(Math.PI * td / 800); } }
+    else if (kind === 'jellyloop') { st.scale *= 1 + 0.05 * Math.sin(T * rel / 700); st.rot += 2 * Math.sin(T * rel / 700 + 1); }
+    else if (kind === 'rubberband') { var rb = rel % 1500; if (rb < 600) st.scale *= 1 + 0.14 * Math.sin(Math.PI * rb / 600) * Math.cos(rb / 600 * 2 * Math.PI); }
+    else if (kind === 'spinpulse') { st.rot += 15 * Math.sin(T * rel / 1800); st.scale *= 1 + 0.05 * Math.sin(T * rel / 900); }
     else if (kind === 'glitchloop') { if (rel % 2000 < 160) { var lj = Math.floor(rel / 40); st.dx += (jit(lj) - 0.5) * 0.05; if (jit(lj + 9) < 0.3) st.alpha *= 0.35; } }
   }
   // How a title looks relMs after it appeared, when it shows for durMs: { alpha 0-1, dx and dy (fractions of the frame width / height), scale, rot (degrees), chars (0-1 of the text typed) }.
@@ -227,7 +259,7 @@ var NakiMotion = (function () {
   var CLIP_DEF = { picture: { zoom: 1, x: 0, y: 0 }, overlay: { x: 0.75, y: 0.25, size: 0.35, rot: 0, opacity: 1 }, sticker: { x: 0.5, y: 0.5, size: 0.2, rot: 0 } };
   var CLIP_LIM = { picture: { zoom: [1, 4], x: [-1, 1], y: [-1, 1] }, overlay: { size: [0.05, 1.5], rot: [-180, 180], opacity: [0, 1] }, sticker: { size: [0.04, 0.9], rot: [-180, 180] } };
   var CLIP_TOL = { zoom: 0.004, x: 0.003, y: 0.003, size: 0.003, rot: 0.5, opacity: 0.01 };
-  var LOOP_PERIOD = { pulse: 900, float: 1800, wiggle: 500, heartbeat: 1100, hop: 700, swing: 1600, shake: 220, breathe: 2600, drift: 3200, blink: 1000, psway: 2400, pdrift: 3200, pfloat: 2000 };
+  var LOOP_PERIOD = { pulse: 900, float: 1800, wiggle: 500, heartbeat: 1100, hop: 700, swing: 1600, shake: 220, breathe: 2600, drift: 3200, blink: 1000, bob: 1400, sway: 2000, tada: 2200, jellyloop: 700, rubberband: 1500, spinpulse: 1800, psway: 2400, pdrift: 3200, pfloat: 2000 };
   function pick(list, keys) { return list.filter(function (x) { return x.key === 'none' || keys.indexOf(x.key) >= 0; }); }
   function drop(list, keys) { return list.filter(function (x) { return keys.indexOf(x.key) < 0; }); }
   var NOT_CLIP = ['typewriter', 'reveal', 'spinzoom', 'turn', 'neon', 'glitchloop', 'wordbyword'];   // letters, a turn past 180 degrees, and flicker that cannot be drawn as a few keyframes

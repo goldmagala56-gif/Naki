@@ -23,7 +23,7 @@ var NakiMatte = (function () {
     }).filter(Boolean);
   }
   // What shows where the person is not: { type: 'color' | 'blur', color, amount }. Nothing stored means the Format background.
-  function cleanBg(b) { if (b && b.type === 'image') return /^ov\d+$/.test(String(b.img || '')) ? { type: 'image', img: String(b.img) } : null;   // Naki:video-bg
+  function cleanBg(b) { if (b && (b.type === 'image' || b.type === 'video')) return /^ov\d+$/.test(String(b.img || '')) ? { type: b.type, img: String(b.img) } : null;   // Naki:video-bg, Naki:video-bg2
     if (!b || (b.type !== 'color' && b.type !== 'blur')) return null; return { type: b.type, color: /^#[0-9a-f]{6}$/i.test(String(b.color)) ? String(b.color).toLowerCase() : '#000000', amount: Math.round(clamp(num(b.amount, 50), 0, 100)) }; }
   function cleanCut(c) {
     if (!c || typeof c !== 'object' || !c.m) return null;
@@ -31,6 +31,7 @@ var NakiMatte = (function () {
     var gr = Math.round(clamp(num(c.grow, 0), -100, 100)), fe = Math.round(clamp(num(c.feather, 0), 0, 100)), st = cleanStrokes(c.strokes);   // Naki:cut-brush
     if (gr) o.grow = gr; if (fe) o.feather = fe; if (st.length) o.strokes = st;
     var bg = cleanBg(c.bg); if (bg) o.bg = bg;   // Naki:cut-main
+    if (c.ol && num(c.ol.w, 0) > 0) o.ol = { w: clamp(num(c.ol.w, 2), 0.5, 8), color: /^#[0-9a-f]{6}$/i.test(String(c.ol.color)) ? String(c.ol.color).toLowerCase() : '#ffffff' };   // Naki:cutout-export
     return o;
   }
 
@@ -163,7 +164,40 @@ var NakiMatte = (function () {
   }
   var _cv = {};
   // Takes everything outside the person out of ctx (a context of size W x H that has the picture drawn on it). make(w, h) makes a canvas.
-  function cutInto(ctx, W, H, m, srcMs, o, make, draft) {   // Naki:draft-playback: draft = true skips the refinement (the editor passes it while the video plays; exports never do)
+  // a coloured line under the cut-out (ol.w = % of the short side)
+  function ring(ctx, W, H, ol, make) {
+    var r = Math.max(1, ol.w / 100 * Math.min(W, H)), c = _cv.line;
+    if (!c || c.width !== W || c.height !== H) c = _cv.line = make(W, H);
+    var g = c.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, H); g.drawImage(ctx.canvas, 0, 0);
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = ol.color; g.fillRect(0, 0, W, H);
+    ctx.save(); ctx.globalCompositeOperation = 'destination-over';
+    var n = Math.min(64, Math.max(16, Math.ceil(r * 3))), i, a;
+    for (i = 0; i < n; i++) { a = i * 2 * Math.PI / n; ctx.drawImage(c, Math.cos(a) * r, Math.sin(a) * r); ctx.drawImage(c, Math.cos(a) * r / 2, Math.sin(a) * r / 2); }
+    ctx.restore();
+  }
+  function cutInto(ctx, W, H, m, srcMs, o, make, draft) {
+    cutOnly(ctx, W, H, m, srcMs, o, make, draft);
+    var k = cleanCut(Object.assign({ m: 'x' }, o));
+    if (k && k.ol && ctx.canvas) ring(ctx, W, H, k.ol, make);
+  }
+  // for ffmpeg: the see-through block grown by the line width
+  function ringRaw(raw, w, h, pct) {
+    var r = Math.max(1, Math.round(pct / 100 * Math.min(w, h))), off = [], x, y, i, k, f, out = new Uint8Array(raw.length), sz = w * h;
+    for (y = -r; y <= r; y++) for (x = -r; x <= r; x++) if (x * x + y * y <= r * r + r) off.push([x, y]);
+    for (f = 0; f < raw.length; f += sz) for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      i = f + y * w + x; var v = raw[i];
+      for (k = 0; k < off.length && v < 255; k++) { var xx = x + off[k][0], yy = y + off[k][1]; if (xx >= 0 && yy >= 0 && xx < w && yy < h && raw[f + yy * w + xx] > v) v = raw[f + yy * w + xx]; }
+      out[i] = v;
+    }
+    return out;
+  }
+  // frames at chosen source times (a reversed clip reads them last to first)
+  function rawTimes(m, o, times) {
+    var sz = m.w * m.h, out = new Uint8Array(sz * times.length);
+    for (var i = 0; i < times.length; i++) out.set(frameAlpha(m, times[i], o), i * sz);
+    return out;
+  }
+  function cutOnly(ctx, W, H, m, srcMs, o, make, draft) {   // Naki:draft-playback: draft = true skips the refinement (the editor passes it while the video plays; exports never do)
     var key = 'k' + m.w + 'x' + m.h, c = _cv[key] || (_cv[key] = make(m.w, m.h)), g = c.getContext('2d');
     var a = frameAlpha(m, srcMs, o);
     if (!draft && refineInto(ctx, W, H, m, a)) return;   // Naki:edge-refine
@@ -253,7 +287,7 @@ var NakiMatte = (function () {
 
   // A matte that removes nothing (every spot is "person"), n frames: what Custom removal draws on when there is no Auto removal.
   function blank(w, h, fps, n) { var one = new Uint8Array(w * h).fill(255), frames = [], i; for (i = 0; i < n; i++) frames.push(one); return { w: w, h: h, fps: fps, n: n, frames: frames }; }
-  var api = { cleanStrokes: cleanStrokes, DEF: DEF, cleanCut: cleanCut, pack: pack, unpack: unpack, fromFile: fromFile, frameAlpha: frameAlpha, rawGray: rawGray, cutInto: cutInto, analyze: analyze, blank: blank, refinedRaw: refinedRaw, refinedRawFrames: refinedRawFrames };
+  var api = { cleanStrokes: cleanStrokes, DEF: DEF, cleanCut: cleanCut, pack: pack, unpack: unpack, fromFile: fromFile, frameAlpha: frameAlpha, rawGray: rawGray, rawTimes: rawTimes, ringRaw: ringRaw, cutInto: cutInto, analyze: analyze, blank: blank, refinedRaw: refinedRaw, refinedRawFrames: refinedRawFrames };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiMatte = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['matte.js'] = 'matte1'; }
   return api;

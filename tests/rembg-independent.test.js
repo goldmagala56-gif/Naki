@@ -47,7 +47,7 @@ const real = cl().cut; v = P.setCutAll(v, 'o1', null, real);
 assert.strictEqual(cl().cut, undefined); assert.strictEqual(cl().cutOff.m, 'ov800001', 'switched off: the cut-out is kept');
 v = P.setCutAll(v, 'o1', cl().cutOff, null); assert.strictEqual(cl().cut.m, 'ov800001'); assert.strictEqual(cl().cutOff, undefined, 'switched on: it is back, nothing was analysed');
 assert.strictEqual(P.setCutAll(p0, 'c2', { m: 'ov800001' }, undefined), p0, 'a photo does not use the video cut-out');
-const slow = JSON.parse(JSON.stringify(p0)); slow.tracks[1].clips[0].speed = 2; assert.strictEqual(P.setCutAll(slow, 'o1', { m: 'ov800001' }, undefined), slow, 'an overlay with a speed change cannot');
+const slow = JSON.parse(JSON.stringify(p0)); slow.tracks[1].clips[0].speed = 2; assert.notStrictEqual(P.setCutAll(slow, 'o1', { m: 'ov800001' }, undefined), slow, 'an overlay with a speed change can');
 let bq = P.setBlankMatte(p0, 'movie', 'ov800002'); assert.strictEqual(P.blankMatteOf(bq, 'movie'), 'ov800002'); assert.strictEqual(P.blankMatteOf(p0, 'movie'), null);
 assert.strictEqual(P.setBlankMatte(p0, 'movie', 'evil'), p0);
 

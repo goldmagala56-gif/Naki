@@ -13,6 +13,6 @@ ok('the preview fits a cropped picture and shows the whole picture while the pan
 ok('a plan with a crop is exported by the ffmpeg engine, and one without still can use the fast engine', () => {
   const base = { durationMs: 1000, video: [{ type: 'play', sessionStart: 0, sessionEnd: 1000, movieStart: 0 }], audio: [] };
   assert.strictEqual(WC.canRender(base), true);
-  assert.strictEqual(WC.canRender({ durationMs: 1000, audio: [], video: [{ type: 'play', sessionStart: 0, sessionEnd: 1000, movieStart: 0, crop: { x: 0, y: 0, w: 0.5, h: 1 } }] }), false);
+  assert.strictEqual(WC.canRender({ durationMs: 1000, audio: [], video: [{ type: 'play', sessionStart: 0, sessionEnd: 1000, movieStart: 0, crop: { x: 0, y: 0, w: 0.5, h: 1 } }] }), true);   // Naki:fast-crop: the fast engine crops now
 });
 console.log('\n' + n + ' checks passed');

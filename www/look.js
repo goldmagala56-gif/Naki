@@ -141,7 +141,29 @@ var NakiLook = (function () {
     comfortaa: { label: 'Comfortaa', css: '"Comfortaa", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
     josefinsans: { label: 'Josefin Sans', css: '"Josefin Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
     barlowcondensed: { label: 'Barlow Condensed', css: '"Barlow Condensed", Impact, "Arial Narrow", sans-serif' },
-    baloo2: { label: 'Baloo', css: '"Baloo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' }
+    baloo2: { label: 'Baloo', css: '"Baloo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+    // Naki:world-fonts: writing systems of the world, from the fonts on the device
+    arabic: { label: '\u0627\u0644\u0639\u0631\u0628\u064a\u0629', css: '"Noto Naskh Arabic", "Noto Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", Arial, system-ui, sans-serif' },
+    arabickufi: { label: '\u0643\u0648\u0641\u064a', css: '"Noto Kufi Arabic", "Noto Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", Arial, system-ui, sans-serif' },
+    urdu: { label: '\u0627\u0631\u062f\u0648', css: '"Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Noto Naskh Arabic", "Segoe UI", Tahoma, serif' },
+    hebrew: { label: '\u05e2\u05d1\u05e8\u05d9\u05ea', css: '"Noto Sans Hebrew", "Segoe UI", "Arial Hebrew", Arial, system-ui, sans-serif' },
+    devanagari: { label: '\u0939\u093f\u0928\u094d\u0926\u0940', css: '"Noto Sans Devanagari", "Nirmala UI", "Kohinoor Devanagari", Mangal, system-ui, sans-serif' },
+    bengali: { label: '\u09ac\u09be\u0982\u09b2\u09be', css: '"Noto Sans Bengali", "Nirmala UI", "Kohinoor Bangla", Vrinda, system-ui, sans-serif' },
+    tamil: { label: '\u0ba4\u0bae\u0bbf\u0bb4\u0bcd', css: '"Noto Sans Tamil", "Nirmala UI", "Tamil Sangam MN", Latha, system-ui, sans-serif' },
+    telugu: { label: '\u0c24\u0c46\u0c32\u0c41\u0c17\u0c41', css: '"Noto Sans Telugu", "Nirmala UI", "Telugu Sangam MN", Gautami, system-ui, sans-serif' },
+    thai: { label: '\u0e44\u0e17\u0e22', css: '"Noto Sans Thai", "Leelawadee UI", "Thonburi", Tahoma, system-ui, sans-serif' },
+    khmer: { label: '\u1781\u17d2\u1798\u17c2\u179a', css: '"Noto Sans Khmer", "Leelawadee UI", "Khmer UI", "Khmer Sangam MN", system-ui, sans-serif' },
+    amharic: { label: '\u12a0\u121b\u122d\u129b', css: '"Noto Sans Ethiopic", "Nyala", "Kefa", system-ui, sans-serif' },
+    georgian: { label: '\u10e5\u10d0\u10e0\u10d7\u10e3\u10da\u10d8', css: '"Noto Sans Georgian", Sylfaen, "Georgia", system-ui, sans-serif' },
+    armenian: { label: '\u0540\u0561\u0575\u0565\u0580\u0565\u0576', css: '"Noto Sans Armenian", Sylfaen, "Mshtakan", system-ui, sans-serif' },
+    chinesesans: { label: '\u7b80\u4f53', css: '"Noto Sans SC", "Microsoft YaHei", "PingFang SC", "Heiti SC", "Source Han Sans SC", system-ui, sans-serif' },
+    chineseserif: { label: '\u5b8b\u4f53', css: '"Noto Serif SC", SimSun, "Songti SC", "Source Han Serif SC", serif' },
+    chinesekai: { label: '\u6977\u4f53', css: 'KaiTi, STKaiti, "Kaiti SC", "AR PL UKai CN", serif' },
+    chinesetrad: { label: '\u7e41\u9ad4', css: '"Noto Sans TC", "Microsoft JhengHei", "PingFang TC", "Heiti TC", system-ui, sans-serif' },
+    japanesegothic: { label: '\u30b4\u30b7\u30c3\u30af', css: '"Noto Sans JP", "Yu Gothic", Meiryo, "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif' },
+    japanesemincho: { label: '\u660e\u671d', css: '"Noto Serif JP", "Yu Mincho", "Hiragino Mincho ProN", serif' },
+    korean: { label: '\ud55c\uad6d\uc5b4', css: '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", "Nanum Gothic", system-ui, sans-serif' },
+    emoji: { label: '\ud83d\ude00', css: '"Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", "Twemoji Mozilla", system-ui, sans-serif' }
   };
   function fontCss(k){ return (FONTS[k] || FONTS.sans).css; }
   /* ---------- your own fonts (Naki:fonts-own): kept in this browser, registered on start, waited for before any drawing ---------- */
@@ -239,7 +261,17 @@ var NakiLook = (function () {
     mkArt('fire', 'Fire', { font: 'anton', outline: 0.2, shadow: 0, grad: { c1: '#fff200', c2: '#ff3b00', angle: 90 }, glow: { color: '#ff6a00', amount: 0.7 } }),
     mkArt('ice', 'Ice', { font: 'montserrat', shadow: 0, grad: { c1: '#ffffff', c2: '#7fd8ff', angle: 90 }, glow: { color: '#4fc3ff', amount: 0.8 } }),
     mkArt('rainbow', 'Rainbow arc', { font: 'pacifico', outline: 0.3, grad: { c1: '#ff5f6d', c2: '#4facfe', angle: 0 }, arc: 0.6 }),
-    mkArt('smile', 'Smile', { font: 'lobster', outline: 0.35, arc: -0.5 })
+    mkArt('smile', 'Smile', { font: 'lobster', outline: 0.35, arc: -0.5 }),
+    mkArt('sunrisearc', 'Sunrise arc', { font: 'pacifico', outline: 0.3, grad: { c1: '#ffe259', c2: '#ff512f', angle: 90 }, arc: 0.45 }),
+    mkArt('oceanarc', 'Ocean smile', { font: 'lobster', outline: 0.35, grad: { c1: '#a8edea', c2: '#2563eb', angle: 90 }, arc: -0.4 }),
+    mkArt('goldarch', 'Gold arch', { font: 'cinzeldecorative', outline: 0.25, grad: { c1: '#fff3b0', c2: '#d4a017', angle: 90 }, arc: 0.7 }),
+    mkArt('popbubble', 'Pop bubble', { font: 'fredoka', bubble: { color: '#ff4fa3', width: 0.7 }, arc: 0.3 }),
+    mkArt('emberglow', 'Ember glow', { font: 'anton', outline: 0.2, shadow: 0, grad: { c1: '#fff7ae', c2: '#ff5a00', angle: 90 }, glow: { color: '#ff3b00', amount: 0.8 } }),
+    mkArt('electric', 'Electric', { font: 'orbitron', shadow: 0, color: '#e8fbff', glow: { color: '#00cfff', amount: 1 } }),
+    mkArt('candy3d', 'Candy 3D', { font: 'chewy', color: '#fff1f8', outline: 0.3, shadow: 0, extrude: { color: '#ff4fa3', depth: 0.8 } }),
+    mkArt('stone', 'Stone', { font: 'alfaslabone', color: '#d6d3cc', outline: 0.4, shadow: 0, extrude: { color: '#4b4741', depth: 0.7 } }),
+    mkArt('mintbubble', 'Mint bubble', { font: 'baloo2', bubble: { color: '#14b8a6', width: 0.65 } }),
+    mkArt('greenwave', 'Green wave', { font: 'bungee', outline: 0.3, grad: { c1: '#d9f99d', c2: '#16a34a', angle: 0 }, arc: -0.25 })
   ];
   function art(key){
     for (var i = 0; i < ART.length; i++) if (ART[i].key === key) return JSON.parse(JSON.stringify(ART[i].patch));
@@ -257,13 +289,15 @@ var NakiLook = (function () {
      align left|right (centre is the default)   caps upper|lower|title   italic   underline   ls letter spacing (-0.3..1, in letter sizes)   lh line height (0.7..3, usual 1.2)
      oc stroke colour   shc shadow colour   sha shadow angle   shd shadow distance   shb shadow blur   bgc box colour   bga box opacity   bgr box roundness   bgp box padding
      Stored only when they differ from the usual. A title with none of them is drawn exactly as before. */
-  var NEW_KEYS = ['align', 'caps', 'italic', 'underline', 'ls', 'lh', 'oc', 'shc', 'sha', 'shd', 'shb', 'bgc', 'bga', 'bgr', 'bgp', 'ww', 'wd'], NEW_SET = {};   // Naki:text-words
+  var NEW_KEYS = ['align', 'caps', 'italic', 'underline', 'ls', 'lh', 'oc', 'shc', 'sha', 'shd', 'shb', 'bgc', 'bga', 'bgr', 'bgp', 'ww', 'wd', 'lay', 'lam'], NEW_SET = {};   // Naki:text-layouts   // Naki:text-words
   //   // Naki:text-width
   NEW_KEYS.forEach(function (k){ NEW_SET[k] = 1; });
   function cleanNew(k, v){
     if (v == null || v === false) return null;
     if (k === 'align') return (v === 'left' || v === 'right') ? v : null;
     if (k === 'caps') return (v === 'upper' || v === 'lower' || v === 'title') ? v : null;
+    if (k === 'lay') return LAYOUTS.indexOf(v) >= 0 ? v : null;   // Naki:text-layouts
+    if (k === 'lam'){ var la = +v; if (isNaN(la)) return null; la = r4(clamp(la, 0.1, 1.5)); return Math.abs(la - 0.6) < 0.005 ? null : la; }
     if (k === 'italic' || k === 'underline') return v ? true : null;
     if (k === 'oc' || k === 'shc' || k === 'bgc'){ var hx = hex6(v, null); return (!hx || hx === '#000000') ? null : hx; }
     if (k === 'wd'){   // Naki:text-words: { wordIndex: { c: colour, s: size multiplier } }
@@ -305,7 +339,24 @@ var NakiLook = (function () {
   }
   // Naki:word-break: a word wider than the line is cut into pieces that fit (at least one letter each)
   function breakWord(w, maxW, mw){ var out = [], cur = ''; Array.from(w).forEach(function (ch){ var t = cur + ch; if (cur && mw(t) > maxW){ out.push(cur); cur = ch; } else cur = t; }); out.push(cur); return out; }
+  // Naki:text-enlarge: above size 16 a title that would run past the picture is moved up (a centred one grows around the middle). Up to 16 nothing moves.
+  function fitY0(t, y0, n, lh, H){
+    if (!(t.size > 16)) return y0;
+    var blk = Math.max(1, n) * lh, m = Math.round(H * 0.02);
+    if (blk >= H - 2 * m || t.pos === 'center') return Math.round((H - blk) / 2);
+    if (y0 + blk > H - m) y0 = H - m - blk;
+    return Math.max(m, y0);
+  }
+  // Naki:text-layouts: Vertical stacks the letters, one under the other (a space is a gap). The others move each letter (see drawStyledTitle).
+  var LAYOUTS = ['wave', 'zigzag', 'rise', 'fall', 'tilt', 'vertical'];
+  function layT(t){
+    if (!t || t.lay !== 'vertical') return t;
+    var o = Object.assign({}, t); o.wd = null; o.arc = null;
+    o.text = String(t.text || '').split('\n').map(function (par){ return Array.from(par.replace(/ +/g, ' ').trim()).join('\n'); }).join('\n \n');
+    return o;
+  }
   function layoutOf(g, t, W, H){
+    t = layT(t);
     var L = titleLook(t, H), px = L.px, sp = num(t.ls) * px, maxW = W * (t.ww > 0 ? Math.max(0.2, Math.min(1, +t.ww)) : 0.88);   // Naki:text-width
     var fontStr = (t.italic ? 'italic ' : '') + (t.weight || 700) + ' ' + px + 'px ' + fontCss(t.font);
     g.font = fontStr;
@@ -339,7 +390,7 @@ var NakiLook = (function () {
     if (lw) lw.forEach(function (x){ widest = Math.max(widest, x); }); else lines.forEach(function (l){ widest = Math.max(widest, mw(l)); });
     var wn = 0; lines.forEach(function (l){ w0.push(wn); wn += l.split(' ').length; });
     var lhm = t.lh != null ? clamp(num(t.lh), 0.7, 3) : 1.2;
-    return { L: L, px: px, sp: sp, fontStr: fontStr, mw: mw, lines: lines, widest: widest, runs: runs, lw: lw, w0: w0, maxS: maxS, fontAt: fontAt, lh: Math.round(px * lhm * maxS), y0: Math.round((TITLE_POS[t.pos] != null ? TITLE_POS[t.pos] : TITLE_POS.bottom) * H) };
+    return { L: L, px: px, sp: sp, fontStr: fontStr, mw: mw, lines: lines, widest: widest, runs: runs, lw: lw, w0: w0, maxS: maxS, fontAt: fontAt, lh: Math.round(px * lhm * maxS), y0: fitY0(t, Math.round((TITLE_POS[t.pos] != null ? TITLE_POS[t.pos] : TITLE_POS.bottom) * H), lines.length, Math.round(px * lhm * maxS), H) };
   }
   // The drop shadow: colour, blur and offset. With none of the new shadow settings it is the look titles always had.
   function shadowSpec(t, L){
@@ -364,17 +415,27 @@ var NakiLook = (function () {
       } else g.fillRect(bx, by, Math.round(bw), Math.round(bh));
     }
     // where every piece of text goes: a whole line, or one letter at a time (curved along an arc, or spread by the letter spacing)
+    var LAY = (t.lay && t.lay !== 'vertical' && LAYOUTS.indexOf(t.lay) >= 0) ? t.lay : null, lam = t.lam != null ? clamp(num(t.lam), 0.1, 1.5) : 0.6;   // Naki:text-layouts
+    function layOff(k, n){
+      var amp = px * 0.5 * lam;
+      if (LAY === 'wave') return Math.sin(k * 0.85) * amp * 0.6;
+      if (LAY === 'zigzag') return (k % 2 ? 1 : -1) * amp * 0.5;
+      if (LAY === 'rise') return -(k - (n - 1) / 2) * px * 0.16 * lam;
+      if (LAY === 'fall') return (k - (n - 1) / 2) * px * 0.16 * lam;
+      return 0;
+    }
+    function layRot(k){ return LAY === 'tilt' ? (k % 2 ? 1 : -1) * 0.2 * lam : 0; }
     var arc = t.arc ? clamp(num(t.arc), -1, 1) : 0, theta = Math.abs(arc) * Math.PI, items = [], leftX = W / 2 - widest / 2, rightX = W / 2 + widest / 2;
     lines.forEach(function (l, i){
       var yy = y0 + i * lh;
       if (!l) return;
       var wdm = t.wd || null;
-      if (lo.runs && !arc && !sp){   // Naki:text-words
+      if (lo.runs && !arc && !sp && !LAY){   // Naki:text-words
         var rr = lo.runs[i], x0w = al === 'left' ? leftX : al === 'right' ? rightX - lo.lw[i] : W / 2 - lo.lw[i] / 2, spw = g.measureText(' ').width;
         rr.forEach(function (r){ items.push({ s: r.w, x: x0w, y: yy + (lo.maxS - r.s) * px * 0.8, rot: 0, al: 'left', col: wdm && wdm[r.i] ? wdm[r.i].c : null, f: (r.s !== 1 || r.e) ? lo.fontAt(r.s, r.e) : null, u: r.e && r.e.u ? 1 : 0, uw: r.wd, sc: r.s }); x0w += r.wd + spw; });
         return;
       }
-      if (!arc && !sp){ items.push({ s: l, x: al === 'left' ? leftX : al === 'right' ? rightX : W / 2, y: yy, rot: 0, al: al }); return; }
+      if (!arc && !sp && !LAY){ items.push({ s: l, x: al === 'left' ? leftX : al === 'right' ? rightX : W / 2, y: yy, rot: 0, al: al }); return; }
       var wi3 = lo.w0[i], chars = Array.from(l), ents = chars.map(function (ch){ var e3 = ch === ' ' ? null : (wdm && wdm[wi3]); if (ch === ' ') wi3++; return e3; });   // Naki:word-bend: each letter takes its word's size and style
       var scs = ents.map(function (e3){ return (e3 && e3.s) || 1; });
       var cw = chars.map(function (ch, k){ var own = scs[k] !== 1 || ents[k]; if (own) g.font = lo.fontAt(scs[k], ents[k]); var w = g.measureText(ch).width; if (own) g.font = fontStr; return w; }), total = sp * (chars.length - 1);
@@ -382,7 +443,7 @@ var NakiLook = (function () {
       var wi2 = lo.w0[i], cols = chars.map(function (ch){ var c0 = wdm && wdm[wi2] ? wdm[wi2].c : null; if (ch === ' ') wi2++; return c0; });   // Naki:text-words
       if (!arc){
         var x0 = al === 'left' ? leftX : al === 'right' ? rightX - total : W / 2 - total / 2;
-        chars.forEach(function (ch, k){ items.push({ s: ch, x: x0 + cw[k] / 2, y: yy, rot: 0, al: 'center', col: cols[k], f: (scs[k] !== 1 || ents[k]) ? lo.fontAt(scs[k], ents[k]) : null, dy: (lo.maxS - scs[k]) * px * 0.8 }); x0 += cw[k] + sp; });
+        chars.forEach(function (ch, k){ items.push({ s: ch, x: x0 + cw[k] / 2, y: yy + layOff(k, chars.length), rot: layRot(k), al: 'center', col: cols[k], f: (scs[k] !== 1 || ents[k]) ? lo.fontAt(scs[k], ents[k]) : null, dy: (lo.maxS - scs[k]) * px * 0.8 }); x0 += cw[k] + sp; });
         return;
       }
       var R = total / theta, acc = -total / 2;
@@ -447,7 +508,7 @@ var NakiLook = (function () {
     }
     if (t.grad && hasCols) paint(g, 'fill', 'only');   // Naki:text-words
     items.forEach(function (it){ if (!it.u) return; g.fillStyle = it.col || base; g.fillRect(Math.round(it.x), Math.round(it.y + px * it.sc * 1.02), Math.round(it.uw), Math.max(1, Math.round(px * it.sc * 0.06))); });   // Naki:word-style: underlined words
-    if (t.underline && !arc){
+    if (t.underline && !arc && !LAY){
       var ut = Math.max(1, Math.round(px * 0.06)); g.fillStyle = base;
       lines.forEach(function (l, i){
         if (!l) return;
@@ -462,6 +523,7 @@ var NakiLook = (function () {
     var p = { grad: null, arc: null, glow: null, bubble: null, extrude: null, color: '#ffffff', outline: 0, shadow: 1, font: 'sans', weight: 700, bg: false };
     NEW_KEYS.forEach(function (k){ p[k] = null; });
     Object.keys(over || {}).forEach(function (k){ p[k] = over[k]; });
+    NEW_KEYS.forEach(function (k){ if (p[k] != null) p[k] = cleanNew(k, p[k]); });   // Naki:style-tidy: a ready-made look keeps only values that are not the default
     return { key: key, label: label, patch: p };
   }
   // Naki:text-motion. Ready-made texts: a look (a key of STYLES) and an animation. Optional: size, pos.
@@ -483,7 +545,50 @@ var NakiLook = (function () {
     { key: 'ice', label: 'Ice', style: 'ice', anim: { in: 'riseup', loop: 'float' } },
     { key: 'stamp', label: 'Stamp', style: 'stamp', anim: { in: 'pop', out: 'collapse' } },
     { key: 'sunset', label: 'Sunset', style: 'sunset', anim: { in: 'slideright', out: 'slideleft' } },
-    { key: 'hand', label: 'Handwritten', style: 'handwritten', anim: { in: 'typewriter', out: 'fade' } }
+    { key: 'hand', label: 'Handwritten', style: 'handwritten', anim: { in: 'typewriter', out: 'fade' } },
+    // Naki:text-pack
+    { key: 'tt', label: 'TikTok pop', style: 'tiktok', anim: { in: 'slam', out: 'fade' } },
+    { key: 'reel', label: 'Reel caption', style: 'reels', anim: { in: 'riseup', out: 'fade' } },
+    { key: 'karaokepop', label: 'Karaoke', style: 'karaoke', anim: { in: 'jelly', loop: 'bob' } },
+    { key: 'film', label: 'Film title', style: 'cinematic', anim: { in: 'dolly', out: 'fade', inMs: 1400, outMs: 1000 } },
+    { key: 'docu', label: 'Documentary', style: 'documentary', anim: { in: 'fade', out: 'fade', inMs: 900, outMs: 900 } },
+    { key: 'newsbar', label: 'News bar', style: 'newsred', anim: { in: 'swoop', out: 'swoopout' }, pos: 'bottom' },
+    { key: 'breakingnews', label: 'Breaking news', style: 'breaking', anim: { in: 'slam', loop: 'rubberband' } },
+    { key: 'tick', label: 'Ticker line', style: 'ticker', anim: { in: 'slideright', out: 'slideleft' } },
+    { key: 'soft', label: 'Soft whisper', style: 'whisper', anim: { in: 'dolly', out: 'fade', inMs: 1200, outMs: 1200 } },
+    { key: 'candypop', label: 'Candy pop', style: 'candy', anim: { in: 'balloon', loop: 'bob' } },
+    { key: 'oceanwave', label: 'Ocean wave', style: 'ocean', anim: { in: 'wobble', loop: 'sway' } },
+    { key: 'jungle', label: 'Jungle', style: 'forest', anim: { in: 'zigzag', out: 'fade' } },
+    { key: 'lavaslam', label: 'Lava slam', style: 'lava', anim: { in: 'slam', loop: 'tada' } },
+    { key: 'galaxyspin', label: 'Galaxy', style: 'galaxy', anim: { in: 'unfold', loop: 'bob' } },
+    { key: 'toxicflash', label: 'Toxic', style: 'toxic', anim: { in: 'jelly', loop: 'jellyloop' } },
+    { key: 'scary', label: 'Scary', style: 'horror', anim: { in: 'glitch', loop: 'shake' } },
+    { key: 'cybergl', label: 'Cyber glitch', style: 'cyber', anim: { in: 'glitch', out: 'glitch' } },
+    { key: 'vaporwave', label: 'Vaporwave', style: 'vapor', anim: { in: 'swoop', loop: 'sway' } },
+    { key: 'hacker', label: 'Hacker', style: 'matrix', anim: { in: 'typewriter', out: 'fade' } },
+    { key: 'synth', label: 'Synthwave', style: 'synthwave', anim: { in: 'dive', loop: 'bob' } },
+    { key: 'royal', label: 'Royal gold', style: 'gold3d', anim: { in: 'zoomin', out: 'fade', loop: 'breathe' } },
+    { key: 'rosy', label: 'Rose', style: 'rosegold', anim: { in: 'riseup', out: 'balloonup' } },
+    { key: 'bloom', label: 'Cherry bloom', style: 'sakura', anim: { in: 'fallspin', loop: 'float' } },
+    { key: 'night', label: 'Midnight box', style: 'midnight', anim: { in: 'slideup', out: 'slidedown' } },
+    { key: 'tagit', label: 'Price tag', style: 'tag', anim: { in: 'swoop', out: 'dropoff' } },
+    { key: 'stick', label: 'Sticker pop', style: 'sticker', anim: { in: 'pop', loop: 'tada' } },
+    { key: 'chat', label: 'Chat bubble', style: 'speechwhite', anim: { in: 'balloon', out: 'balloonup' } },
+    { key: 'chatdark', label: 'Dark chat', style: 'speechblack', anim: { in: 'pop', out: 'implode' } },
+    { key: 'comicsay', label: 'Comic says', style: 'speechyellow', anim: { in: 'slam', loop: 'wiggle' } },
+    { key: 'bubbly', label: 'Bubbly', style: 'bubbleblue', anim: { in: 'jelly', loop: 'bob' } },
+    { key: 'weddingday', label: 'Wedding day', style: 'wedding', anim: { in: 'fade', out: 'fade', inMs: 1400, outMs: 1400, loop: 'float' } },
+    { key: 'brushstroke', label: 'Brush stroke', style: 'brush', anim: { in: 'whipleft', out: 'whipright' } },
+    { key: 'signlight', label: 'Neon sign 2', style: 'neonsign', anim: { in: 'flicker', loop: 'neon' } },
+    { key: 'spooky', label: 'Gothic', style: 'gothic', anim: { in: 'wobble', out: 'wobbleout' } },
+    { key: 'wildwest', label: 'Wild west', style: 'western', anim: { in: 'slam', out: 'slamout' } },
+    { key: 'insertcoin', label: 'Arcade', style: 'arcade', anim: { in: 'zigzag', loop: 'blink' } },
+    { key: 'street', label: 'Street art', style: 'graffiti', anim: { in: 'swoop', loop: 'sway' } },
+    { key: 'school', label: 'Chalkboard', style: 'chalk', anim: { in: 'typewriter', out: 'fade' } },
+    { key: 'playtime', label: 'Playtime', style: 'kids', anim: { in: 'balloon', loop: 'jellyloop' } },
+    { key: 'pearl', label: 'Pearl of Africa', style: 'ugandaflag', anim: { in: 'slam', loop: 'tada' } },
+    { key: 'sunrise', label: 'Warm sun', style: 'warm', anim: { in: 'dolly', loop: 'breathe' } },
+    { key: 'icy', label: 'Frost', style: 'frost', anim: { in: 'fade', loop: 'float', inMs: 1000 } }
   ];
   var STYLES = [
     mkStyle('plain', 'Plain', {}),
@@ -511,7 +616,56 @@ var NakiLook = (function () {
     mkStyle('script', 'Script', { font: 'greatvibes', ls: 0.02 }),
     mkStyle('handwritten', 'Handwritten', { font: 'caveat', outline: 0.3 }),
     mkStyle('stamp', 'Stamp', { font: 'blackopsone', caps: 'upper', color: '#e11d48', outline: 0.4, oc: '#ffffff', shadow: 0, ls: 0.1 }),
-    mkStyle('marker', 'Marker', { font: 'permanentmarker', color: '#ffe600', outline: 0.4 })
+    mkStyle('marker', 'Marker', { font: 'permanentmarker', color: '#ffe600', outline: 0.4 }),
+    // Naki:text-pack
+    mkStyle('tiktok', 'TikTok', { font: 'anton', caps: 'upper', outline: 0.9, shadow: 0, ls: 0.02 }),
+    mkStyle('reels', 'Reels', { font: 'poppins', bg: true, bga: 0.5, bgr: 0.6, bgp: 1.1, shadow: 0 }),
+    mkStyle('karaoke', 'Karaoke', { font: 'luckiestguy', color: '#ffe600', outline: 1, oc: '#e11d48', shadow: 0 }),
+    mkStyle('cinematic', 'Cinematic', { font: 'cinzel', weight: 400, caps: 'upper', ls: 0.35, shb: 0.8, shd: 0.2 }),
+    mkStyle('documentary', 'Documentary', { font: 'lato', weight: 400, italic: true, shb: 0.7, shd: 0.2 }),
+    mkStyle('newsred', 'News', { font: 'oswald', caps: 'upper', align: 'left', bg: true, bgc: '#c1121f', bga: 1, bgr: 0, bgp: 0.9, shadow: 0, ls: 0.04 }),
+    mkStyle('breaking', 'Breaking', { font: 'bebas', caps: 'upper', bg: true, bgc: '#d00000', bga: 1, bgr: 0, shadow: 0, ls: 0.08 }),
+    mkStyle('ticker', 'Ticker', { font: 'barlowcondensed', caps: 'upper', align: 'left', bg: true, bgc: '#0b132b', bga: 0.92, bgr: 0.05, shadow: 0, ls: 0.05 }),
+    mkStyle('whisper', 'Whisper', { font: 'quicksand', weight: 400, ls: 0.1, shb: 0.9, shd: 0.15 }),
+    mkStyle('candy', 'Candy', { font: 'fredoka', outline: 0.6, oc: '#ffffff', shadow: 0, grad: { c1: '#ff6ec7', c2: '#9b5cff', angle: 90 } }),
+    mkStyle('ocean', 'Ocean', { font: 'montserrat', outline: 0.25, oc: '#0b1d3a', shadow: 0, grad: { c1: '#a8edea', c2: '#1e3c72', angle: 90 } }),
+    mkStyle('forest', 'Forest', { font: 'lilitaone', outline: 0.5, oc: '#0a3d1f', grad: { c1: '#b6f36b', c2: '#1f8a3c', angle: 90 } }),
+    mkStyle('lava', 'Lava', { font: 'russoone', outline: 0.5, oc: '#3a0a00', shadow: 0, grad: { c1: '#ffd000', c2: '#e11d00', angle: 90 }, glow: { color: '#ff4d00', amount: 0.6 } }),
+    mkStyle('galaxy', 'Galaxy', { font: 'orbitron', shadow: 0, grad: { c1: '#f5d0ff', c2: '#5b2cff', angle: 90 }, glow: { color: '#a855f7', amount: 0.8 } }),
+    mkStyle('toxic', 'Toxic', { font: 'bungee', color: '#d9ff00', outline: 0.4, oc: '#1a3300', shadow: 0, glow: { color: '#7cff00', amount: 0.85 } }),
+    mkStyle('horror', 'Horror', { font: 'creepster', color: '#c1121f', outline: 0.5, shb: 0.9, shd: 0.4 }),
+    mkStyle('cyber', 'Cyber', { font: 'orbitron', color: '#00f0ff', shc: '#ff2bd6', shd: 0.35, shb: 0, sha: 30, glow: { color: '#00f0ff', amount: 0.6 } }),
+    mkStyle('vapor', 'Vapor', { font: 'monoton', shadow: 0, grad: { c1: '#ff71ce', c2: '#01cdfe', angle: 0 } }),
+    mkStyle('matrix', 'Matrix', { font: 'specialelite', color: '#aaffb5', shadow: 0, glow: { color: '#00ff41', amount: 0.9 } }),
+    mkStyle('synthwave', 'Synthwave', { font: 'bungee', outline: 0.25, oc: '#2b0a4f', shadow: 0, grad: { c1: '#fff04d', c2: '#ff2d95', angle: 90 }, extrude: { color: '#5b21b6', depth: 0.6 } }),
+    mkStyle('gold3d', 'Gold 3D', { font: 'cinzeldecorative', shadow: 0, grad: { c1: '#fff3b0', c2: '#d4a017', angle: 90 }, extrude: { color: '#6b4a00', depth: 0.6 } }),
+    mkStyle('rosegold', 'Rose gold', { font: 'playfair', outline: 0.2, oc: '#5a2a2a', grad: { c1: '#ffe4e1', c2: '#d98c8c', angle: 90 } }),
+    mkStyle('emerald', 'Emerald', { font: 'abrilfatface', outline: 0.25, oc: '#00281a', grad: { c1: '#7dffb8', c2: '#06873f', angle: 90 } }),
+    mkStyle('sakura', 'Sakura', { font: 'courgette', color: '#ffe3ef', outline: 0.5, oc: '#d6336c', shadow: 0 }),
+    mkStyle('midnight', 'Midnight', { font: 'raleway', color: '#e8eeff', bg: true, bgc: '#0b1437', bga: 0.92, bgr: 0.3, bgp: 1.2, shadow: 0, ls: 0.05 }),
+    mkStyle('tag', 'Tag', { font: 'oswald', caps: 'upper', bg: true, bgc: '#111111', bga: 1, bgr: 0.2, shadow: 0, ls: 0.06 }),
+    mkStyle('sticker', 'Sticker', { font: 'luckiestguy', color: '#111111', shadow: 0, bg: true, bgc: '#ffffff', bga: 1, bgr: 0.5, bgp: 1.3 }),
+    mkStyle('speechwhite', 'Speech bubble', { font: 'comfortaa', color: '#222222', bg: true, bgc: '#ffffff', bga: 1, bgr: 1, bgp: 1.4, shadow: 0 }),
+    mkStyle('speechblack', 'Dark bubble', { font: 'comfortaa', bg: true, bgc: '#111111', bga: 0.95, bgr: 1, bgp: 1.4, shadow: 0 }),
+    mkStyle('speechyellow', 'Comic bubble', { font: 'bangers', color: '#111111', bg: true, bgc: '#ffe600', bga: 1, bgr: 0.7, bgp: 1.3, shadow: 0, ls: 0.03 }),
+    mkStyle('bubbleblue', 'Blue bubble', { font: 'fredoka', bubble: { color: '#2563eb', width: 0.6 } }),
+    mkStyle('bubblegreen', 'Green bubble', { font: 'fredoka', bubble: { color: '#16a34a', width: 0.6 } }),
+    mkStyle('bubblepurple', 'Purple bubble', { font: 'baloo2', bubble: { color: '#7c3aed', width: 0.6 } }),
+    mkStyle('bubbleorange', 'Orange bubble', { font: 'lilitaone', bubble: { color: '#f97316', width: 0.6 } }),
+    mkStyle('bubbleblack', 'Black bubble', { font: 'bungee', bubble: { color: '#111111', width: 0.5 } }),
+    mkStyle('wedding', 'Wedding', { font: 'greatvibes', outline: 0.15, oc: '#6b4a00', grad: { c1: '#fff3b0', c2: '#caa24d', angle: 90 } }),
+    mkStyle('cursive', 'Cursive', { font: 'dancing', ls: 0.02 }),
+    mkStyle('brush', 'Brush', { font: 'kaushanscript', color: '#fff7e0', outline: 0.4, oc: '#7a1f00' }),
+    mkStyle('neonsign', 'Neon sign', { font: 'yellowtail', color: '#fff1f8', shadow: 0, glow: { color: '#ff3ea5', amount: 1 } }),
+    mkStyle('gothic', 'Gothic', { font: 'unifrakturcook', color: '#e8e8e8', shb: 0.8, shd: 0.3 }),
+    mkStyle('western', 'Western', { font: 'alfaslabone', color: '#f4d58d', outline: 0.5, oc: '#4a2c0a', shd: 0.4, shb: 0, sha: 45, shc: '#2a1505' }),
+    mkStyle('arcade', 'Arcade', { font: 'pressstart2p', color: '#ffe600', shadow: 0, shc: '#ff2d78', shd: 0.3, shb: 0, sha: 45 }),
+    mkStyle('graffiti', 'Graffiti', { font: 'permanentmarker', outline: 0.7, oc: '#111111', shadow: 0, grad: { c1: '#ffe600', c2: '#ff2d78', angle: 45 } }),
+    mkStyle('chalk', 'Chalk', { font: 'indieflower', color: '#f1f1e6', shadow: 0, outline: 0.15, oc: '#9aa09a' }),
+    mkStyle('kids', 'Kids', { font: 'chewy', color: '#ff7a00', outline: 0.9, oc: '#ffffff', shb: 0.5, shd: 0.25 }),
+    mkStyle('ugandaflag', 'Uganda flag', { font: 'anton', color: '#fcdc04', outline: 0.7, oc: '#000000', shc: '#d90000', shd: 0.5, shb: 0, sha: 45 }),
+    mkStyle('warm', 'Warm sun', { font: 'nunito', color: '#fff4d6', outline: 0.4, oc: '#b45309', shb: 0.7, shd: 0.25 }),
+    mkStyle('frost', 'Frost', { font: 'josefinsans', color: '#eaf7ff', weight: 400, ls: 0.15, shadow: 0, glow: { color: '#9bd8ff', amount: 0.6 } })
   ];
   ART.forEach(function (a){ if (a.key !== 'plain') STYLES.push(mkStyle(a.key, a.label, a.patch)); });
   function style(key){
@@ -548,7 +702,7 @@ var NakiLook = (function () {
   // The drawing itself, not turned.
   // Naki:word-tap: which word of a title is at (x, y) in the W x H frame (x, y measured as if the title sat at its usual place, unturned). -1 when none, or when the title is bent / turned.
   function wordAt(g, t, W, H, x, y){
-    if (!t || t.arc || t.rot) return -1;
+    if (!t || t.arc || t.rot || t.lay) return -1;
     var px0 = titleLook(t, H).px, gg = g || measureCtx(px0), m = layoutOf(gg, t, W, H), n = m.lines.length; if (!n) return -1;
     var li = Math.floor((y - m.y0) / m.lh); if (li < 0 || li >= n) return -1;
     var al = (t.align === 'left' || t.align === 'right') ? t.align : 'center', line = m.lines[li], lw = m.lw ? m.lw[li] : m.mw(line);
@@ -578,7 +732,7 @@ var NakiLook = (function () {
       });
       lines.push(line);
     });
-    var lh = Math.round(px * 1.2), y0 = Math.round((TITLE_POS[t.pos] != null ? TITLE_POS[t.pos] : TITLE_POS.bottom) * H);
+    var lh = Math.round(px * 1.2), y0 = fitY0(t, Math.round((TITLE_POS[t.pos] != null ? TITLE_POS[t.pos] : TITLE_POS.bottom) * H), lines.length, lh, H);
     if (t.bg){
       var widest = 0; lines.forEach(function (l){ widest = Math.max(widest, g.measureText(l).width); });
       var bw = Math.min(W, widest + px * 0.8);
@@ -607,7 +761,7 @@ var NakiLook = (function () {
     return lines;
   }
 
-  var api = { KEYS: KEYS, extras: extras, hasExtras: hasExtras, tint: tint, tintCss: tintCss, matteAlpha: matteAlpha, matteCss: matteCss,
+  var api = { LAYOUTS: LAYOUTS, KEYS: KEYS, extras: extras, hasExtras: hasExtras, tint: tint, tintCss: tintCss, matteAlpha: matteAlpha, matteCss: matteCss,
     vignetteAngle: vignetteAngle, vignetteLevel: vignetteLevel, vignetteStops: vignetteStops, vignetteCss: vignetteCss,
     sharpenKernel: sharpenKernel, ffmpegExtras: ffmpegExtras, MATTE_GRAY: MATTE_GRAY,
     fontCss: fontCss, fontList: fontList, loadFonts: loadFonts, addFontFile: addFontFile, removeFont: removeFont, restoreFonts: restoreFonts, fontsReady: fontsReady, isMyFont: isMyFont, titleLook: titleLook, titleStyle: titleStyle, drawTitle: drawTitle, TITLE_POS: TITLE_POS,

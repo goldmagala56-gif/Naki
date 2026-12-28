@@ -78,6 +78,9 @@ function sliceClip(c, from, to){   // the part of clip c covering timeline [from
     n.in = c.reverse ? c.in + Math.round((clipEnd(c) - to) * (c.speed || 1)) : c.in + Math.round((from - c.start) * (c.speed || 1));
   if (c.gain && c.gain.length) n.gain = gainSlice(c.gain, from - c.start, to - c.start);
   if (c.kf && _AN) n.kf = kfSlice(c.kf, from - c.start, to - c.start);
+  var off = from - c.start, len = to - from;
+  if (c.fk && c.fk.length) n.fk = [[0, filterAt(c, off)]].concat(c.fk.filter(function (k){ return k[0] > off && k[0] < off + len; }).map(function (k){ return [k[0] - off, fkClean(k[1])]; }), [[len, filterAt(c, off + len)]]);
+  if (c.gk && c.gk.length && off) n.gk = c.gk.map(function (k){ return [k[0] - off, JSON.parse(JSON.stringify(k[1]))]; });
   // fades belong to the original clip's ends: remember how much of each fade a piece has already used up
   if (from > c.start){ n.fadeInOff = (c.fadeInOff || 0) + (from - c.start); if (n.fadeInOff >= (c.fadeIn || 0)){ n.fadeIn = 0; n.fadeInOff = 0; } delete n.vFadeIn; delete n.transition; dropTextAnimEdge(n, 'in'); }
   if (to < clipEnd(c)){ n.fadeOutOff = (c.fadeOutOff || 0) + (clipEnd(c) - to); if (n.fadeOutOff >= (c.fadeOut || 0)){ n.fadeOut = 0; n.fadeOutOff = 0; } delete n.vFadeOut; dropTextAnimEdge(n, 'out'); }
@@ -226,6 +229,7 @@ function trimClipStart(p, id, newStart){
       if (delta > 0) c.kf = kfSlice(c.kf, delta, c.dur);
       else if (delta < 0){ var kk = {}; Object.keys(c.kf).forEach(function (k){ kk[k] = [[0, c.kf[k][0][1]]].concat(c.kf[k].map(function (pt){ return pt.length > 2 ? [pt[0] - delta, pt[1], pt[2]] : [pt[0] - delta, pt[1]]; })); }); c.kf = kk; }
     }
+    ['gk', 'fk'].forEach(function (key){ if (c[key]) c[key] = c[key].map(function (k){ return [k[0] - delta, k[1]]; }); });
     c.start += delta; c.dur -= delta;
   });
   return validate(q).length ? p : finish(q);
@@ -359,7 +363,7 @@ function addTextClip(p, t, dur, out){
   tr.clips.push(clip); if (out) out.id = clip.id;
   return finish(q);
 }
-var TEXT_FONTS = ['sans', 'serif', 'mono', 'bold', 'script', 'inter', 'montserrat', 'poppins', 'bebas', 'anton', 'oswald', 'archivo', 'bangers', 'righteous', 'playfair', 'pacifico', 'lobster', 'caveat', 'dancing', 'lora', 'merriweather', 'librebaskerville', 'crimsontext', 'ebgaramond', 'cormorantgaramond', 'ptserif', 'sourceserif4', 'librecaslontext', 'abrilfatface', 'dmserifdisplay', 'cinzel', 'cinzeldecorative', 'marcellus', 'oldstandardtt', 'alfaslabone', 'unifrakturcook', 'greatvibes', 'sacramento', 'allura', 'parisienne', 'alexbrush', 'pinyonscript', 'italianno', 'tangerine', 'satisfy', 'kaushanscript', 'yellowtail', 'courgette', 'cookie', 'playball', 'shadowsintolight', 'indieflower', 'permanentmarker', 'rocksalt', 'amaticsc', 'gloriahallelujah', 'luckiestguy', 'chewy', 'creepster', 'bungee', 'staatliches', 'monoton', 'blackopsone', 'russoone', 'pressstart2p', 'orbitron', 'specialelite', 'lilitaone', 'fredoka', 'teko', 'lato', 'opensans', 'roboto', 'raleway', 'nunito', 'quicksand', 'comfortaa', 'josefinsans', 'barlowcondensed', 'baloo2'];
+var TEXT_FONTS = ['sans', 'serif', 'mono', 'bold', 'script', 'inter', 'montserrat', 'poppins', 'bebas', 'anton', 'oswald', 'archivo', 'bangers', 'righteous', 'playfair', 'pacifico', 'lobster', 'caveat', 'dancing', 'lora', 'merriweather', 'librebaskerville', 'crimsontext', 'ebgaramond', 'cormorantgaramond', 'ptserif', 'sourceserif4', 'librecaslontext', 'abrilfatface', 'dmserifdisplay', 'cinzel', 'cinzeldecorative', 'marcellus', 'oldstandardtt', 'alfaslabone', 'unifrakturcook', 'greatvibes', 'sacramento', 'allura', 'parisienne', 'alexbrush', 'pinyonscript', 'italianno', 'tangerine', 'satisfy', 'kaushanscript', 'yellowtail', 'courgette', 'cookie', 'playball', 'shadowsintolight', 'indieflower', 'permanentmarker', 'rocksalt', 'amaticsc', 'gloriahallelujah', 'luckiestguy', 'chewy', 'creepster', 'bungee', 'staatliches', 'monoton', 'blackopsone', 'russoone', 'pressstart2p', 'orbitron', 'specialelite', 'lilitaone', 'fredoka', 'teko', 'lato', 'opensans', 'roboto', 'raleway', 'nunito', 'quicksand', 'comfortaa', 'josefinsans', 'barlowcondensed', 'baloo2', 'arabic', 'arabickufi', 'urdu', 'hebrew', 'devanagari', 'bengali', 'tamil', 'telugu', 'thai', 'khmer', 'amharic', 'georgian', 'armenian', 'chinesesans', 'chineseserif', 'chinesekai', 'chinesetrad', 'japanesegothic', 'japanesemincho', 'korean', 'emoji'];   // Naki:world-fonts
 // Changes the look of one text clip (in place). size 3 to 30 (% of the picture height), font, outline 0 to 1 and shadow 0 to 1
 // (shadow 1 is the look titles always had, so it is not stored; outline 0 is not stored either).
 // Text effects (see look.js): grad, arc, glow, bubble, extrude. null / empty turns one off.
@@ -406,6 +410,7 @@ function setClipSpeed(p, id, speed){
     var c = findClip(q, cid).clip; c.speed = speed; c.dur = newDur;
     if (c.gain && c.gain.length) c.gain = c.gain.map(function (pt){ return [Math.round(pt[0] * ratio), pt[1]]; });
     if (c.kf){ var kk2 = {}; Object.keys(c.kf).forEach(function (k){ kk2[k] = c.kf[k].map(function (pt){ return pt.length > 2 ? [Math.round(pt[0] * ratio), pt[1], pt[2]] : [Math.round(pt[0] * ratio), pt[1]]; }); }); c.kf = kk2; }
+    ['gk', 'fk'].forEach(function (key){ if (c[key]) c[key] = c[key].map(function (k){ return [Math.round(k[0] * ratio), k[1]]; }); });
     c.fadeInOff = Math.round((c.fadeInOff || 0) * ratio); c.fadeOutOff = Math.round((c.fadeOutOff || 0) * ratio);
     c.fadeIn = Math.min(c.fadeIn || 0, Math.floor(newDur / 2)); c.fadeOut = Math.min(c.fadeOut || 0, Math.floor(newDur / 2));
     if (c.vFadeIn) c.vFadeIn = Math.min(c.vFadeIn, Math.floor(newDur / 2)); if (c.vFadeOut) c.vFadeOut = Math.min(c.vFadeOut, Math.floor(newDur / 2));
@@ -455,7 +460,7 @@ function insertFreeze(p, t, dur){
   var s = sourceAt(p, t); if (!s.video) return p;
   var inFreeze = s.video.type === 'freeze', movieMs = Math.round(s.video.movieMs);
   var look = {};
-  ['filter', 'opacity', 'transform', 'crop', 'grade', 'gk', 'fk', 'mask', 'chroma'].forEach(function (k){ if (s.video.clip[k] !== undefined) look[k] = JSON.parse(JSON.stringify(s.video.clip[k])); });
+  ['filter', 'opacity', 'transform', 'place', 'crop', 'grade', 'gk', 'fk', 'mask', 'chroma'].forEach(function (k){ if (s.video.clip[k] !== undefined) look[k] = JSON.parse(JSON.stringify(s.video.clip[k])); });
   var q = cloneProject(p), rightLink = {};
   q.tracks.forEach(function (tr){
     if (tr.role === 'music') return;
@@ -565,6 +570,23 @@ function setCrop(p, id, rect){
   var q = cloneProject(p), list = pictureClips(q, id); if (!list.length) return p;
   var c = rect ? cleanCrop(rect) : null;
   list.forEach(function (cl){ if (cl.type !== 'video' && cl.type !== 'freeze') return; if (c) cl.crop = JSON.parse(JSON.stringify(c)); else delete cl.crop; });
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+
+// ---------- Naki:free-transform: place the finished picture in the frame ----------
+// clip.place = { scale 0.1..3, x, y (fractions of the frame, -1.5..1.5, from the middle), rot (degrees, -180..180) }. Not stored when neutral.
+// id null = every picture clip. Only picture clips (a video or a paused picture / photo) take it.
+var PLACE_DEFAULT = { scale: 1, x: 0, y: 0, rot: 0 };
+function setPlace(p, id, patch){
+  var q = cloneProject(p), list = pictureClips(q, id); if (!list.length) return p;
+  list.forEach(function (c){
+    if (c.type !== 'video' && c.type !== 'freeze') return;
+    var t = Object.assign({}, PLACE_DEFAULT, c.place || {}, patch || {});
+    t.scale = r3(Math.max(0.1, Math.min(3, +t.scale || 1)));
+    t.x = r3(Math.max(-1.5, Math.min(1.5, +t.x || 0))); t.y = r3(Math.max(-1.5, Math.min(1.5, +t.y || 0)));
+    t.rot = Math.round((((+t.rot || 0) + 540) % 360 - 180) * 10) / 10;
+    if (t.scale === 1 && Math.abs(t.x) < 0.001 && Math.abs(t.y) < 0.001 && Math.abs(t.rot) < 0.05) delete c.place; else c.place = t;
+  });
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
 
@@ -769,7 +791,6 @@ function cutHost(p, id){
 function setCutAll(p, id, cut, stash){
   if (!_MT) return p;
   var f = cutHost(p, id); if (!f || f.track.locked) return p;
-  if (cut && f.track.kind === 'overlay' && (f.clip.crop || f.clip.reverse || (f.clip.speed || 1) !== 1)) return p;
   var q = cloneProject(p), c = findClip(q, id).clip, k = cut ? _MT.cleanCut(cut) : null;
   if (k) c.cut = k; else delete c.cut;
   if (stash) c.cutOff = JSON.parse(JSON.stringify(stash)); else if (stash === null) delete c.cutOff;
@@ -1451,6 +1472,7 @@ function canMerge(a, b){
   else if (a.reverse ? Math.abs(b.in + b.dur * sp - a.in) > 2 : Math.abs(a.in + a.dur * sp - b.in) > 2) return false;   // reversed: the later piece reads the part BEFORE the earlier one
   if (JSON.stringify([a.filter || null, a.opacity, a.transform || null, a.crop || null, a.stabilize || null, !!a.smooth]) !== JSON.stringify([b.filter || null, b.opacity, b.transform || null, b.crop || null, b.stabilize || null, !!b.smooth])) return false;
   if (JSON.stringify(a.afx || null) !== JSON.stringify(b.afx || null)) return false;
+  if (JSON.stringify(a.place || null) !== JSON.stringify(b.place || null)) return false;   // Naki:free-transform
   if (JSON.stringify(a.grade || null) !== JSON.stringify(b.grade || null)) return false;
   if (JSON.stringify(a.gk || null) !== JSON.stringify(b.gk || null)) return false;   // Naki:colour-kf
   if (JSON.stringify(a.fk || null) !== JSON.stringify(b.fk || null)) return false;   // Naki:adjust-kf
@@ -1615,7 +1637,7 @@ function stickersAt(p, t){
 function kfKind(tr){ return tr.kind === 'overlay' ? 'overlay' : tr.kind === 'sticker' ? 'sticker' : tr.kind === 'text' ? 'text' : (tr.role === 'movie' ? 'picture' : (tr.kind === 'audio' ? 'audio' : null)); }
 // Naki:overlay-keyframes: sets one colour-look value of an overlay (look keeps only what is not neutral).
 function ovLookStatic(c, key, v){
-  var l = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}), X = ['warmth', 'sharpen', 'vignette', 'matte'];
+  var l = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}), X = ['warmth', 'sharpen', 'vignette', 'matte', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'tint', 'hue', 'clarity', 'grain'];   // Naki:overlay-adjust
   l[key] = r3(v);
   X.forEach(function (k){ if (!(Math.abs(+l[k] || 0) >= 0.001)) delete l[k]; });
   var neutral = Math.abs(l.brightness - 1) < 0.001 && Math.abs(l.contrast - 1) < 0.001 && Math.abs(l.saturate - 1) < 0.001 && !X.some(function (k){ return l[k] != null; });
@@ -1760,7 +1782,7 @@ function clipToOverlay(p, id, out){
   if (a.cutOf) q.assets[asset].cutOf = a.cutOf;
   if (c.cut){
     var kept = JSON.parse(JSON.stringify(c.cut)); delete kept.bg;   // an overlay shows what is under it
-    if ((c.speed || 1) === 1) clip.cut = kept; else { clip.cutOff = kept; if (out) out.cutPaused = true; }   // a cut-out overlay has to play at 1x
+    clip.cut = kept;
   }
   tr.clips.push(clip); if (out){ out.id = clip.id; out.asset = asset; out.from = c.asset; }
   return finish(q);
@@ -1789,7 +1811,7 @@ function overlayToMain(p, id, out){
 // Naki:overlay-tools: speed, flip, look and replace for overlays
 function setOverlaySpeed(p, id, speed){
   speed = Math.round(Math.max(0.25, Math.min(4, +speed || 1)) * 100) / 100;
-  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || f.clip.type !== 'video' || f.clip.cut) return p;
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || f.clip.type !== 'video') return p;
   var old = f.clip.speed || 1; if (Math.abs(old - speed) < 0.001) return p;
   var q = cloneProject(p), t = findClip(q, id), c = t.clip;
   var newDur = Math.max(300, Math.round(c.dur * old / speed)); if (q.durationMs > 0) newDur = Math.min(newDur, Math.round(q.durationMs - c.start));
@@ -1811,7 +1833,7 @@ function setOverlayLook(p, id, patch){   // Naki:overlay-look: same keys and ran
   var q = cloneProject(p), c = findClip(q, id).clip, l = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}, patch || {});
   l.brightness = r3(Math.max(0.4, Math.min(1.6, +l.brightness || 1))); l.contrast = r3(Math.max(0.4, Math.min(1.6, +l.contrast || 1))); l.saturate = r3(Math.max(0, Math.min(2, l.saturate == null ? 1 : +l.saturate)));
   var neutral = Math.abs(l.brightness - 1) < 0.001 && Math.abs(l.contrast - 1) < 0.001 && Math.abs(l.saturate - 1) < 0.001;
-  var RANGE = { warmth: [-1, 1], sharpen: [0, 1], vignette: [0, 1], matte: [0, 1] };
+  var RANGE = { warmth: [-1, 1], sharpen: [0, 1], vignette: [0, 1], matte: [0, 1], highlights: [-1, 1], shadows: [-1, 1], whites: [-1, 1], blacks: [-1, 1], brilliance: [-1, 1], tint: [-1, 1], hue: [-1, 1], clarity: [0, 1], grain: [0, 1] };   // Naki:overlay-adjust
   Object.keys(RANGE).forEach(function (k){
     var v = +l[k]; if (isNaN(v)) v = 0; v = r3(Math.max(RANGE[k][0], Math.min(RANGE[k][1], v)));
     if (Math.abs(v) < 0.001) delete l[k]; else { l[k] = v; neutral = false; }
@@ -1861,6 +1883,21 @@ function setOverlayEffect(p, id, fx, strength){
   if (cur.length) c.fxs = cur; else delete c.fxs;
   return finish(q);
 }
+// Naki:overlay-distort: tilt and corner pin. patch = { tx, ty (-70..70 degrees), tlx, tly, trx, try, brx, bry, blx, bly (-0.5..0.5) } or { reset: true }. Nothing moved = the distortion is removed.
+var DIST_KEYS = ['tx', 'ty', 'tlx', 'tly', 'trx', 'try', 'brx', 'bry', 'blx', 'bly'];
+function setOverlayDist(p, id, patch){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen) return p;
+  var q = cloneProject(p), c = findClip(q, id).clip; patch = patch || {};
+  if (patch.reset){ if (!c.dist) return p; delete c.dist; return finish(q); }
+  var d = Object.assign({}, c.dist || {}), any = false;
+  DIST_KEYS.forEach(function (k){
+    if (patch[k] !== undefined) d[k] = patch[k];
+    var lim = k.charAt(0) === 't' && k.length === 2 ? 70 : 0.5, v = +d[k]; if (isNaN(v)) v = 0; v = lim === 70 ? Math.round(Math.max(-70, Math.min(70, v))) : r3(Math.max(-0.5, Math.min(0.5, v)));
+    if (Math.abs(v) < (lim === 70 ? 0.5 : 0.001)) delete d[k]; else { d[k] = v; any = true; }
+  });
+  if (any) c.dist = d; else delete c.dist;
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
 function ovVideo(p, id){ var f = findClip(p, id); return (f && f.track.kind === 'overlay' && !f.clip.gen && f.clip.type === 'video') ? f : null; }
 // patch = { l, r, t, b } (how much to cut off each side, 0 to 0.9). Mentioned sides change; all zero removes the crop. Not with Remove BG.
 // Naki:overlay-keyframes: changing the crop edges starts the slide over (the window it was keyed for is gone).
@@ -1870,7 +1907,7 @@ function setOverlayCrop(p, id, patch){
   return q;
 }
 function setOverlayCropBase(p, id, patch){
-  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || f.clip.cut) return p;
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || f.clip.cut) return p;   // Naki:overlay-rest-guard: not with Remove BG
   var q = cloneProject(p), c = findClip(q, id).clip, o = c.crop || { x: 0, y: 0, w: 1, h: 1 };
   var s = { l: o.x, r: 1 - o.x - o.w, t: o.y, b: 1 - o.y - o.h }; patch = patch || {};
   ['l', 'r', 't', 'b'].forEach(function (k){ if (patch[k] !== undefined) s[k] = Math.max(0, Math.min(0.9, +patch[k] || 0)); });
@@ -1880,7 +1917,7 @@ function setOverlayCropBase(p, id, patch){
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
 }
 function setOverlayReverse(p, id){
-  var f = ovVideo(p, id); if (!f || f.clip.cut) return p;
+  var f = ovVideo(p, id); if (!f || f.clip.cut) return p;   // Naki:overlay-rest-guard: not with Remove BG
   var q = cloneProject(p), c = findClip(q, id).clip; if (c.reverse) delete c.reverse; else c.reverse = true; return finish(q);
 }
 function setOverlayStab(p, id, v){
@@ -1916,6 +1953,31 @@ function freezeOverlay(p, id, relMs, holdMs, info, out){
   if (out){ out.id = still.id; out.asset = asset; }
   return validate(q).length ? p : finish(q);
 }
+// Naki:overlay-audio: Voice effects on an overlay's own sound (clip.afx, the same as a sound clip's).
+function setOverlayAfx(p, id, patch){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || f.clip.gen || f.clip.type !== 'video') return p;
+  var q = cloneProject(p), c = findClip(q, id).clip, cl = cleanAfx(Object.assign({}, c.afx || {}, patch || {}));
+  if (cl) c.afx = cl; else delete c.afx;
+  return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
+}
+// Naki:overlay-audio: Detach audio. The sound of a VIDEO overlay becomes its own clip on the movie sound line (same time, length and speed; its volume, fades and voice effects go with it)
+// and the overlay goes silent. Refused when that line is locked or already has sound there. out gets { id, asset, from }.
+function detachOverlayAudio(p, id, out){
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay') return p;
+  var c = f.clip, a = c.asset ? p.assets[c.asset] : null; if (c.gen || c.type !== 'video' || !a || a.type !== 'video') return p;
+  var q = cloneProject(p), snd = q.tracks.filter(function (t){ return t.role === 'movieSound'; })[0];
+  if (snd && snd.locked) return p;
+  if (snd && snd.clips.some(function (x){ return c.start < clipEnd(x) && c.start + c.dur > x.start; })) return p;
+  if (!snd){ var lane = pictureLane(q); snd = { id: 't-moviesound', kind: 'audio', role: 'movieSound', muted: false, hidden: false, volume: 1, locked: false, clips: [] }; q.tracks.splice(lane ? q.tracks.indexOf(lane) + 1 : q.tracks.length, 0, snd); }
+  var n = 1; while (q.assets['v' + n]) n++;
+  var asset = 'v' + n; q.assets[asset] = { type: 'video', name: a.name || 'video', durMs: a.durMs || null, w: a.w || 0, h: a.h || 0 };
+  var oc = findClip(q, id).clip, cid = newId('c'), au = { id: cid, type: 'audio', asset: asset, start: c.start, dur: c.dur, in: c.in || 0, speed: c.speed || 1, volume: c.vol > 0 ? c.vol : 1, fadeIn: c.vfi || 0, fadeOut: c.vfo || 0 };
+  if (c.afx) au.afx = JSON.parse(JSON.stringify(c.afx));
+  snd.clips.push(au); snd.clips.sort(function (x, y){ return x.start - y.start; });
+  delete oc.vol; delete oc.vfi; delete oc.vfo; delete oc.afx; delete oc.denoise;
+  if (out){ out.id = cid; out.asset = asset; out.from = c.asset; }
+  return finish(q);
+}
 function overlaysAt(p, t){
   var out = [];
   p.tracks.forEach(function (tr){ if (tr.kind !== 'overlay' || tr.hidden) return; tr.clips.forEach(function (c){ if (c.start <= t && t < clipEnd(c)) out.push(c); }); });
@@ -1928,7 +1990,7 @@ function overlaysAt(p, t){
 function addGen(p, t, gen, out){
   var g = _FX && _FX.gen ? _FX.gen.clean(gen) : null; if (!g) return p;
   var total = p.durationMs; if (!(total > 0)) return p;
-  var start = Math.max(0, Math.min(Math.round(t), total - 300)), d = Math.min(g.kind === 'frame' ? total : 3000, total - start); if (d < 300) return p;
+  var start = Math.max(0, Math.min(Math.round(t), total - 300)), d = Math.min(g.kind === 'frame' ? total : (g.kind === 'leak' ? 4000 : 3000), total - start);   // Naki:overlay-leaks: a light leak lasts 4 seconds if (d < 300) return p;
   var q = cloneProject(p), rows = q.tracks.filter(function (x){ return x.kind === 'overlay'; }), tr = null;
   for (var i = 0; i < rows.length && !tr; i++) if (!rows[i].clips.some(function (c){ return start < clipEnd(c) && start + d > c.start; })) tr = rows[i];
   if (!tr){
@@ -1937,6 +1999,11 @@ function addGen(p, t, gen, out){
   }
   var look = Object.assign({}, _AN ? _AN.OVERLAY : {}, { x: 0.5, y: 0.5, size: g.full ? 1 : (g.kind === 'arrow' ? 0.4 : 0.3), rot: 0, opacity: 1 });
   var clip = Object.assign({ id: newId('c'), type: 'freeze', asset: null, gen: g, start: start, dur: d, in: 0, speed: 1 }, look);
+  if (g.kind === 'leak'){   // Naki:overlay-leaks: lit with Screen, and a glow comes and goes by itself (dust, grain and scratches stay at a steady strength)
+    clip.blend = 'screen';
+    if (['dust', 'grain', 'scratches'].indexOf(g.leak) >= 0) clip.opacity = 0.8;
+    else { putKeyframe(clip, 'opacity', 0, 0); putKeyframe(clip, 'opacity', d * 0.3, 1); putKeyframe(clip, 'opacity', d * 0.65, 0.75); putKeyframe(clip, 'opacity', d, 0); }
+  }
   tr.clips.push(clip); if (out) out.id = clip.id;
   return finish(q);
 }
@@ -1986,6 +2053,7 @@ function autoDuckMusic(p, opts){
 // The quiet pauses in the recording: by default only where the picture is held still (so no movie is cut), or everywhere when onlyPaused is false.
 function silenceRanges(p, o){
   o = Object.assign({ thresholdDb: -45, minMs: 700, padMs: 150, onlyPaused: true }, o || {});
+  if (!(p.levels || []).some(function (v) { return v > 0; })) return [];
   var sil = findSilentRanges(p.levels || [], { thresholdDb: o.thresholdDb, minMs: o.minMs, padMs: o.padMs });
   if (o.onlyPaused) sil = intersectRanges(sil, freezeRanges(p));
   return sil.filter(function (r){ return r.end - r.start >= 100; });
@@ -2117,8 +2185,7 @@ function addVideoClip(p, info, out){
 // with its usual settings. See fx.js.
 // Naki:video-cutout: the cut-out of a VIDEO overlay. patch = { m: id of the matte file, cut, soft, inv, smooth } or null (switch it off). The video itself is never changed.
 function setOverlayCut(p, id, patch){
-  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || !_MT || f.clip.gen || f.clip.type === 'freeze') return p;
-  if (patch !== null && (f.clip.crop || f.clip.reverse || (f.clip.speed || 1) !== 1)) return p;   // Naki:overlay-rest: the cut-out follows the original picture
+  var f = findClip(p, id); if (!f || f.track.kind !== 'overlay' || !_MT || f.clip.gen || f.clip.type === 'freeze' || (f.clip.reverse && patch !== null)) return p;   // Naki:overlay-rest-guard: not on a reversed overlay
   var q = cloneProject(p), c = findClip(q, id).clip;
   if (patch === null) delete c.cut; else { var k = _MT.cleanCut(Object.assign({}, c.cut || {}, patch || {})); if (k) c.cut = k; else delete c.cut; }
   return JSON.stringify(q.tracks) === JSON.stringify(p.tracks) ? p : finish(q);
@@ -2521,7 +2588,7 @@ function setKeyframeEaseAll(p, id, relMs, ease){
 
 // ---------- copy, paste, paste look, moving several clips ----------
 var LOOK_KEYS = {
-  video: ['filter', 'opacity', 'transform', 'crop', 'grade', 'stabilize', 'vFadeIn', 'vFadeOut', 'mask', 'chroma'],   // Naki:mask-look
+  video: ['filter', 'opacity', 'transform', 'place', 'crop', 'grade', 'stabilize', 'vFadeIn', 'vFadeOut', 'mask', 'chroma'],   // Naki:mask-look
   audio: ['volume', 'afx', 'fadeIn', 'fadeOut'],
   text: ['size', 'color', 'pos', 'weight', 'bg', 'font', 'outline', 'shadow', 'anim', 'grad', 'arc', 'glow', 'bubble', 'extrude'],
   overlay: ['x', 'y', 'size', 'rot', 'opacity', 'blend', 'mask', 'chroma', 'flip', 'look', 'crop', 'deco', 'fxs', 'vFadeIn', 'vFadeOut'],   // Naki:overlay-effects
@@ -2752,6 +2819,14 @@ function addImageAsset(p, info, out){
   if (out) out.asset = asset;
   return q;
 }
+// Naki:video-bg2: a picture or a video the page will keep (what shows behind a cut-out person). out.asset = the id to store the file under.
+function addBgAsset(p, info, out){
+  info = info || {};
+  var q = cloneProject(p), n = 1; while (q.assets['ov' + n]) n++;
+  var video = info.kind === 'video', asset = 'ov' + n; q.assets[asset] = { type: video ? 'video' : 'image', name: info.name || 'background', durMs: video ? (info.durMs || null) : null, w: info.w || 0, h: info.h || 0 };
+  if (out) out.asset = asset;
+  return q;
+}
 function clearPhotoRbg(p, id){
   var f = findClip(p, id); if (!f || !f.clip.rbg || f.track.locked) return p;
   var q = cloneProject(p), c = findClip(q, id).clip; c.asset = c.rbg.orig; delete c.rbg;
@@ -2797,19 +2872,19 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   addTextClip: addTextClip, setTextProps: setTextProps, textsAt: textsAt, setClipSpeed: setClipSpeed, setVFade: setVFade, setFilter: setFilter,
   insertFreeze: insertFreeze, ensureMusic: ensureMusic, removeMusic: removeMusic,
   setFilterKf: setFilterKf, delFilterKf: delFilterKf, clearFilterKf: clearFilterKf, filterAt: filterAt,   // Naki:adjust-kf
-  setOpacity: setOpacity, setTransform: setTransform, duplicateClip: duplicateClip, shiftVoice: shiftVoice, movieNeeded: movieNeeded, setMovieAsset: setMovieAsset, setReverse: setReverse, linkedClips: linkedClips, setKeyframeSeries: setKeyframeSeries, setDenoise: setDenoise, setMotionBlur: setMotionBlur, addPiece: addPiece, addCountdown: addCountdown, PIECES: PIECE_LIST.map(function (d){ return { key: d.key, label: d.label, numbered: !!d.numbered }; }), groupIds: groupIds, groupClips: groupClips, ungroupClips: ungroupClips, copyGroup: copyGroup, pasteGroup: pasteGroup, setSmooth: setSmooth, setCrop: setCrop, cropRect: cropRect, cleanCrop: cleanCrop, setAssetSync: setAssetSync, angleList: angleList, switchAngle: switchAngle, setAssetTts: setAssetTts, ttsOf: ttsOf, replaceSpeech: replaceSpeech, setStabilize: setStabilize, setGrade: setGrade, setGradeKf: setGradeKf, delGradeKf: delGradeKf, clearGradeKf: clearGradeKf, setAudioFx: setAudioFx, cleanAfx: cleanAfx, setOverlayPlace: setOverlayPlace, pipPlacement: pipPlacement, PIP_PRESETS: PIP_PRESETS, PIP_SIZES: PIP_SIZES, autoCutClip: autoCutClip, reframeClip: reframeClip,
+  setOpacity: setOpacity, setTransform: setTransform, duplicateClip: duplicateClip, shiftVoice: shiftVoice, movieNeeded: movieNeeded, setMovieAsset: setMovieAsset, setReverse: setReverse, linkedClips: linkedClips, setKeyframeSeries: setKeyframeSeries, setDenoise: setDenoise, setMotionBlur: setMotionBlur, addPiece: addPiece, addCountdown: addCountdown, PIECES: PIECE_LIST.map(function (d){ return { key: d.key, label: d.label, numbered: !!d.numbered }; }), groupIds: groupIds, groupClips: groupClips, ungroupClips: ungroupClips, copyGroup: copyGroup, pasteGroup: pasteGroup, setSmooth: setSmooth, setPlace: setPlace, setCrop: setCrop, cropRect: cropRect, cleanCrop: cleanCrop, setAssetSync: setAssetSync, angleList: angleList, switchAngle: switchAngle, setAssetTts: setAssetTts, ttsOf: ttsOf, replaceSpeech: replaceSpeech, setStabilize: setStabilize, setGrade: setGrade, setGradeKf: setGradeKf, delGradeKf: delGradeKf, clearGradeKf: clearGradeKf, setAudioFx: setAudioFx, cleanAfx: cleanAfx, setOverlayPlace: setOverlayPlace, pipPlacement: pipPlacement, PIP_PRESETS: PIP_PRESETS, PIP_SIZES: PIP_SIZES, autoCutClip: autoCutClip, reframeClip: reframeClip,
   addCaptions: addCaptions, lyricLines: lyricLines, lyricsSpread: lyricsSpread, lyricsFromTaps: lyricsFromTaps, parseLrc: parseLrc, addCaptionLine: addCaptionLine, captionList: captionList, setCaptionStyle: setCaptionStyle, copyTextLook: copyTextLook, removeCaptions: removeCaptions,
   parseSrt: parseSrt, toSrt: toSrt, detachAudio: detachAudio, healLinks: healLinks, captionTrackOf: captionTrackOf,
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,
   transitionList: transitionList, transitionAt: transitionAt, setTransition: setTransition, TRANSITION_TYPES: TRANSITION_TYPES,
   addSticker: addSticker, setStickerProps: setStickerProps, stickersAt: stickersAt,
-  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, addDrawing: addDrawing, clipToOverlay: clipToOverlay, setBackgroundImage: setBackgroundImage, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, clipLook: clipLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayEffect: setOverlayEffect, setOverlayDeco: setOverlayDeco, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
+  setAnimated: setAnimated, toggleKeyframe: toggleKeyframe, hasKeyframe: hasKeyframe, clearKeyframes: clearKeyframes, addOverlay: addOverlay, addDrawing: addDrawing, clipToOverlay: clipToOverlay, setBackgroundImage: setBackgroundImage, setOverlayCrop: setOverlayCrop, setOverlayReverse: setOverlayReverse, setOverlayStab: setOverlayStab, setOverlayAudio: setOverlayAudio, freezeOverlay: freezeOverlay, setOverlaySpeed: setOverlaySpeed, setOverlayFlip: setOverlayFlip, setOverlayLook: setOverlayLook, clipLook: clipLook, replaceOverlayAsset: replaceOverlayAsset, overlayToMain: overlayToMain, overlaysAt: overlaysAt, setOverlayFx: setOverlayFx, setOverlayDist: setOverlayDist, setOverlayAfx: setOverlayAfx, detachOverlayAudio: detachOverlayAudio, setOverlayEffect: setOverlayEffect, setOverlayDeco: setOverlayDeco, setOverlayCut: setOverlayCut, setClipCut: setClipCut, setClipMask: setClipMask, setClipChroma: setClipChroma, setMaskAt: setMaskAt, hasMaskKf: hasMaskKf, toggleMaskKf: toggleMaskKf, clearMaskKf: clearMaskKf,
   addSfx: addSfx, speechRanges: speechRanges, captionsFromVoice: captionsFromVoice, addVideoClip: addVideoClip, keyframeEase: keyframeEase, setKeyframeEase: setKeyframeEase,
   keyframeProps: keyframeProps, keyframeTimes: keyframeTimes, keyframesHere: keyframesHere, keyframeSegment: keyframeSegment, segmentEase: segmentEase, setSegmentEase: setSegmentEase, neighbourKeyframe: neighbourKeyframe, toggleKeyframes: toggleKeyframes, setAnimatedAuto: setAnimatedAuto, setKeyframeEaseAll: setKeyframeEaseAll, setSpeedCurve: setSpeedCurve, clearSpeedCurve: clearSpeedCurve, speedCurveOf: speedCurveOf, curvePieces: curvePieces, moveClipToRow: moveClipToRow, restackClip: restackClip, rowFamily: rowFamily,
   setTextAnim: setTextAnim, setCaptionAnim: setCaptionAnim, setMotionPreset: setMotionPreset, setClipAnim: setClipAnim, setFrameAnim: setFrameAnim, frameAnimKf: frameAnimKf, FRAME_ANIMS: FRAME_ANIMS, wordTimes: wordTimes, wordIndexAt: wordIndexAt, setCaptionHighlight: setCaptionHighlight,
   addFx: addFx, setFxProps: setFxProps, fxAt: fxAt, addGen: addGen, setGenProps: setGenProps, setVoiceEnhance: setVoiceEnhance, voiceFloorDb: voiceFloorDb,
   duckPoints: duckPoints, autoDuckMusic: autoDuckMusic, silenceRanges: silenceRanges, removeSilences: removeSilences, addLayout: addLayout, setLayoutProps: setLayoutProps, layoutsAt: layoutsAt,
-  copyClip: copyClip, pasteClip: pasteClip, captureLook: captureLook, pasteLook: pasteLook, moveClips: moveClips, selectRight: selectRight, deleteClips: deleteClips, addPhotoClip: addPhotoClip, setPhotoDuration: setPhotoDuration, isPhotoAsset: isPhotoAsset, setTrackedPath: setTrackedPath, clearTrackedPath: clearTrackedPath, setPhotoRbg: setPhotoRbg, clearPhotoRbg: clearPhotoRbg, cleanRbg: cleanRbg, addImageAsset: addImageAsset, setCutAll: setCutAll, blankMatteOf: blankMatteOf, setBlankMatte: setBlankMatte };
+  copyClip: copyClip, pasteClip: pasteClip, captureLook: captureLook, pasteLook: pasteLook, moveClips: moveClips, selectRight: selectRight, deleteClips: deleteClips, addPhotoClip: addPhotoClip, setPhotoDuration: setPhotoDuration, isPhotoAsset: isPhotoAsset, setTrackedPath: setTrackedPath, clearTrackedPath: clearTrackedPath, setPhotoRbg: setPhotoRbg, clearPhotoRbg: clearPhotoRbg, cleanRbg: cleanRbg, addImageAsset: addImageAsset, addBgAsset: addBgAsset, setCutAll: setCutAll, blankMatteOf: blankMatteOf, setBlankMatte: setBlankMatte };
 if (typeof module !== 'undefined' && module.exports) module.exports = _api;
 if (typeof window !== 'undefined') window.NakiProject = _api;
 

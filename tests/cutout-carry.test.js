@@ -7,7 +7,7 @@ let out = {}, q = P.clipToOverlay(make(1), 'c1', out), c = P.findClip(q, out.id)
 assert.strictEqual(c.cut.m, 'ov800001'); assert.strictEqual(c.cut.bg, undefined); assert(c.chroma);
 assert.strictEqual(q.assets[out.asset].blankM, 'ov800002');
 out = {}; q = P.clipToOverlay(make(2), 'c1', out); c = P.findClip(q, out.id).clip;
-assert.strictEqual(c.cut, undefined); assert.strictEqual(c.cutOff.m, 'ov800001'); assert.strictEqual(out.cutPaused, true);
+assert.strictEqual(c.cut.m, 'ov800001');
 assert.deepStrictEqual(P.cleanRbg({ ol: { w: 20, color: 'red' } }).ol, { w: 8, color: '#ffffff' });
 assert.strictEqual(P.cleanRbg({ ol: null }).ol, undefined);
 console.log('cutout-carry.test.js passed');
