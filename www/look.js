@@ -357,7 +357,7 @@ var NakiLook = (function () {
   }
   function layoutOf(g, t, W, H){
     t = layT(t);
-    var L = titleLook(t, H), px = L.px, sp = num(t.ls) * px, maxW = W * (t.ww > 0 ? Math.max(0.2, Math.min(1, +t.ww)) : 0.88);   // Naki:text-width
+    var L = titleLook(t, H), px = L.px, sp = num(t.ls) * px, maxW = W * (t.ww > 0 ? Math.max(0.2, Math.min(1, +t.ww)) : 0.88) * (t.size > 16 ? t.size / 16 : 1);   // Naki:text-width, Naki:text-scale: big text keeps the line breaks it has at size 16
     var fontStr = (t.italic ? 'italic ' : '') + (t.weight || 700) + ' ' + px + 'px ' + fontCss(t.font);
     g.font = fontStr;
     function mw(s){ var n = Array.from(s).length; return g.measureText(s).width + (n > 1 ? sp * (n - 1) : 0); }
@@ -722,7 +722,7 @@ var NakiLook = (function () {
     var L = titleLook(t, H), px = L.px;
     g.font = (t.weight || 700) + ' ' + px + 'px ' + fontCss(t.font);
     g.textAlign = 'center'; g.textBaseline = 'top';
-    var maxW = W * 0.88, lines = [];
+    var maxW = W * 0.88 * (t.size > 16 ? t.size / 16 : 1), lines = [];   // Naki:text-scale
     String(t.text || '').split('\n').forEach(function (par){
       var line = '';
       par.split(' ').forEach(function (w){

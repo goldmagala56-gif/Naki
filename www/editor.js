@@ -8339,6 +8339,114 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     if (ol) body.appendChild(sliderRow('Outline width', 0.5, 8, 0.5, ol.w, function (v){ return v + '%'; }, function (v){ live(set({ color: ol.color, w: v })); }, function (v){ commit(set({ color: ol.color, w: v })); }));
   };
 
+
+  /* ---------- Naki:facecam ---------- */
+  var FC = null;
+  if (typeof TOOL_LIST !== 'undefined') /* Naki:facecam-guard */ TOOL_LIST.splice(3, 0, { name: 'facecam', label: 'Face cam', icon: svg('<rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/>'), go: function (){ fcOpen(); } });
+  function fcOpen(){
+    if (FC) return;
+    if (!E.hooks.setOverlayFile || typeof MediaRecorder === 'undefined' || !navigator.mediaDevices){ toast('Camera recording is not available here.'); return; }
+    if (!movieReady()){ toast('Choose the movie first.'); return; }
+    pause();
+    var me = FC = { corner: 'br', chunks: [] };
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } }, audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream){
+      if (FC !== me){ stream.getTracks().forEach(function (t){ t.stop(); }); return; }
+      me.stream = stream;
+      var box = me.box = mk('div');
+      box.style.cssText = 'position:fixed;right:10px;top:60px;z-index:50;width:180px;background:#111b24;border:2px solid #ff9f1c;border-radius:14px;padding:6px;display:flex;flex-direction:column;gap:6px';
+      var v = me.video = mk('video'); v.muted = true; v.autoplay = true; v.setAttribute('playsinline', ''); v.srcObject = stream;
+      v.style.cssText = 'width:100%;border-radius:8px;transform:scaleX(-1)';
+      var sel = mk('select'); sel.setAttribute('aria-label', 'Where your face appears');
+      [['br', 'Bottom right'], ['bl', 'Bottom left'], ['tr', 'Top right'], ['tl', 'Top left']].forEach(function (o){ var op = mk('option', null, o[1]); op.value = o[0]; sel.appendChild(op); });
+      sel.onchange = function (){ me.corner = sel.value; };
+      var rec = btn('edFcRec', 'Record', 'ed-btn primary'), no = btn('edFcCancel', 'Cancel', 'ed-btn');
+      rec.onclick = function (){ if (me.mr){ fcEnd(false); return; }
+        var n = 3; rec.disabled = true; rec.textContent = n;
+        me.count = setInterval(function (){
+          if (--n > 0){ rec.textContent = n; return; }
+          clearInterval(me.count); rec.disabled = false; rec.textContent = 'Record'; fcRecord(rec, sel);
+        }, 1000); };
+      no.onclick = function (){ fcEnd(true); };
+      /* Naki:facecam2 */
+      var nm = me.nameBox = mk('input'); nm.type = 'text'; nm.placeholder = 'Your name (optional)'; nm.maxLength = 30;
+      var hold = me.hold = btn('edFcHold', 'Hold video', 'ed-btn'); hold.disabled = true;
+      hold.onclick = function (){
+        var now = Math.round(performance.now() - me.started);
+        if (!me.held){ me.held = true; me.holds.push({ at: now, len: 0 }); pause(); hold.textContent = 'Resume video'; }
+        else { var h = me.holds[me.holds.length - 1]; h.len = now - h.at; play(); me.held = false; hold.textContent = 'Hold video'; }
+      };
+      add(box, v, nm, sel, rec, hold, no); E.root.appendChild(box);
+      var p = v.play(); if (p && p.catch) p.catch(function (){});
+    }, function (){ FC = null; toast('Could not open the camera. Allow camera and microphone, and use HTTPS or localhost.', 6000); });
+  }
+  function fcRecord(rec, sel){
+    var me = FC; if (E.t >= E.proj.durationMs - 300){ toast('Move the playhead earlier first.'); return; }
+    var mime = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].filter(function (m){ return MediaRecorder.isTypeSupported(m); })[0];
+    try { me.mr = new MediaRecorder(me.stream, mime ? { mimeType: mime } : {}); } catch (e) { toast('Recording could not start.'); return; }
+    me.mr.ondataavailable = function (e){ if (e.data.size) me.chunks.push(e.data); };
+    me.mr.onstop = function (){ fcSave(me); };
+    me.t0 = Math.round(E.t); me.started = performance.now(); me.holds = []; me.mr.start(1000);
+    rec.textContent = 'Stop'; sel.disabled = true; me.hold.disabled = false; play();
+    me.timer = setInterval(function (){ if (!E.playing && !me.held) fcEnd(false); }, 150);
+  }
+  function fcEnd(cancel){
+    var me = FC; if (!me) return; FC = null;
+    clearInterval(me.timer); me.cancel = cancel; me.ms = Math.round(performance.now() - (me.started || 0));
+    clearInterval(me.count);
+    if (me.held){ var last = me.holds[me.holds.length - 1]; last.len = me.ms - last.at; }
+    if (me.box) me.box.remove();
+    if (me.mr){ pause(); me.w = me.video.videoWidth; me.h = me.video.videoHeight; me.mr.stop(); }
+    else if (me.stream) me.stream.getTracks().forEach(function (t){ t.stop(); });
+  }
+  function fcSave(me){
+    me.stream.getTracks().forEach(function (t){ t.stop(); });
+    if (me.cancel) return;
+    var type = me.mr.mimeType || 'video/webm', blob = new Blob(me.chunks, { type: type });
+    if (blob.size < 1000 || me.ms < 500){ toast('Nothing was recorded.'); return; }
+    var file = new File([blob], 'facecam.' + (/mp4/.test(type) ? 'mp4' : 'webm'), { type: type });
+    var base = E.hist.cur;
+    me.holds.forEach(function (h){ if (h.len >= 300) base = P.insertFreeze(base, me.t0 + h.at, h.len); });
+    var out = {}, q = P.addOverlay(base, me.t0, { kind: 'video', name: 'Face cam', durMs: me.ms, w: me.w, h: me.h }, out);
+    if (q === base){ toast('There was no room for the recording.'); return; }
+    var fa = frameAspect() || (E.frameDims ? E.frameDims.w / E.frameDims.h : 16 / 9);
+    var place = P.pipPlacement(me.corner, P.PIP_SIZES.m, fa, me.h / me.w);
+    if (place) q = P.setOverlayPlace(q, out.id, place);
+    q = P.setOverlayDeco(q, out.id, { r: 0.12, bw: 0.03, bc: '#ff9f1c', sa: 0.5 });   // the frame that sets you apart
+    var who = me.nameBox.value.trim();
+    if (who && place){
+      var t = {}, q2 = P.addTextClip(q, me.t0, me.ms, t);
+      if (t.id){
+        var bottom = place.y + place.size * (me.h / me.w) * fa / 2;
+        q = P.setTextProps(q2, t.id, { text: who, size: 4, bg: true, pos: 'bottom', dx: place.x - 0.5, dy: bottom - 0.07 - NP.TEXT_POS.bottom });
+      }
+    }
+    E.hooks.setOverlayFile(out.asset, file);
+    E.sel = out.id; commit(q); showOverlayTools();
+    toast('Face cam added. Drag it to move it.', 5000);
+  }
+  if (typeof close === 'function'){ var fcClose = close; close = function (){ fcEnd(true); return fcClose.apply(this, arguments); }; }
+  /* ---------- Naki:facecam end ---------- */
+
+  /* Naki:dom-probe */
+  if (typeof window !== 'undefined') window.__nakiDom = function (){
+    var r = (E && E.root) || document.body, n = 0;
+    function flush(){ var t = performance.now(); void document.body.offsetWidth; return performance.now() - t; }
+    function dirty(){ document.body.style.paddingRight = (n++ % 2 ? 1 : 0) + 'px'; return flush(); }
+    var all = r.querySelectorAll('*'), cv = r.querySelectorAll('canvas'), px = 0; Array.prototype.forEach.call(cv, function (c){ px += c.width * c.height; });
+    var base = 0; for (var i = 0; i < 5; i++) base += dirty(); base /= 5;
+    console.log('[naki-dom] nodes ' + all.length + ' | canvases ' + cv.length + ' | canvas megapixels ' + (px / 1e6).toFixed(1) + ' | dpr ' + window.devicePixelRatio + ' | layout after a change ' + base.toFixed(1) + ' ms');
+    var rows = [];
+    Array.prototype.forEach.call(all, function (el){
+      var k = el.getElementsByTagName('*').length; if (k < 20 && el.tagName !== 'CANVAS') return;
+      var old = el.style.display; el.style.display = 'none'; var t = 0; for (var j = 0; j < 3; j++) t += dirty(); t /= 3; el.style.display = old;
+      rows.push({ el: (el.id ? '#' + el.id : '') + (el.className && el.className.baseVal === undefined ? '.' + String(el.className).split(' ').join('.') : '') || el.tagName, tag: el.tagName, nodes: k, saves: base - t });
+    });
+    document.body.style.paddingRight = '';
+    rows.sort(function (x, y){ return y.saves - x.saves; });
+    rows.slice(0, 10).forEach(function (x){ console.log('[naki-dom] hiding ' + x.tag + ' ' + x.el + ' (' + x.nodes + ' nodes) saves ' + x.saves.toFixed(1) + ' ms'); });
+    return 'done';
+  };
+  /* Naki:dom-probe end */
   return { init: init, open: open, close: close, isOpen: function (){ return E.isOpen; },
     project: function (){ return E.proj; }, split: split, cutOut: cutOut, deleteSel: deleteSel, undo: undo, redo: redo, select: select,
     seek: seek, planFor: planFor, scanQuiet: scanQuiet, play: play, pause: pause, setZoom: setZoom, fit: fit,

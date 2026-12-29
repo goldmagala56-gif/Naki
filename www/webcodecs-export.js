@@ -57,6 +57,27 @@ var WebCodecsExport = (function () {
   }
   var NSTK = (typeof module !== 'undefined' && module.exports) ? require('./stickers.js') : (typeof window !== 'undefined' ? window.NakiStickers : null);
   var NA = (typeof module !== 'undefined' && module.exports) ? require('./anim.js') : (typeof window !== 'undefined' ? window.NakiAnim : null);
+  // Naki:fast-fk: Adjust keyframes. sp.fk = [[session ms, { brightness, contrast, saturate }], ...]. The three values at time t (session ms), on top of the span's fixed filter.
+  var FK_KEYS = ['brightness', 'contrast', 'saturate'];
+  function fkFilterAt(sp, t) {
+    var fk = sp.fk, o = {};
+    function val(v, k) { var n = v && v[k] != null ? +v[k] : 1; return isNaN(n) ? 1 : n; }
+    function put(v) { FK_KEYS.forEach(function (k) { o[k] = val(v, k); }); }
+    if (t <= fk[0][0]) put(fk[0][1]);
+    else if (t >= fk[fk.length - 1][0]) put(fk[fk.length - 1][1]);
+    else for (var i = 1; i < fk.length; i++) if (t <= fk[i][0]) {
+      var a = fk[i - 1], b = fk[i], w = b[0] - a[0], f = w > 0 ? (t - a[0]) / w : 1;
+      FK_KEYS.forEach(function (k) { o[k] = val(a[1], k) + (val(b[1], k) - val(a[1], k)) * f; });
+      break;
+    }
+    return Object.assign({}, sp.filter || {}, o);
+  }
+  var _spanAt0 = NA && NA.spanAt;
+  if (NA && _spanAt0) NA = Object.assign({}, NA, { spanAt: function (sp, relMs) {
+    var s = _spanAt0(sp, relMs);
+    if (!(sp.fk && sp.fk.length)) return s;
+    return Object.assign({}, s, { filter: fkFilterAt(sp, sp.sessionStart + relMs) });
+  } });
   var NMO = (typeof module !== 'undefined' && module.exports) ? require('./motion.js') : (typeof window !== 'undefined' ? window.NakiMotion : null);
   var NMT = (typeof module !== 'undefined' && module.exports) ? require('./matte.js') : (typeof window !== 'undefined' ? window.NakiMatte : null);   // Naki:video-cutout
   var NFX = (typeof module !== 'undefined' && module.exports) ? require('./fx.js') : (typeof window !== 'undefined' ? window.NakiFx : null);
@@ -162,7 +183,7 @@ var WebCodecsExport = (function () {
     if (((plan.video || []).some(function (s) { return s.reverse; }) || (plan.audio || []).some(function (a) { return a.reverse; })) && !_RV) return false;   // Naki:fast-reverse: reversed clips are made here too (at normal speed; a speed change already goes to ffmpeg)
     if ((plan.audio || []).some(function (a) { return a.reverse && a.src !== 'movie' && !a.ov; })) return false;   // Naki:fast-reverse-overlay: a reversed overlay's sound is made here; a reversed sound effect never happens
     if ((plan.video || []).some(function (s) { return s.filter && s.filter.sharpen > 0; })) return false;   // sharpen only exists in the ffmpeg engine
-    if ((plan.video || []).some(function (s) { return s.fk; })) return false;
+    // Naki:fast-fk: Adjust keyframes are drawn here now
     if (gradeNeedsOtherEngine(plan)) return false;   // Naki:fast-grade   // Naki:adjust-kf   // colour grades (curves, mixer, LUT) are made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.stabilize; })) return false;   // stabilize is made by the ffmpeg engine   // crops are made by the ffmpeg engine
     if ((plan.audio || []).some(function (a) { return a.afx; })) return false;   // sound effects (pitch, equalizer, echo, loudness) are made by the ffmpeg engine
@@ -173,7 +194,7 @@ var WebCodecsExport = (function () {
     if ((plan.fx || []).length && !(NFX && NFX.vfx && NFX.vfx.preview && filterSupported())) return false;   // Naki:fast-fx effects are drawn here when the canvas can filter
     if ((plan.video || []).some(function (s) { return s.filter && (s.filter.highlights || s.filter.shadows || s.filter.tint || s.filter.hue || s.filter.grain || s.filter.whites || s.filter.blacks || s.filter.brilliance || s.filter.clarity || s.filter.denoise || s.filter.deflicker); })) return false;   // so are the extra Adjust sliders
        // transitions are made by the ffmpeg engine
-    if ((plan.video || []).some(function (s) { return !neutralFilter(s.filter); }) && !filterSupported()) return false;
+    if ((plan.video || []).some(function (s) { return !neutralFilter(s.filter) || (s.fk && s.fk.length); }) && !filterSupported()) return false;
     return true;
   }
 
@@ -457,6 +478,8 @@ var WebCodecsExport = (function () {
     var prog = function (p) { check(); prog0(p); };
     opts = opts || {};
 
+    // Naki:fast-fk: a copy of the plan (the caller's plan is not touched, so the ffmpeg fallback still sees the original)
+    plan = Object.assign({}, plan, { video: plan.video.map(function (s) { return (s.fk && s.fk.length && !s.kf) ? Object.assign({}, s, { kf: {} }) : s; }) });
     say('Starting the video engine...');
     var M = await loadMediabunny();
 
@@ -1010,7 +1033,7 @@ async function applyTransition(tr, t) {
   return { isSupported: isSupported, canRender: canRender, hasHardwareEncoder: hasHardwareEncoder, run: run,
     _test: { textsAt: function (list, t) { return (list || []).filter(function (x) { return t >= x.startMs && t < x.startMs + x.durMs; }); }, fadeAlpha: function (sp, frame) { return fadeLevel(sp, frame * 1000 / 30); }, filterCss: filterCss, needsOtherEngine: function (plan) { return !canRender(plan); }, pickBitrate: pickBitrate, ownTier: ownTier, pickFps: pickFps, gainOfClip: gainOfClip, automate: automate, targetSize: targetSize, renderAudio: renderAudio,
       layout: layout, drawPicture: drawPicture, applyExtras: applyExtras, fadeLevel: fadeLevel, drawTitle: drawTitle,
-      setFilterSupport: function (v) { filterOk = v; } } };
+      fkFilterAt: fkFilterAt, setFilterSupport: function (v) { filterOk = v; } } };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

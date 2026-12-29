@@ -1,0 +1,30 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').replace(/\r\n/g, '\n');
+new vm.Script(rd('webcodecs-export.js'), { filename: 'webcodecs-export.js' });
+const src = rd('webcodecs-export.js');
+['Naki:fast-fk', 'function fkFilterAt(sp, t)', 'NA = Object.assign({}, NA, { spanAt:', 'kf: {} }) : s;'].forEach(x => assert(src.includes(x), 'webcodecs-export.js is missing ' + x));
+assert(!src.includes('return s.fk; })) return false;'), 'the old rule that sent Adjust keyframes to ffmpeg is gone');
+const { WebCodecsExport } = require('../www/webcodecs-export.js'), T = WebCodecsExport._test;
+T.setFilterSupport(true);
+const fk = [[0, { brightness: 1, contrast: 1, saturate: 1 }], [1000, { brightness: 1.5, contrast: 1, saturate: 0 }]];
+const play = (o) => Object.assign({ type: 'play', sessionStart: 0, sessionEnd: 1000, movieStart: 0 }, o);
+const plan = (video) => ({ durationMs: 3000, video, audio: [] });
+assert.strictEqual(T.needsOtherEngine(plan([play({ fk })])), false, 'keyframed Adjust is drawn by the fast engine');
+T.setFilterSupport(false);
+assert.strictEqual(T.needsOtherEngine(plan([play({ fk })])), true, 'a canvas that cannot filter sends it to ffmpeg');
+assert.strictEqual(T.needsOtherEngine(plan([play({})])), false, 'nothing keyframed: unchanged');
+T.setFilterSupport(true);
+// the values: a straight line between keyframes, held before and after, other sliders kept
+const sp = { sessionStart: 2000, fk: fk.map(k => [k[0] + 2000, k[1]]), filter: { warmth: 0.3, brightness: 1.1 } };
+let f = T.fkFilterAt(sp, 2500); assert(Math.abs(f.brightness - 1.25) < 1e-9 && Math.abs(f.saturate - 0.5) < 1e-9 && f.contrast === 1, JSON.stringify(f));
+assert.strictEqual(f.warmth, 0.3, 'the fixed sliders stay');
+assert.strictEqual(T.fkFilterAt(sp, 1000).brightness, 1, 'held before the first keyframe');
+f = T.fkFilterAt(sp, 9000); assert.strictEqual(f.brightness, 1.5); assert.strictEqual(f.saturate, 0, 'held after the last keyframe');
+assert.strictEqual(sp.filter.brightness, 1.1, 'the span itself is not changed');
+const one = { sessionStart: 0, fk: [[500, { brightness: 0.7, contrast: 1, saturate: 1 }]] }; assert.strictEqual(T.fkFilterAt(one, 0).brightness, 0.7, 'a single keyframe holds everywhere');
+// it agrees with the editor's own maths
+const P = require('../www/project.js'), clip = { start: 2000, filter: { brightness: 1.1 }, fk: fk };
+const ed = P.filterAt(clip, 500); f = T.fkFilterAt({ sessionStart: 2000, fk: fk.map(k => [k[0] + 2000, k[1]]) }, 2500);
+['brightness', 'contrast', 'saturate'].forEach(k => assert(Math.abs(ed[k] - f[k]) < 0.002, 'same as the editor for ' + k));
+console.log('fast-fk ok');

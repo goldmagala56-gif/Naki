@@ -12,7 +12,7 @@ const play = (o) => Object.assign({ type: 'play', sessionStart: 0, sessionEnd: 1
 const plan = (video) => ({ durationMs: 3000, video, audio: [] });
 assert.strictEqual(other(plan([play({ grade })])), false, 'a graded clip is drawn by the fast engine');
 assert.strictEqual(other(plan([play({ gk: [[0, grade], [900, {}]] })])), false, 'so is a keyframed grade');
-assert.strictEqual(other(plan([play({ fk: [[0, { brightness: 1, contrast: 1, saturate: 1 }]] })])), true, 'Adjust keyframes still go to ffmpeg');
+assert.strictEqual(other(plan([play({ fk: [[0, { brightness: 1, contrast: 1, saturate: 1 }]] })])), false, 'Adjust keyframes are drawn by the fast engine');
 assert.strictEqual(other(plan([play({ grade }), play({ sessionStart: 1000, sessionEnd: 2000, transitionIn: { type: 'fade', durMs: 400 } })])), true, 'a graded clip before a transition goes to ffmpeg');
 assert.strictEqual(other(plan([play({}), play({ sessionStart: 1000, sessionEnd: 2000, grade, transitionIn: { type: 'fade', durMs: 400 } })])), true, 'a graded clip after a transition goes to ffmpeg');
 assert.strictEqual(other(plan([play({})])), false, 'nothing graded: unchanged');

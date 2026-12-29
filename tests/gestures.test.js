@@ -108,7 +108,7 @@ ok('titleBox says where a title is: centre, size and lines, wrapped like the dra
   assert.deepStrictEqual([b.cx, b.cy, b.w, b.h, b.lines, b.px], [250, 820, 130, 160, 1, 100]);
   const long = LK.titleBox({ text: 'aaaaa bbbbb ccccc', size: 5, pos: 'top' }, 300, 400, g);   // 20px letters, 88% of 300 = 264, each word is 50 wide: all fit on one line
   assert.strictEqual(long.lines, 1);
-  const wrap = LK.titleBox({ text: 'aaaaa bbbbb ccccc', size: 50, pos: 'top' }, 100, 400, g);   // 88% of 100 = 88 wide: two words (110) never fit, every word gets its own line
+  const wrap = LK.titleBox({ text: 'aaaaa bbbbb ccccc', size: 50, pos: 'top', ww: 0.2 }, 100, 400, g);   // 88% of 100 = 88 wide: two words (110) never fit, every word gets its own line
   assert.strictEqual(wrap.lines, 3); assert.strictEqual(wrap.cy, 200);   // taller than the picture: centred (Naki:text-enlarge)
   assert.strictEqual(LK.titleBox({ text: 'x', size: 7 }, 320, 240).lines, 1, 'works with no canvas at all (an estimate)');
 });
