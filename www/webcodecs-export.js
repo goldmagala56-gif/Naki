@@ -128,7 +128,12 @@ var WebCodecsExport = (function () {
     try {
       if (typeof navigator === 'undefined' || !navigator.storage || !navigator.storage.getDirectory || !M.StreamTarget || typeof WritableStream === 'undefined') return null;
       var dir = await navigator.storage.getDirectory();
-      try { for await (var ent of dir.entries()) { if (/^naki-export-/.test(ent[0])) { try { await dir.removeEntry(ent[0]); } catch (e) {} } } } catch (e) {}   // leftovers of earlier exports
+      try {
+        var old = [];
+        for await (var ent of dir.entries()) if (/^naki-export-/.test(ent[0])) old.push(ent[0]);
+        old.sort();
+        for (var oi = 0; oi < old.length - 1; oi++) { try { await dir.removeEntry(old[oi]); } catch (e) {} }
+      } catch (e) {}   // leftovers of earlier exports
       var fh = await dir.getFileHandle('naki-export-' + Date.now() + '.mp4', { create: true });
       if (!fh.createWritable) return null;
       var w = await fh.createWritable();

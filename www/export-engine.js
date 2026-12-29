@@ -441,6 +441,16 @@ function planToJobs(plan, movieInfo, opts) {
     return { file: file, job: { label: 'green screen ' + id, produces: file, args: ['-ss', t0, '-t', len, '-i', fileOf(sp), '-filter_complex', fc, '-map', '[o]', '-an',
       '-c:v', 'libx264', '-preset', preset, '-crf', '18', '-pix_fmt', 'yuv420p', '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', file] } };
   }
+  function keyStill(sp, name, inArgs) {
+    var fc = '[0:v]split[a][b];[b]drawbox=x=0:y=0:w=iw:h=ih:color=' + padHex + ':t=fill[bg];[a]' + _FX.chromaFilter(sp.chroma) + '[fg];[bg][fg]overlay=shortest=1:format=auto,format=rgb24[o]';
+    jobs.push({ label: 'green screen picture ' + name, produces: name, args: inArgs.concat(['-filter_complex', fc, '-map', '[o]', '-an', '-frames:v', '1', name]) });
+    return name;
+  }
+  function stillSource(sp, id) { return sp.chroma && _FX ? keyStill(sp, 'kp' + id + '.png', ['-i', fileOf(sp)]) : fileOf(sp); }
+  function frozenSource(sp, id) {
+    var a = ['-ss', clampFor(sp, sp.movieAt).toFixed(3), '-i', fileOf(sp)];
+    return sp.chroma && _FX ? ['-i', keyStill(sp, 'kz' + id + '.png', a)] : a;
+  }
   function pictureFit(sp) {
     if (bgImgFile) return { graph: function (a, b) { return _FMT.imageGraph(a, b, width, height, transformPre(sp), bgImgFile, FPS); } };   // Naki:bg-image
     return blur ? { graph: function (a, b) { return _FMT.blurGraph(a, b, width, height, transformPre(sp)); } } : transformFit(sp);
@@ -499,7 +509,7 @@ function planToJobs(plan, movieInfo, opts) {
       var piece = Object.assign({}, sp, { sessionStart: ws, sessionEnd: we }); delete piece.vFadeIn; delete piece.vFadeOut; delete piece.transitionIn;
       if (piece.kf && _NA) piece.kf = _NA.shiftKf(piece.kf, ws - sp.sessionStart);
       if (piece.mkf && _NA) piece.mkf = _NA.shiftKf(piece.mkf, ws - sp.sessionStart);   // Naki:mask-ui
-      if (sp.type === 'freeze' && sp.image) return { piece: piece, src: ['-loop', '1', '-framerate', String(FPS), '-t', (dSec + 1).toFixed(3), '-i', fileOf(sp)], fit: pictureFit(piece), speed: 1, tpad: 0, pad: 0 };
+      if (sp.type === 'freeze' && sp.image) return { piece: piece, src: ['-loop', '1', '-framerate', String(FPS), '-t', (dSec + 1).toFixed(3), '-i', sp.chroma && _FX ? 'kp' + String(idx).padStart(4, '0') + '.png' : fileOf(sp)], fit: pictureFit(piece), speed: 1, tpad: 0, pad: 0 };
       if (sp.type === 'freeze') return { piece: piece, src: ['-loop', '1', '-framerate', String(FPS), '-i', 'f' + String(idx).padStart(4, '0') + '.png'], fit: 'null', speed: 1, tpad: 0, pad: 0 };
       var speed = sp.speed && sp.speed !== 1 ? sp.speed : 1, ms = sp.movieStart + (ws - sp.sessionStart) * speed;
       var tk = preKey(Object.assign({}, piece, { movieStart: Math.max(0, ms) }), 'x' + i + '_' + idx, speed, dSec);
@@ -701,10 +711,10 @@ function ovDistFilters(NA, D, ow, oh) {
       }
     } else if (sp.type === 'freeze' && sp.image) {   // a photo: the picture file is looped, so zoom / pan keyframes (Ken Burns) move frame by frame
       jobs.push({ label: 'photo ' + (i + 1), produces: vfile,
-        args: pictureArgs(['-loop', '1', '-framerate', String(FPS), '-t', (spanSec + 1).toFixed(3), '-i', fileOf(sp)], pictureFit(sp), nFrames, vfile, sp, spanSec, 1, 0) });
+        args: pictureArgs(['-loop', '1', '-framerate', String(FPS), '-t', (spanSec + 1).toFixed(3), '-i', stillSource(sp, id)], pictureFit(sp), nFrames, vfile, sp, spanSec, 1, 0) });
     } else if (sp.type === 'freeze') {
       var png = 'f' + id + '.png';
-      jobs.push({ label: 'frozen frame ' + (i + 1), produces: png, args: ['-ss', clampFor(sp, sp.movieAt).toFixed(3), '-i', fileOf(sp), '-an', '-frames:v', '1',
+      jobs.push({ label: 'frozen frame ' + (i + 1), produces: png, args: [...frozenSource(sp, id), '-an', '-frames:v', '1',
         ].concat(freezeFilterArgs(sp), [png]) });
       jobs.push({ label: 'frozen picture ' + (i + 1), produces: vfile,
         args: pictureArgs(['-loop', '1', '-framerate', String(FPS), '-i', png], 'null', nFrames, vfile, sp, spanSec, 1, 0) });

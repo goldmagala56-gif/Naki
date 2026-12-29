@@ -6420,6 +6420,8 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     try { stopEyedrop(); } catch (e) {}
     E.xOn = false; try { E.ui.xvid.pause(); E.ui.xvid.style.display = 'none'; } catch (e) {}
     removeOverlays(); removeSfx();
+    Object.keys(E.rbgAn || {}).forEach(function (k){ try { E.rbgAn[k].bmp.close(); } catch (e) {} });
+    E.rbgAn = {}; E.rbgPl = {}; E.mcache = {};
     if (TS) TS.release(); if (PS) PS.release();
     exitBig();
     Object.keys(E.stickerEls || {}).forEach(function (id){ E.stickerEls[id].remove(); }); E.stickerEls = {};
