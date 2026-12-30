@@ -18,7 +18,12 @@ var NakiMatte = (function () {
       var pts = s.pts.slice(0, 600).map(function (p) { return [Math.round(clamp(num(p[0], 0), -0.5, 1.5) * 10000) / 10000, Math.round(clamp(num(p[1], 0), -0.5, 1.5) * 10000) / 10000]; });
       var so = { erase: !!s.erase, r: Math.round(clamp(num(s.r, 0.04), 0.005, 0.3) * 1000) / 1000, t0: Math.round(num(s.t0, 0)), t1: Math.round(num(s.t1, 1e9)), pts: pts };
       if (Array.isArray(s.rle) && s.rle.length && s.rle.length <= 20000 && num(s.rw, 0) > 0 && num(s.rh, 0) > 0) { so.rle = s.rle.map(function (v) { return v | 0; }); so.rw = s.rw | 0; so.rh = s.rh | 0; }   // Naki:quick-rembg
-      if (Array.isArray(s.mv) && s.mv.length) so.mv = s.mv.slice(0, 600).map(function (p) { return [Math.round(num(p[0], 0)), Math.round(clamp(num(p[1], 0), -1.5, 1.5) * 10000) / 10000, Math.round(clamp(num(p[2], 0), -1.5, 1.5) * 10000) / 10000]; });   // Naki:match-capcut
+      if (Array.isArray(s.mv) && s.mv.length) so.mv = s.mv.slice(0, 600).map(function (p) {
+        var e = [Math.round(num(p[0], 0)), Math.round(clamp(num(p[1], 0), -1.5, 1.5) * 10000) / 10000, Math.round(clamp(num(p[2], 0), -1.5, 1.5) * 10000) / 10000];
+        if (p.length > 3) e.push(Math.round(clamp(num(p[3], 1), 0.5, 2) * 1000) / 1000, Math.round(clamp(num(p[4], 0), -0.8, 0.8) * 1000) / 1000);
+        return e;
+      });   // Naki:match-capcut
+      if (Array.isArray(s.mc)) so.mc = [clamp(num(s.mc[0], 0.5), 0, 1), clamp(num(s.mc[1], 0.5), 0, 1)];
       return so;
     }).filter(Boolean);
   }
@@ -119,16 +124,32 @@ var NakiMatte = (function () {
     for (k = 0; k < s.rle.length && i < grid.length; k++) { L = s.rle[k] | 0; if (v) grid.fill(255, i, Math.min(grid.length, i + L)); i += L; v ^= 1; }
     var reg = new Uint8ClampedArray(w * h);
     for (y = 0; y < h; y++) { var gy = Math.min(gh - 1, Math.floor((y + 0.5) * gh / h)); for (x = 0; x < w; x++) reg[y * w + x] = grid[gy * gw + Math.min(gw - 1, Math.floor((x + 0.5) * gw / w))]; }
-    if (s.off) reg = shift(reg, w, h, Math.round(s.off[0] * w), Math.round(s.off[1] * h));
+    if (s.tf) reg = warp(reg, w, h, s.tf);
+    else if (s.off) reg = shift(reg, w, h, Math.round(s.off[0] * w), Math.round(s.off[1] * h));
     reg = blur(reg, w, h, 1);
     for (var j = 0; j < reg.length; j++) { var cov = reg[j] / 255; if (cov > 0) a[j] = s.erase ? Math.round(a[j] * (1 - cov)) : Math.round(a[j] + (255 - a[j]) * cov); }
   }
-  function moved(s, ms) {   // the stroke as it sits at this source time
+  function moved(s, ms, w, h) {   // the stroke as it sits at this source time
     var v = s.mv; if (!v || !v.length) return s;
     var i = 0; while (i < v.length - 1 && v[i + 1][0] <= ms) i++;
     var A = v[i], B = v[Math.min(v.length - 1, i + 1)], f = B[0] > A[0] ? clamp((ms - A[0]) / (B[0] - A[0]), 0, 1) : 0;
-    var dx = A[1] + (B[1] - A[1]) * f, dy = A[2] + (B[2] - A[2]) * f;
-    return Object.assign({}, s, { off: [dx, dy], pts: s.pts.map(function (p) { return [p[0] + dx, p[1] + dy]; }) });
+    function at(k, d) { var a = A[k] == null ? d : A[k], b = B[k] == null ? d : B[k]; return a + (b - a) * f; }
+    var dx = at(1, 0), dy = at(2, 0), sc = at(3, 1), ro = at(4, 0);
+    if (!s.mc || (sc === 1 && ro === 0)) return Object.assign({}, s, { off: [dx, dy], pts: s.pts.map(function (p) { return [p[0] + dx, p[1] + dy]; }) });
+    var t = { x: s.mc[0] * w, y: s.mc[1] * h, dx: dx * w, dy: dy * h, sc: sc, c: Math.cos(ro), s: Math.sin(ro) };
+    return Object.assign({}, s, { tf: t, r: s.r * sc, pts: s.pts.map(function (p) {
+      var qx = p[0] * w - t.x, qy = p[1] * h - t.y;
+      return [(t.x + t.dx + sc * (t.c * qx - t.s * qy)) / w, (t.y + t.dy + sc * (t.s * qx + t.c * qy)) / h];
+    }) });
+  }
+  function warp(a, w, h, t) {
+    var o = new Uint8ClampedArray(a.length), x, y;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      var qx = x + 0.5 - t.x - t.dx, qy = y + 0.5 - t.y - t.dy;
+      var sx = Math.floor(t.x + (t.c * qx + t.s * qy) / t.sc), sy = Math.floor(t.y + (t.c * qy - t.s * qx) / t.sc);
+      if (sx >= 0 && sy >= 0 && sx < w && sy < h) o[y * w + x] = a[sy * w + sx];
+    }
+    return o;
   }
   function shift(a, w, h, ox, oy) {
     var o = new Uint8ClampedArray(a.length), x, y;
@@ -139,7 +160,7 @@ var NakiMatte = (function () {
     var w = m.w, h = m.h, R = Math.max(2, Math.round(Math.min(w, h) * 0.05));
     if (o.grow) a = morph(a, w, h, Math.max(1, Math.round(Math.abs(o.grow) / 100 * R)), o.grow > 0);
     if (o.feather) a = blur(a, w, h, Math.max(1, Math.round(o.feather / 100 * R)));
-    if (o.strokes && o.strokes.length) { if (!(a instanceof Uint8ClampedArray)) a = new Uint8ClampedArray(a); o.strokes.forEach(function (s) { if (srcMs >= s.t0 && srcMs <= s.t1) { var ms = moved(s, srcMs); if (ms.rle) paintRegion(a, w, h, ms); else paint(a, w, h, ms); } }); }
+    if (o.strokes && o.strokes.length) { if (!(a instanceof Uint8ClampedArray)) a = new Uint8ClampedArray(a); o.strokes.forEach(function (s) { if (srcMs >= s.t0 && srcMs <= s.t1) { var ms = moved(s, srcMs, w, h); if (ms.rle) paintRegion(a, w, h, ms); else paint(a, w, h, ms); } }); }
     return a;
   }
   // All frames, final, as one block of grey bytes: this is what ffmpeg reads as a raw video (alphamerge).

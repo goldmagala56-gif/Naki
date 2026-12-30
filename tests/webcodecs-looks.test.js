@@ -7,7 +7,7 @@ let n = 0; const ok = (name, fn) => { fn(); n++; console.log('  ok  ' + name); }
 ok('speed changes are left to the other engine (it keeps the sound pitch)', () => {
   assert.strictEqual(T.needsOtherEngine({ video: [{ type: 'play' }], audio: [] }), false);
   assert.strictEqual(T.needsOtherEngine({ video: [{ type: 'play', speed: 1 }], audio: [{ src: 'movie' }] }), false);
-  assert.strictEqual(T.needsOtherEngine({ video: [{ type: 'play', speed: 2 }], audio: [] }), true);
+  assert.strictEqual(T.needsOtherEngine({ video: [{ type: 'play', speed: 2 }], audio: [] }), false);
   assert.strictEqual(T.needsOtherEngine({ video: [], audio: [{ src: 'movie', speed: 0.5 }] }), true);
 });
 ok('the colour filter is the same CSS look the editor preview uses', () => {

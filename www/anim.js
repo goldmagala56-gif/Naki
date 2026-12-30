@@ -8,7 +8,7 @@ var NakiAnim = (function () {
   var PICTURE = { zoom: 1, x: 0, y: 0 };
   var STICKER = { x: 0.5, y: 0.5, size: 0.2, rot: 0 };
   var LOOK0 = { brightness: 1, contrast: 1, saturate: 1, warmth: 0, sharpen: 0, vignette: 0, matte: 0 };   // Naki:overlay-keyframes: an overlay's colour look when nothing is set
-  var RANGE = { overlay: { x: [0, 1], y: [0, 1], size: [0.05, 1.5], rot: [-180, 180], opacity: [0, 1], lk_brightness: [0.4, 1.6], lk_contrast: [0.4, 1.6], lk_saturate: [0, 2], lk_warmth: [-1, 1], lk_vignette: [0, 1], lk_matte: [0, 1], cr_x: [0, 0.9], cr_y: [0, 0.9] }, picture: { zoom: [1, 4], x: [-1, 1], y: [-1, 1] }, audio: { volume: [0, 2] }, sticker: { x: [0, 1], y: [0, 1], size: [0.04, 0.9], rot: [-180, 180] }, text: { x: [-1, 1], y: [-1, 1], size: [3, 1000], rot: [-180, 180], opacity: [0, 1], arc: [-1, 1], ls: [-0.2, 1], lh: [0.7, 3], c_r: [0, 255], c_g: [0, 255], c_b: [0, 255] } };   // Naki:text-size, Naki:text-kf2
+  var RANGE = { overlay: { x: [0, 1], y: [0, 1], size: [0.05, 1.5], rot: [-180, 180], opacity: [0, 1], lk_brightness: [0.4, 1.6], lk_contrast: [0.4, 1.6], lk_saturate: [0, 2], lk_warmth: [-1, 1], lk_vignette: [0, 1], lk_matte: [0, 1], cr_x: [0, 0.9], cr_y: [0, 0.9] }, picture: { zoom: [1, 4], x: [-1, 1], y: [-1, 1], pl_scale: [0.1, 3], pl_x: [-1.5, 1.5], pl_y: [-1.5, 1.5], pl_rot: [-180, 180] }, audio: { volume: [0, 2] }, sticker: { x: [0, 1], y: [0, 1], size: [0.04, 0.9], rot: [-180, 180] }, text: { x: [-1, 1], y: [-1, 1], size: [3, 1000], rot: [-180, 180], opacity: [0, 1], arc: [-1, 1], ls: [-0.2, 1], lh: [0.7, 3], c_r: [0, 255], c_g: [0, 255], c_b: [0, 255] } };   // Naki:text-size, Naki:text-kf2
 
   // ---------- easing: how a value travels from one keyframe to the next ----------
   // A keyframe can carry a third item that says how the value moves from IT to the NEXT keyframe: nothing = in a straight line; 'hold' = it stays
@@ -171,6 +171,7 @@ var NakiAnim = (function () {
     if (kind === 'text') { if (prop === 'x') return c.dx || 0; if (prop === 'y') return c.dy || 0; if (prop === 'size') return c.size || 7; if (prop === 'rot') return c.rot || 0; if (prop === 'opacity') return c.opacity != null ? c.opacity : 1;
       if (prop === 'arc') return +c.arc || 0; if (prop === 'ls') return +c.ls || 0; if (prop === 'lh') return c.lh != null ? +c.lh : 1.2;   // Naki:text-kf2
       if (prop === 'c_r' || prop === 'c_g' || prop === 'c_b') return rgbOf(c.color)['rgb'.indexOf(prop.charAt(2))]; return 0; }   // a text moves by an offset from its usual place
+    if (prop.indexOf('pl_') === 0) { var plv = c.place && c.place[prop.slice(3)]; return plv != null ? plv : (prop === 'pl_scale' ? 1 : 0); }   // Naki:place-kf
     return c.transform && c.transform[prop] != null ? c.transform[prop] : PICTURE[prop];
   }
   // Naki:text-kf2: the colour of a title as [red, green, blue] (white when it has none), and the settings that keyframes change from frame to frame
@@ -254,7 +255,25 @@ var NakiAnim = (function () {
     return o;
   }
   // The span of an export plan with its keyframes worked out for one moment (relMs since the span started).
-  function spanAt(sp, relMs) { return sp.kf ? Object.assign({}, sp, { transform: pictureTransform(sp.transform, sp.kf, relMs) }) : sp; }
+  // Naki:place-kf: the free position { scale, x, y, rot } of a picture clip at relMs, with its pl_ keyframes applied; null when it has no position at all.
+  function placeOf(place, kf, relMs) {
+    var has = kf && Object.keys(kf).some(function (k) { return k.indexOf('pl_') === 0 && kf[k] && kf[k].length; });
+    if (!has) return place || null;
+    var o = Object.assign({ scale: 1, x: 0, y: 0, rot: 0 }, place || {});
+    ['scale', 'x', 'y', 'rot'].forEach(function (k) { var pts = kf['pl_' + k]; if (pts && pts.length) o[k] = fitVal('picture', 'pl_' + k, kfValue(pts, relMs)); });
+    return o;
+  }
+  // sp.pkf (export plan) = { scale: [[ms, v], ...], x, y, rot }, the same keyframes without the pl_ prefix.
+  function spanAt(sp, relMs) {
+    var s = sp;
+    if (sp.kf) s = Object.assign({}, s, { transform: pictureTransform(sp.transform, sp.kf, relMs) });
+    if (sp.pkf) {
+      var o = Object.assign({ scale: 1, x: 0, y: 0, rot: 0 }, sp.place || {});
+      ['scale', 'x', 'y', 'rot'].forEach(function (k) { var pts = sp.pkf[k]; if (pts && pts.length) o[k] = fitVal('picture', 'pl_' + k, kfValue(pts, relMs)); });
+      s = Object.assign({}, s, { place: o });
+    }
+    return s;
+  }
   // Where an overlay is in a W x H frame: centre and size in pixels, turn in degrees, opacity. aspect = picture height / width.
   function overlayRect(o, s, W, H) {
     var aspect = o.w > 0 && o.h > 0 ? o.h / o.w : 9 / 16, w = Math.max(2, s.size * W);
@@ -412,7 +431,7 @@ function simplifyKf(pts, tol) {
     return o || m;
   }
   var api = { overlayQuad: overlayQuad, homography: homography, applyH: applyH, overlayLook: overlayLook, overlayCrop: overlayCrop, LOOK0: LOOK0, maskAt: maskAt, OVERLAY: OVERLAY, PICTURE: PICTURE, RANGE: RANGE, kfValue: kfValue, valueOf: valueOf, overlayState: overlayState, pictureTransform: pictureTransform,
-    spanAt: spanAt, overlayRect: overlayRect, shiftKf: shiftKf, kfExpr: kfExpr,
+    spanAt: spanAt, placeOf: placeOf, overlayRect: overlayRect, shiftKf: shiftKf, kfExpr: kfExpr,
     EASES: EASES, EASE_GROUPS: EASE_GROUPS, YMIN: YMIN, YMAX: YMAX, cleanEase: cleanEase, bezierOf: bezierOf, easeName: easeName, easeProgress: easeProgress, subEase: subEase, sliceKf: sliceKf, insertKf: insertKf, bakeKf: bakeKf, makeTracker: makeTracker, findBlock: findBlock, smoothSeries: smoothSeries, simplifyKf: simplifyKf, LOST_ERR: LOST_ERR, shiftOf: shiftOf,
     textHasLook: textHasLook, textLook: textLook, textOver: textOver, textHasDrawKf: textHasDrawKf, rgbOf: rgbOf, TEXT_DRAW_KF: TEXT_DRAW_KF, stickerState: stickerState, wrapDeg: wrapDeg, snapTo: snapTo, snapRot: snapRot, pointInBox: pointInBox, handlePos: handlePos, scaleRotate: scaleRotate, pinch: pinch, panFor: panFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

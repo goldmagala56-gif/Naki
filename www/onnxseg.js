@@ -107,8 +107,8 @@ var NakiOnnxSeg = (function () {
     return session(say, kind === 'fast' ? 'u2netp.onnx' : 'silueta.onnx').then(function (r) { return r ? make(r.session, r.ort) : null; });
   }
 
-  var api = { load: load, make: make, makeVideo: makeVideo, pre: pre, post: post, SIZE: SIZE, enabled: true };
+  var api = { load: load, session: session, make: make, makeVideo: makeVideo, pre: pre, post: post, SIZE: SIZE, enabled: true };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (typeof window !== 'undefined') { window.NakiOnnxSeg = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['onnxseg.js'] = 'onnx2'; }
+  if (typeof window !== 'undefined') { window.NakiOnnxSeg = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['onnxseg.js'] = 'onnx3'; }
   return api;
 })();

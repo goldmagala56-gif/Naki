@@ -101,11 +101,11 @@ var NakiRemoveBg = (function () {
       return { w: gw, h: gh, a: qa };
     } catch (e) { return plain; }
   }
-  function quickCanvas(an, s) {
+  function quickCanvas(an, s) {   // Naki:smart-quick: s.rle / s.rw / s.rh = the area the model (samseg.js) found for this stroke
     var q = Q(); if (!q) return null;
     var key = s.r + ':' + s.pts.length + ':' + s.pts.reduce(function (a, p) { return a + p[0] * 7 + p[1] * 13; }, 0).toFixed(4);
     an._qc = an._qc || {}; if (an._qc[key]) return an._qc[key];
-    var wk = working(an), reg = q.region(wk.data, wk.w, wk.h, s.pts, s.r), sn = snapQuick(an, reg, wk), c = canvas(sn.w, sn.h), g = c.getContext('2d'), im = g.createImageData(sn.w, sn.h), d = im.data;   // Naki:quick-snap
+    var wk = working(an), saved = s.rle && s.rw > 0 && s.rh > 0, reg = saved ? q.decode(s.rle, s.rw * s.rh) : q.region(wk.data, wk.w, wk.h, s.pts, s.r), sn = snapQuick(an, reg, saved ? { w: s.rw, h: s.rh } : wk), c = canvas(sn.w, sn.h), g = c.getContext('2d'), im = g.createImageData(sn.w, sn.h), d = im.data;   // Naki:quick-snap
     for (var i = 0, j = 3; i < sn.a.length; i++, j += 4) d[j] = sn.a[i];
     g.putImageData(im, 0, 0); return (an._qc[key] = c);
   }

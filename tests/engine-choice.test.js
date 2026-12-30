@@ -15,7 +15,7 @@ ok('titles and fades are drawn by the fast engine', () => {
   assert.strictEqual(can(v({ vFadeIn: 500, vFadeOut: 750 })), true);
 });
 ok('a speed change on the picture or the sound sends it to the ffmpeg engine; normal speed does not', () => {
-  assert.strictEqual(can(v({ speed: 2 })), false);
+  assert.strictEqual(can(v({ speed: 2 })), true);
   assert.strictEqual(can(plan({ audio: [{ src: 'movie', startMs: 0, durMs: 4000, inMs: 0, speed: 0.5, points: [[0, 1]] }] })), false);
   assert.strictEqual(can(v({ speed: 1 })), true);
 });

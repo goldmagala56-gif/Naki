@@ -84,7 +84,47 @@ var WebCodecsExport = (function () {
   var NLY = (typeof module !== 'undefined' && module.exports) ? require('./layout.js') : (typeof window !== 'undefined' ? window.NakiLayout : null);
   var NCL = (typeof module !== 'undefined' && module.exports) ? require('./colour.js') : (typeof window !== 'undefined' ? window.NakiColour : null);   // Naki:fast-grade
   var NAVY = '#111b24';
-  var FAST_TRANS = ['fade', 'fadeblack', 'wipeleft', 'slideleft', 'circleopen'];
+  // Naki:fast-trans2: the transitions drawn here (ffmpeg xfade names). p goes 0 to 1; A = the picture going out, B = the one coming in (both W x H canvases).
+  var FAST_TRANS = ['fade', 'fadeblack', 'fadewhite', 'wipeleft', 'wiperight', 'wipeup', 'wipedown', 'slideleft', 'slideright', 'slideup', 'slidedown',
+    'circleopen', 'circleclose', 'vertopen', 'vertclose', 'horzopen', 'horzclose', 'coverleft', 'coverright', 'coverup', 'coverdown', 'revealleft', 'revealright', 'revealup', 'revealdown'];
+  function drawTransition(g, type, p, A, B, W, H) {
+    p = Math.max(0, Math.min(1, p));
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    function part(img, x, y, w, h) { g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.drawImage(img, 0, 0); g.restore(); }
+    function disc(img, r) { g.save(); g.beginPath(); g.arc(W / 2, H / 2, Math.max(0, r), 0, Math.PI * 2); g.clip(); g.drawImage(img, 0, 0); g.restore(); }
+    var R = Math.hypot(W, H) / 2;
+    switch (type) {
+      case 'fade': g.drawImage(A, 0, 0); g.globalAlpha = p; g.drawImage(B, 0, 0); break;
+      case 'fadeblack': case 'fadewhite':
+        g.fillStyle = type === 'fadewhite' ? '#fff' : '#000'; g.fillRect(0, 0, W, H);
+        if (p < 0.5) { g.globalAlpha = 1 - 2 * p; g.drawImage(A, 0, 0); } else { g.globalAlpha = 2 * p - 1; g.drawImage(B, 0, 0); } break;
+      case 'wipeleft': g.drawImage(A, 0, 0); part(B, W * (1 - p), 0, W * p + 1, H); break;
+      case 'wiperight': g.drawImage(A, 0, 0); part(B, 0, 0, W * p + 1, H); break;
+      case 'wipeup': g.drawImage(A, 0, 0); part(B, 0, H * (1 - p), W, H * p + 1); break;
+      case 'wipedown': g.drawImage(A, 0, 0); part(B, 0, 0, W, H * p + 1); break;
+      case 'slideleft': g.drawImage(A, -p * W, 0); g.drawImage(B, (1 - p) * W, 0); break;
+      case 'slideright': g.drawImage(A, p * W, 0); g.drawImage(B, -(1 - p) * W, 0); break;
+      case 'slideup': g.drawImage(A, 0, -p * H); g.drawImage(B, 0, (1 - p) * H); break;
+      case 'slidedown': g.drawImage(A, 0, p * H); g.drawImage(B, 0, -(1 - p) * H); break;
+      case 'coverleft': g.drawImage(A, 0, 0); g.drawImage(B, (1 - p) * W, 0); break;
+      case 'coverright': g.drawImage(A, 0, 0); g.drawImage(B, -(1 - p) * W, 0); break;
+      case 'coverup': g.drawImage(A, 0, 0); g.drawImage(B, 0, (1 - p) * H); break;
+      case 'coverdown': g.drawImage(A, 0, 0); g.drawImage(B, 0, -(1 - p) * H); break;
+      case 'revealleft': g.drawImage(B, 0, 0); g.drawImage(A, -p * W, 0); break;
+      case 'revealright': g.drawImage(B, 0, 0); g.drawImage(A, p * W, 0); break;
+      case 'revealup': g.drawImage(B, 0, 0); g.drawImage(A, 0, -p * H); break;
+      case 'revealdown': g.drawImage(B, 0, 0); g.drawImage(A, 0, p * H); break;
+      case 'circleopen': g.drawImage(A, 0, 0); disc(B, p * R); break;
+      case 'circleclose': g.drawImage(B, 0, 0); disc(A, (1 - p) * R); break;
+      case 'vertopen': g.drawImage(A, 0, 0); part(B, W / 2 - W * p / 2, 0, W * p + 1, H); break;
+      case 'vertclose': g.drawImage(B, 0, 0); part(A, W / 2 - W * (1 - p) / 2, 0, W * (1 - p) + 1, H); break;
+      case 'horzopen': g.drawImage(A, 0, 0); part(B, 0, H / 2 - H * p / 2, W, H * p + 1); break;
+      case 'horzclose': g.drawImage(B, 0, 0); part(A, 0, H / 2 - H * (1 - p) / 2, W, H * (1 - p) + 1); break;
+      default: g.drawImage(A, 0, 0); g.globalAlpha = p; g.drawImage(B, 0, 0);
+    }
+    g.globalAlpha = 1;
+  }
   var TITLE_POS = { top: 0.07, center: 0.40, bottom: 0.76 };   // same numbers as plan.js / the editor preview
 
   // Captured right now, while this script is running (document.currentScript is gone after the first await).
@@ -178,7 +218,8 @@ var WebCodecsExport = (function () {
     return false;
   }
   function canRender(plan) {
-    if ((plan.video || []).some(function (s) { return s.speed && s.speed !== 1; })) return false;
+    if ((plan.video || []).some(function (s) { return (s.speed && s.speed !== 1) && (s.reverse || s.smooth); })) return false;   // Naki:fast-speed: a reversed clip with a speed, and smooth slow-motion, are made by ffmpeg
+    // (a speed change with audible sound is caught by the audio rule below)
     if ((plan.overlays || []).some(function (o) { return o.stab || o.dist || (o.look && (o.look.sharpen > 0 || ['highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'tint', 'hue', 'clarity', 'grain'].some(function (k) { return o.look[k]; }))) || (o.fxs && o.fxs.length); })) return false;   // Naki:overlay-effects: effects are ffmpeg-only   // Naki:overlay-look: sharpen is ffmpeg-only   // Naki:overlay-rest: reversed and stabilised overlays are made by the ffmpeg engine
     if (((plan.video || []).some(function (s) { return s.reverse; }) || (plan.audio || []).some(function (a) { return a.reverse; })) && !_RV) return false;   // Naki:fast-reverse: reversed clips are made here too (at normal speed; a speed change already goes to ffmpeg)
     if ((plan.audio || []).some(function (a) { return a.reverse && a.src !== 'movie' && !a.ov; })) return false;   // Naki:fast-reverse-overlay: a reversed overlay's sound is made here; a reversed sound effect never happens
@@ -383,8 +424,9 @@ var WebCodecsExport = (function () {
     var stepSamples = WINDOW_S * AUDIO_SR;
     for (var pos = 0; pos < totalSamples; pos += stepSamples) {
       var n = Math.min(stepSamples, totalSamples - pos);
-      var winStartMs = pos / AUDIO_SR * 1000, winMs = n / AUDIO_SR * 1000, winEndMs = winStartMs + winMs;
-      var ctx = new OfflineAudioContext(2, n, AUDIO_SR);
+      var preroll = Math.min(pos, AUDIO_SR);
+      var winStartMs = (pos - preroll) / AUDIO_SR * 1000, winMs = (n + preroll) / AUDIO_SR * 1000, winEndMs = winStartMs + winMs;
+      var ctx = new OfflineAudioContext(2, n + preroll, AUDIO_SR);
       var hp = ctx.createBiquadFilter();
       hp.type = 'highpass'; hp.frequency.value = 80;
       var venh = clips.filter(function (c) { return c.src === 'voice' && c.enhance; })[0];
@@ -461,6 +503,11 @@ var WebCodecsExport = (function () {
         }
       }
       var mixed = await ctx.startRendering();
+      if (preroll) {
+        var trimmed = ctx.createBuffer(2, n, AUDIO_SR);
+        for (var tc = 0; tc < 2; tc++) trimmed.copyToChannel(mixed.getChannelData(tc).subarray(preroll, preroll + n), tc);
+        mixed = trimmed;
+      }
       await audioSource.add(mixed);
       prog(0.85 + Math.min(1, (pos + n) / totalSamples) * 0.12);
     }
@@ -479,7 +526,7 @@ var WebCodecsExport = (function () {
     opts = opts || {};
 
     // Naki:fast-fk: a copy of the plan (the caller's plan is not touched, so the ffmpeg fallback still sees the original)
-    plan = Object.assign({}, plan, { video: plan.video.map(function (s) { return (s.fk && s.fk.length && !s.kf) ? Object.assign({}, s, { kf: {} }) : s; }) });
+    plan = Object.assign({}, plan, { video: plan.video.map(function (s) { return (((s.fk && s.fk.length) || s.pkf) && !s.kf) ? Object.assign({}, s, { kf: {} }) : s; }) });   // Naki:place-kf
     say('Starting the video engine...');
     var M = await loadMediabunny();
 
@@ -833,7 +880,8 @@ function transFor(s, t) {
   return null;
 }
 function hasTrans(s) { return !!(plan.video[s].transitionIn || (plan.video[s + 1] && plan.video[s + 1].transitionIn)); }
-function blendTrans(type, p, A, B) {
+function blendTrans(type, p, A, B) { drawTransition(lctx, type, p, A, B, W, H); }   // Naki:fast-trans2
+    function blendTransOld(type, p, A, B) {
   var g = lctx; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   if (type === 'fade') { g.drawImage(A, 0, 0); g.globalAlpha = p; g.drawImage(B, 0, 0); }
@@ -851,7 +899,7 @@ async function applyTransition(tr, t) {
   var rel = t - spo.sessionStart, spx = NA ? NA.spanAt(spo, Math.max(0, rel)) : spo;
   if (spo.type === 'freeze' && spo.image && imgs[spo.asset]) paintLayer(imgs[spo.asset], imgs[spo.asset].width, imgs[spo.asset].height, spx);
   else {
-    var sec = spo.type === 'play' ? Math.max(0, (spo.movieStart + rel) / 1000) : spo.movieAt / 1000, smp = await sinkFor(spo).getSample(sec);
+    var sec = spo.type === 'play' ? Math.max(0, (spo.movieStart + rel * (spo.speed || 1)) / 1000) : spo.movieAt / 1000, smp = await sinkFor(spo).getSample(sec);
     if (smp) { paintSample(smp, spx); smp.close(); } else paintLayer(null, 0, 0, spx);
   }
   var tg = othCv.getContext('2d'); tg.clearRect(0, 0, W, H); tg.drawImage(layer, 0, 0);
@@ -970,7 +1018,7 @@ async function applyTransition(tr, t) {
         var startSec = sp.movieStart / 1000;
         // one requested timestamp per OUTPUT frame, so a 24 fps movie is sampled at 30 fps by time
         var stamps = (function* () {
-          for (var k = 0; k < nFrames; k++) yield startSec + k / FPS;
+          for (var k = 0; k < nFrames; k++) yield startSec + k * (sp.speed || 1) / FPS;   // Naki:fast-speed
         })();
         for await (var sample of sinkFor(sp).samplesAtTimestamps(stamps)) {
           if (sample) { paintSample(sample, NA ? NA.spanAt(sp, i * 1000 / FPS) : sp); sample.close(); }   // null => keep the last picture
@@ -1033,7 +1081,7 @@ async function applyTransition(tr, t) {
   return { isSupported: isSupported, canRender: canRender, hasHardwareEncoder: hasHardwareEncoder, run: run,
     _test: { textsAt: function (list, t) { return (list || []).filter(function (x) { return t >= x.startMs && t < x.startMs + x.durMs; }); }, fadeAlpha: function (sp, frame) { return fadeLevel(sp, frame * 1000 / 30); }, filterCss: filterCss, needsOtherEngine: function (plan) { return !canRender(plan); }, pickBitrate: pickBitrate, ownTier: ownTier, pickFps: pickFps, gainOfClip: gainOfClip, automate: automate, targetSize: targetSize, renderAudio: renderAudio,
       layout: layout, drawPicture: drawPicture, applyExtras: applyExtras, fadeLevel: fadeLevel, drawTitle: drawTitle,
-      fkFilterAt: fkFilterAt, setFilterSupport: function (v) { filterOk = v; } } };
+      fkFilterAt: fkFilterAt, drawTransition: drawTransition, FAST_TRANS: FAST_TRANS, setFilterSupport: function (v) { filterOk = v; } } };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

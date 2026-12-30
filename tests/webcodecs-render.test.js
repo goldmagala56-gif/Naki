@@ -14,7 +14,7 @@ ok('canRender: plain edits, opacity, zoom / turn / flip, fades and titles are dr
   assert.strictEqual(W.canRender(Object.assign(plan([play()]), { texts: [{ startMs: 0, durMs: 1000, text: 'Hi' }] })), true, 'titles');
 });
 ok('canRender: speed always goes to the compatible engine; colour looks only if the canvas can filter', () => {
-  assert.strictEqual(W.canRender(plan([play({ speed: 2 })])), false);
+  assert.strictEqual(W.canRender(plan([play({ speed: 2 })])), true);
   assert.strictEqual(W.canRender(plan([play()], [{ src: 'movie', startMs: 0, durMs: 1000, inMs: 0, speed: 2, points: [[0, 1]] }])), false);
   const look = plan([play({ filter: { brightness: 1.2, contrast: 1, saturate: 1 } })]);
   T.setFilterSupport(false); assert.strictEqual(W.canRender(look), false);

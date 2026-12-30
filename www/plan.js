@@ -45,6 +45,15 @@ var NakiPlan = (function () {
       if (c.vFadeIn) sp.vFadeIn = c.vFadeIn;
       if (c.vFadeOut) sp.vFadeOut = c.vFadeOut;
       if (c.kf && (c.kf.zoom || c.kf.x || c.kf.y)) { sp.kf = {}; ['zoom', 'x', 'y'].forEach(function (k) { if (c.kf[k] && c.kf[k].length) sp.kf[k] = NAN && NAN.bakeKf ? (function () { var oo = {}; oo[k] = c.kf[k]; return NAN.bakeKf(oo, 'picture')[k]; })() : JSON.parse(JSON.stringify(c.kf[k])); }); }
+      if (c.kf) {   // Naki:place-kf: Position keyframes (the keys lose their pl_ prefix)
+        var plk = {}, plo = {};
+        ['scale', 'x', 'y', 'rot'].forEach(function (k) { if (c.kf['pl_' + k] && c.kf['pl_' + k].length) plo['pl_' + k] = c.kf['pl_' + k]; });
+        if (Object.keys(plo).length) {
+          var plb = NAN && NAN.bakeKf ? NAN.bakeKf(plo, 'picture') : JSON.parse(JSON.stringify(plo));
+          Object.keys(plb).forEach(function (k) { plk[k.slice(3)] = plb[k]; });
+          sp.pkf = plk;
+        }
+      }
       video.push(sp);
       cursor = e;
     });

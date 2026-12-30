@@ -5,7 +5,7 @@ const rd = f => fs.readFileSync(path.join(__dirname, '..', 'www', f), 'utf8').re
 const rb = rd('removebg.js'), mt = rd('matte.js'), RF = require('../www/refine.js');
 
 // ---- wired
-assert(rb.includes('Naki:quick-snap') && rb.includes('sn = snapQuick(an, reg, wk)') && rb.includes('d[j] = sn.a[i]'));
+assert(rb.includes('Naki:quick-snap') && rb.includes('sn = snapQuick(an, reg, ') && rb.includes('d[j] = sn.a[i]'));
 assert(mt.includes('Naki:video-decon') && mt.includes('RF.decontaminate(d, al, W, H)'));
 assert(rb.includes('withBackground(an, out, o.bg)') && rb.includes('quickCanvas(an, s)'), 'earlier checks still hold');
 

@@ -67,6 +67,12 @@ var NakiFx = (function () {
     if (!c) return null;
     var out = { color: cleanColor(c.color), similarity: r3(clamp(num(c.similarity, CHROMA.similarity), 0.01, 0.9)), blend: r3(clamp(num(c.blend, CHROMA.blend), 0, 0.5)) };
     var fe = r3(clamp(num(c.feather, 0), 0, 1)); if (fe > 0) out.feather = fe;   // Naki:chroma-feather
+    var mode = c.mode === 'dark' || c.mode === 'light' ? c.mode : 'color';   // Naki:overlay-keying: key by colour (as before) or by brightness
+    if (mode !== 'color') { out.mode = mode; out.thr = r3(clamp(num(c.thr, mode === 'light' ? 0.85 : 0.15), 0, 1)); out.soft = r3(clamp(num(c.soft, 0.1), 0, 0.5)); }
+    var sp = r3(clamp(num(c.spill, 0), 0, 1)), ck = r3(clamp(num(c.choke, 0), 0, 1)), so = r3(clamp(num(c.soften, 0), 0, 1));
+    if (sp > 0 && mode === 'color') out.spill = sp;
+    if (ck > 0) out.choke = ck;
+    if (so > 0) out.soften = so;
     return out;
   }
 
@@ -82,6 +88,61 @@ var NakiFx = (function () {
     var diff = Math.sqrt(du * du + dv * dv) / 392 + 0.017;   // fitted to what ffmpeg's chromakey removes (measured with real clips)
     if (blend > 0.0001) return Math.round(clamp((diff - sim) / blend, 0, 1) * 255);
     return diff > sim ? 255 : 0;
+  }
+  // ----- Naki:overlay-keying: luma key, spill removal and edge refine -----
+  // Luma key: how much of a pixel to keep when the key goes by brightness. mode 'dark' removes the dark parts, 'light' the bright parts; thr = where the edge is (0 to 1), soft = how wide it is.
+  function lumaAlpha(r, g, b, mode, thr, soft) {
+    var y = (0.299 * r + 0.587 * g + 0.114 * b) / 255, a = clamp((y - thr) / Math.max(soft, 0.001) + 0.5, 0, 1);
+    return Math.round((mode === 'light' ? 1 - a : a) * 255);
+  }
+  // Which of red, green, blue a key colour is mostly made of (the one that spills): 0, 1 or 2.
+  function dominant(k) { return k[1] >= k[0] && k[1] >= k[2] ? 1 : (k[2] >= k[0] ? 2 : 0); }
+  function slideMin(a, b, base, step, len, r) {   // b[i] = the smallest of a over i-r .. i+r (clipped to the line), along one row or column
+    var dq = new Int32Array(len), head = 0, tail = 0, i;
+    for (i = 0; i < len; i++) {
+      var v = a[base + i * step];
+      while (tail > head && a[base + dq[tail - 1] * step] >= v) tail--;
+      dq[tail++] = i;
+      if (i >= r) { while (dq[head] < i - 2 * r) head++; b[base + (i - r) * step] = a[base + dq[head] * step]; }
+    }
+    for (i = Math.max(0, len - r); i < len; i++) { while (dq[head] < i - r) head++; b[base + i * step] = a[base + dq[head] * step]; }
+  }
+  function boxBlurLine(a, b, base, step, len, r) {   // b[i] = the mean of a over i-r .. i+r (the edge pixel repeats)
+    var sum = 0, i, wd = 2 * r + 1;
+    for (i = -r; i <= r; i++) sum += a[base + Math.min(len - 1, Math.max(0, i)) * step];
+    for (i = 0; i < len; i++) { b[base + i * step] = sum / wd; sum += a[base + Math.min(len - 1, i + r + 1) * step] - a[base + Math.max(0, i - r) * step]; }
+  }
+  // Edge refine on the see-through part (alpha) of RGBA pixel data d (w x h): choke eats the edge in, soften blurs it. Both are shares of the picture's height.
+  function refineAlpha(d, w, h, choke, soften) {
+    var n = w * h, A = new Float32Array(n), B = new Float32Array(n), i, x, y;
+    for (i = 0; i < n; i++) A[i] = d[i * 4 + 3];
+    var r = Math.min(24, Math.round((choke || 0) * 0.012 * h)), s = (soften || 0) * 0.01 * h;
+    if (r > 0) { for (y = 0; y < h; y++) slideMin(A, B, y * w, 1, w, r); for (x = 0; x < w; x++) slideMin(B, A, x, w, h, r); }
+    if (s >= 0.4) {   // three box blurs stand in for a gaussian of that sigma
+      var wi = Math.sqrt(12 * s * s / 3 + 1), wl = Math.floor(wi), m, wu, p, rr; if (wl % 2 === 0) wl--; if (wl < 1) wl = 1;
+      wu = wl + 2; m = Math.round((12 * s * s - 3 * wl * wl - 12 * wl - 9) / (-4 * wl - 12));
+      for (p = 0; p < 3; p++) { rr = ((p < m ? wl : wu) - 1) / 2; for (y = 0; y < h; y++) boxBlurLine(A, B, y * w, 1, w, rr); for (x = 0; x < w; x++) boxBlurLine(B, A, x, w, h, rr); }
+    }
+    for (i = 0; i < n; i++) d[i * 4 + 3] = Math.max(0, Math.min(255, Math.round(A[i])));
+  }
+  // The same key as ffmpeg filters, in order. srcH = the height of the picture the filters see (the edge sizes are shares of it). Everything but the spill step works on yuva420p (erosion and gblur are told to touch only the alpha plane).
+  function chromaFilters(ch, srcH) {
+    var c = cleanChroma(ch), f = [], h = Math.max(2, srcH || 360), i;
+    if (!c) return f;
+    if (c.mode) {   // ffmpeg's lumakey reads the video's own brightness (16 to 235), so the edges are converted to it
+      var P = function (y) { return 16 + 219 * y; }, lo = P(c.thr - c.soft / 2), hi = P(c.thr + c.soft / 2);
+      if (c.mode === 'dark') { var plo = Math.max(0, lo), phi = Math.max(plo, hi); f.push('lumakey=threshold=0:tolerance=' + (plo / 255).toFixed(4) + ':softness=' + Math.max(0.0005, (phi - plo) / 255).toFixed(4)); }
+      else { var pt = Math.min(255, hi), po = Math.min(pt, lo); f.push('lumakey=threshold=1:tolerance=' + ((255 - pt) / 255).toFixed(4) + ':softness=' + Math.max(0.0005, (pt - po) / 255).toFixed(4)); }
+    } else f.push(chromaFilter(c));
+    var r = Math.min(24, Math.round((c.choke || 0) * 0.012 * h)), s = (c.soften || 0) * 0.01 * h;
+    for (i = 0; i < r; i++) f.push('erosion=coordinates=255:threshold0=0:threshold1=0:threshold2=0:threshold3=65535');   // only the see-through plane (alpha) is eaten in
+    if (s >= 0.4) f.push('gblur=sigma=' + (Math.round(s * 100) / 100) + ':planes=8');
+    if (!c.mode && c.spill) {
+      var K = hexRgb(c.color), dom = dominant(K), nm = ['r', 'g', 'b'], dn = nm[dom], lim = '(' + nm[(dom + 1) % 3] + '(X,Y)+' + nm[(dom + 2) % 3] + '(X,Y))/2';
+      var ex = 'if(gt(' + dn + '(X,Y),' + lim + '),' + dn + '(X,Y)-(' + dn + '(X,Y)-' + lim + ')*' + c.spill.toFixed(3) + ',' + dn + '(X,Y))';
+      f.push('format=rgba'); f.push("geq=r='" + (dom === 0 ? ex : 'r(X,Y)') + "':g='" + (dom === 1 ? ex : 'g(X,Y)') + "':b='" + (dom === 2 ? ex : 'b(X,Y)') + "':a='alpha(X,Y)'");
+    }
+    return f;
   }
   function chromaFilter(ch) {
     var c = cleanChroma(ch);
@@ -207,8 +268,13 @@ var NakiFx = (function () {
     var w = cv.width, h = cv.height, g = cv.getContext('2d', { willReadFrequently: true });
     g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); g.drawImage(src, 0, 0, w, h);
     if (fx.chroma) {
-      var im = g.getImageData(0, 0, w, h), d = im.data, key = keyOf(fx.chroma.color), sim = fx.chroma.similarity, bl = fx.chroma.blend;
-      for (var i = 0; i < d.length; i += 4) { var a = chromaAlpha(d[i], d[i + 1], d[i + 2], key, sim, bl); if (a < d[i + 3]) d[i + 3] = a; }
+      var ch = fx.chroma, im = g.getImageData(0, 0, w, h), d = im.data, luma = ch.mode === 'dark' || ch.mode === 'light', key = luma ? null : keyOf(ch.color), sim = ch.similarity, bl = ch.blend;   // Naki:overlay-keying
+      var dom = ch.spill && !luma ? dominant(hexRgb(ch.color)) : -1, o1 = (dom + 1) % 3, o2 = (dom + 2) % 3;
+      for (var i = 0; i < d.length; i += 4) {
+        var a = luma ? lumaAlpha(d[i], d[i + 1], d[i + 2], ch.mode, ch.thr, ch.soft) : chromaAlpha(d[i], d[i + 1], d[i + 2], key, sim, bl); if (a < d[i + 3]) d[i + 3] = a;
+        if (dom >= 0) { var lim = (d[i + o1] + d[i + o2]) / 2; if (d[i + dom] > lim) d[i + dom] = Math.round(d[i + dom] - (d[i + dom] - lim) * ch.spill); }   // spill removal: the key colour's channel is held down to the other two
+      }
+      if (ch.choke || ch.soften) refineAlpha(d, w, h, ch.choke || 0, ch.soften || 0);
       if (fx.chroma.feather) featherAlpha(d, w, h, Math.round(fx.chroma.feather * 6 * w / 1280));
       g.putImageData(im, 0, 0);
     }
@@ -1641,7 +1707,7 @@ var NakiFx = (function () {
   })();
 
   var api = { trans: TRANS, vfx: VFX, voice: VOICE, gen: GEN, BLEND: BLEND, MASKS: MASKS, CHROMA: CHROMA, blendOf: blendOf, cssBlend: cssBlend, ffBlend: ffBlend, ffBlendFormat: ffBlendFormat,
-    cleanBlend: cleanBlend, cleanMask: cleanMask, cleanChroma: cleanChroma, hexRgb: hexRgb, keyOf: keyOf, chromaAlpha: chromaAlpha, chromaFilter: chromaFilter,
+    cleanBlend: cleanBlend, cleanMask: cleanMask, cleanChroma: cleanChroma, hexRgb: hexRgb, keyOf: keyOf, chromaAlpha: chromaAlpha, chromaFilter: chromaFilter, chromaFilters: chromaFilters, lumaAlpha: lumaAlpha, refineAlpha: refineAlpha,
     maskSd: maskSd, maskAlpha: maskAlpha, maskAlphaExpr: maskAlphaExpr, maskCanvas: maskCanvas, fxInto: fxInto, chromaInto: chromaInto, chromaCanvas: chromaCanvas, drawFx: drawFx };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiFx = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['fx.js'] = 'masks-fx2+shapes'; }

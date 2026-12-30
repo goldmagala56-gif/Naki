@@ -1012,6 +1012,7 @@ function pasteGroup(p, cbg, t, out){
   var items = cbg.group.slice().sort(function (a, b){ return ((a.cb.role === 'movie') ? 0 : 1) - ((b.cb.role === 'movie') ? 0 : 1) || a.off - b.off; });
   var q = p, ids = [];
   for (var i = 0; i < items.length; i++){
+    if (i) q.durationMs = p.durationMs;   // Naki:paste-group-len (finish() shrinks it to the clips, which refused the next clip)
     var o = {}, q2 = pasteClip(q, items[i].cb, Math.round(t) + items[i].off, o);
     if (q2 === q || !o.id) return p;
     q = q2; ids.push(o.id);
@@ -1661,6 +1662,11 @@ function setStaticProp(c, kind, prop, v){
     if (prop === 'c_r' || prop === 'c_g' || prop === 'c_b'){ var ch = _AN.rgbOf(c.color), ci = 'rgb'.indexOf(prop.charAt(2)); ch[ci] = Math.max(0, Math.min(255, Math.round(v))); c.color = '#' + ch.map(function (n){ return (n < 16 ? '0' : '') + n.toString(16); }).join(''); return; }
     var tk = prop === 'x' ? 'dx' : 'dy'; if (v) c[tk] = v; else delete c[tk]; return;   // a text put back on its usual line stores nothing
   }   // a text put back on its usual line stores nothing
+  if (prop.indexOf('pl_') === 0) {   // Naki:place-kf
+    var pl = Object.assign({ scale: 1, x: 0, y: 0, rot: 0 }, c.place || {}); pl[prop.slice(3)] = v;
+    if (pl.scale === 1 && Math.abs(pl.x) < 0.001 && Math.abs(pl.y) < 0.001 && Math.abs(pl.rot) < 0.05) delete c.place; else c.place = pl;
+    return;
+  }
   var t = Object.assign({ zoom: 1, x: 0, y: 0, rot: 0, flipH: false }, c.transform || {});   // same tidy-up as setTransform
   t[prop] = v; t.zoom = r3(Math.max(1, Math.min(4, +t.zoom || 1)));
   t.x = t.zoom === 1 ? 0 : r3(Math.max(-1, Math.min(1, +t.x || 0))); t.y = t.zoom === 1 ? 0 : r3(Math.max(-1, Math.min(1, +t.y || 0)));
@@ -2507,7 +2513,10 @@ function keyframeProps(p, id){
   if (kind === 'audio') return ['volume'];
   if (kind === 'sticker') return ['x', 'y', 'size', 'rot'];   // a sticker can be keyframed in place (size and turn stay fixed)
   if (kind === 'text') return ['x', 'y', 'size', 'rot', 'opacity', 'arc', 'ls', 'lh', 'c_r', 'c_g', 'c_b'];   /* Naki:text-kf2 */    // a text moves by an offset from its usual place: keyframes on that offset (the same ones Track motion writes)             // a text only moves by tracking (no keyframe bar)
-  return kind === 'overlay' ? ['x', 'y', 'size', 'rot', 'opacity'] : ['zoom', 'x', 'y'];
+  if (kind === 'overlay') return ['x', 'y', 'size', 'rot', 'opacity'];
+  var pp = ['zoom', 'x', 'y'], PL = ['pl_scale', 'pl_x', 'pl_y', 'pl_rot'];   // Naki:place-kf: Position joins the keyframes once the clip has a position or Position keyframes
+  if (f.clip.place || (f.clip.kf && PL.some(function (k) { return f.clip.kf[k] && f.clip.kf[k].length; }))) pp = pp.concat(PL);
+  return pp;
 }
 // The moments (ms since the clip started) that have a keyframe on any property; keyframes within a frame of each other count as one.
 function keyframeTimes(p, id){
@@ -2789,7 +2798,9 @@ function cleanRbg(r){
   var cut = Math.round(Math.max(5, Math.min(95, isNaN(+r.cut) ? 50 : +r.cut))), soft = Math.round(Math.max(1, Math.min(45, isNaN(+r.soft) ? 12 : +r.soft)));
   var strokes = (Array.isArray(r.strokes) ? r.strokes : []).slice(-80).map(function (s){
     var pts = (s && Array.isArray(s.pts) ? s.pts : []).slice(0, 500).map(function (pt){ return [r4(Math.max(-0.5, Math.min(1.5, +pt[0] || 0))), r4(Math.max(-0.5, Math.min(1.5, +pt[1] || 0)))]; });
-    var st = { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts }; if (s && s.quick) st.quick = true; return st;
+    var st = { erase: !!(s && s.erase), r: r4(Math.max(0.005, Math.min(0.2, +(s && s.r) || 0.04))), pts: pts }; if (s && s.quick) st.quick = true;
+    if (s && s.quick && Array.isArray(s.rle) && s.rle.length && s.rle.length <= 30000 && (s.rw | 0) > 0 && (s.rh | 0) > 0) { st.rle = s.rle.map(function (v){ return v | 0; }); st.rw = s.rw | 0; st.rh = s.rh | 0; }   // Naki:smart-quick
+    return st;
   }).filter(function (s){ return s.pts.length; });
   var o = { cut: cut, soft: soft }; if (r.inv) o.inv = true; if (strokes.length) o.strokes = strokes; var bgc = cleanRbgBg(r.bg); if (bgc) o.bg = bgc; if (r.auto === false) o.auto = false;
   if (r.ol && +r.ol.w > 0) o.ol = { w: Math.max(0.5, Math.min(8, +r.ol.w)), color: /^#[0-9a-f]{6}$/i.test(r.ol.color) ? r.ol.color.toLowerCase() : '#ffffff' };
