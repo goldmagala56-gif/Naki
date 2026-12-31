@@ -193,8 +193,9 @@ var WebCodecsExport = (function () {
         var old = [];
         for await (var ent of dir.entries()) if (/^naki-export-/.test(ent[0])) old.push(ent[0]);
         old.sort();
-        for (var oi = 0; oi < old.length - 1; oi++) { try { await dir.removeEntry(old[oi]); } catch (e) {} }
+        for (var oi = 0; oi < old.length; oi++) { try { await dir.removeEntry(old[oi]); } catch (e) {} }   // Naki:export-space: every older export goes, not all but one
       } catch (e) {}   // leftovers of earlier exports
+      try { var est = await navigator.storage.estimate(); if (est && est.quota && (est.quota - (est.usage || 0)) < 400 * 1048576) return null; } catch (e) {}   // Naki:export-space: little room left, so the video is built in memory
       var fh = await dir.getFileHandle('naki-export-' + Date.now() + '.mp4', { create: true });
       if (!fh.createWritable) return null;
       var w = await fh.createWritable();

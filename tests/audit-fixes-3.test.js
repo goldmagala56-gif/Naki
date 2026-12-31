@@ -13,5 +13,5 @@ assert.strictEqual(jobs.filter(j => /^green screen picture/.test(j.label)).lengt
 const names = jobs.map(j => j.produces);
 assert(names.indexOf('kp0001.png') < names.indexOf('v0001.ts'), 'the keyed photo is made before it is used');
 assert(jobs.find(j => j.produces === 'tb0001.ts').args.includes('kp0001.png'), 'the transition uses the keyed photo');
-assert(rd('webcodecs-export.js').includes('old.length - 1') && rd('editor.js').includes('E.rbgPl = {}; E.mcache = {};'));
+assert(rd('webcodecs-export.js').includes('Naki:export-space') && rd('editor.js').includes('E.rbgPl = {}; E.mcache = {};'));
 console.log('audit-fixes-3 ok');

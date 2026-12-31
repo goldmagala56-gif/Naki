@@ -352,6 +352,9 @@ details.pcard .stats{margin:2px 0 8px}
 .exmore[open]{padding-bottom:6px}
 @media (prefers-reduced-motion:reduce){.excards button,.exmore>summary::after{transition:none}}
 </style>
+<style id="export-auto">/* Naki:export-auto: size, frame rate and quality are automatic, the way CapCut does it */
+#exCards button[data-card="share"], #exCards button[data-card="best"], .opt:has(#segRes), .opt:has(#segFps), .opt:has(#segPreset), .opt:has(#bQualityFaster){ display:none }
+</style>
 <style id="export-simple">
 /* Export started from the editor: only the progress, then the finished video */
 #exportSheet.exrun .excards,#exportSheet.exrun .est,#exportSheet.exrun .exmore,#exportSheet.exrun .foot,#exportSheet.exrun .sheet>p,
@@ -739,9 +742,9 @@ svg[aria-label="Colour curve"] circle{stroke-width:2.5}
       <video id="exportPreview" controls playsinline style="width:100%;border-radius:12px;background:#000;margin:10px 0"></video>
       <div class="row wrap">
         <button id="bShareVideo" class="btn primary" hidden>Share / save to gallery</button>
-        <a id="exportDownload" class="btn" download="naki.mp4">Download file</a>
+        <a id="exportDownload" class="btn" download="naki.mp4" hidden>Download file</a>
       </div>
-      <p class="dim small">Watch it here before saving it anywhere. If "Share" isn't available on this device, use Download.</p>
+      <p class="dim small">Your video is saved on your device by itself. You can also watch it here or share it.</p>
     </div>
   </div>
   <p class="dim small">Builds your finished video on this device. The first time it needs internet once (about 30&nbsp;MB); after that it works offline. The size above is an estimate.</p>
@@ -2219,6 +2222,18 @@ $('logoPick').addEventListener('change', function(){
 });
 $('bClearLogo').onclick = function(){ S.logoFile = null; $('logoName').textContent = ''; $('bClearLogo').hidden = true; };
 
+// Naki:export-auto: the finished file is saved by itself. S.saveHandle = a place the person picked when they tapped Export (browsers that allow it).
+function saveOut(blob, name){
+  var h = S.saveHandle; S.saveHandle = null;
+  function viaDownload(){
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click();
+    setTimeout(function(){ a.remove(); }, 4000);
+    return 'Sent to your browser\'s downloads as ' + name + '. Look in your Downloads folder (if the browser asks, tap Save).';
+  }
+  if (!h) return Promise.resolve(viaDownload());
+  return h.createWritable().then(function(w){ return w.write(blob).then(function(){ return w.close(); }); })
+    .then(function(){ return 'Saved on your device: ' + h.name; }, function(e){ console.warn('save to the chosen place failed', e); return viaDownload(); });
+}
 $('bExport').onclick = function(){
   if (!S.sess) return;
   if (!S.movieFile){ toast('Choose the movie for this session first.'); return; }
@@ -2315,8 +2330,8 @@ $('bExport').onclick = function(){
     } else {
       shareBtn.hidden = true;
     }
-    doneRow.hidden = false; statusEl.textContent = 'Done.';
-    toast('Your video is ready — you can watch it right here, then save or share it.');
+    doneRow.hidden = false; statusEl.textContent = 'Saving...';
+    saveOut(blob, filename).then(function(msg){ statusEl.textContent = msg; toast(msg, 9000); });   // Naki:export-auto
   }).catch(function(err){
     if (S.xc && S.xc.cancelled){ statusEl.textContent = 'Export cancelled.'; bar.style.width = '0%'; pctEl.textContent = ''; toast('Export cancelled.'); return; }
     console.error('export failed', err);
@@ -2331,6 +2346,14 @@ $('bExport').onclick = function(){
     var runExport0 = $('bExport').onclick;
     $('bExport').onclick = function(){
       var s = S.sess; if (!s) return;
+      if (S.exportKind === 'video' || !S.exportKind){ S.exportRes = '1080'; S.exportFps = 'auto'; S.exportQuality = 'faster'; }   // Naki:export-auto
+      S.saveHandle = null;
+      if (window.showSaveFilePicker){   // a computer browser: choose the place once, now (this tap allows it), the file is written there when ready
+        var kind = S.exportKind === 'audio' ? ['.m4a', 'audio/mp4', 'Sound'] : S.exportKind === 'gif' ? ['.gif', 'image/gif', 'GIF'] : ['.mp4', 'video/mp4', 'Video'];
+        var spec = {}; spec[kind[1]] = [kind[0]];
+        window.showSaveFilePicker({ suggestedName: safeName(s.name) + '_naki' + kind[0], types: [{ description: kind[2], accept: spec }] })
+          .then(function(h){ S.saveHandle = h; }, function(){ S.saveHandle = null; });
+      }
       Promise.resolve(s.editsReady).then(function(){ if (S.sess === s) runExport0(); });
     };
     })();

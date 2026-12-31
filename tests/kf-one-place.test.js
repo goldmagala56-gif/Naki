@@ -2,7 +2,8 @@
 const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
 const ed = fs.readFileSync(path.join(__dirname, '..', 'www', 'editor.js'), 'utf8').replace(/\r\n/g, '\n');
 new vm.Script(ed, { filename: 'editor.js' });
-assert(ed.includes("add(bar, u.play, u.time, u.scrub, u.kfslot, u.undo, u.redo);"), 'play row has the slot, not the old diamond');
+const barLine = (ed.match(/add\(bar, [^;]*\);/) || [''])[0];
+assert(/u\.kfslot/.test(barLine) && !/u\.kfBtn/.test(barLine), 'play row has the slot, not the old diamond');
 assert(!/d\.appendChild\(kb\)/.test(ed), 'the bar is no longer put in the dock');
 assert(ed.includes('ks0.appendChild(kb)'), 'the bar goes in the play row');
 assert(ed.includes("id: 'edAudioDelete'") && ed.includes('run: deleteSel, disabled: !E.sel });   // Naki:kf-one-place'), 'audio delete');

@@ -225,7 +225,9 @@ function buildCodes(p){
     };
     
     u.kfslot = mk('div', 'ed-kfslot'); u.kfslot.style.cssText = 'display:flex;align-items:center;flex:none';   // Naki:kf-one-place: the keyframe buttons live here
-    add(bar, u.play, u.time, u.scrub, u.kfslot, u.undo, u.redo);
+    u.camBtn = iconBtn('edBarCam', svg('<rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/>'), 'Face cam');   // Naki:cam-btn
+    u.camBtn.onclick = function (){ if (typeof fcOpen === 'function') fcOpen(); };
+    add(bar, u.play, u.time, u.scrub, u.camBtn, u.kfslot, u.undo, u.redo);
 
     u.note = mk('div', 'ed-note');
     var tl = mk('div', 'ed-tl'); u.tl = tl; u.labels = mk('div', 'ed-labels'); u.scroll = mk('div', 'ed-scroll'); u.inner = mk('div', 'ed-inner');
@@ -5208,7 +5210,6 @@ crop: { title: 'Crop', build: function (body){
       if (s.c.kf && Object.keys(s.c.kf).some(function (k){ return k.indexOf('mk_') === 0; })) q = P.clearMaskKf(q, s.c.id, s.rel);
       if (q === E.hist.cur) toast('There are no keyframes here.'); else { commit(q); toast('Keyframes cleared.'); }
     };
-    add(bar, clr);
     E.ui.kfparts = { bar: bar, prev: prev, nxt: nxt, dia: dia, ez: ez, clr: clr, lab: lab, here: null, text: '' };
     updateKfBar();
     return bar;
@@ -8512,7 +8513,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     E.sel = out.id; commit(q); showOverlayTools();
     toast('Face cam added. Drag it to move it.', 5000);
   }
-  if (typeof close === 'function'){ function fcDropReview(){
+  function fcDropReview(){
     var r = E.fcReview; if (!r) return; E.fcReview = null; URL.revokeObjectURL(r.url); r.box.remove();
   }
   function fcReview(me){
@@ -8525,7 +8526,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     bin.onclick = fcDropReview;
     add(box, v, keep, again, bin); E.root.appendChild(box); E.fcReview = { box: box, url: url };
   }
-  var fcClose = close; close = function (){ fcEnd(true); fcDropReview(); return fcClose.apply(this, arguments); }; }
+  if (typeof close === 'function'){ var fcClose = close; close = function (){ fcEnd(true); fcDropReview(); return fcClose.apply(this, arguments); }; }
   /* ---------- Naki:facecam end ---------- */
 
   /* Naki:dom-probe */
