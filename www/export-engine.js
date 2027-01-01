@@ -470,16 +470,24 @@ function planToJobs(plan, movieInfo, opts) {
       '-filter_complex', fc.join(';'), '-map', '[o]', '-an', '-c:v', 'libx264', '-preset', preset, '-crf', '18', '-pix_fmt', 'yuv420p', '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', file]) } };
   }
   // the source with its cut-out or key colour already applied, as a short file the normal picture chain can read
+  function keyFilters(sp) {   // Naki:chroma-ffmpeg: mode, spill, shrink and soften, like an overlay
+    if (!_FX.chromaFilters) return _FX.chromaFilter(sp.chroma);
+    var h = 720;   // used only to size shrink and soften
+    try { var a = assetOf(sp); h = (a && a.height) || movieInfo.height || 720; } catch (e) {}
+    var f = _FX.chromaFilters(sp.chroma, h);
+    if (sp.chroma.mode === 'dark' || sp.chroma.mode === 'light') f.unshift('format=yuva420p');
+    return f.join(',');
+  }
   function preKey(sp, id, speed, spanSec) {
     if (sp.cut && sp.cut.raw && sp.cut.mw) return cutPicture(sp, id, speed, spanSec);
     if (!(sp.chroma && _FX)) return null;
     var file = 'key' + id + '.ts', t0 = clampFor(sp, sp.movieStart).toFixed(3), len = (spanSec * speed + 1.5).toFixed(3);
-    var fc = '[0:v]split[a][b];[b]drawbox=x=0:y=0:w=iw:h=ih:color=' + padHex + ':t=fill[bg];[a]' + _FX.chromaFilter(sp.chroma) + '[fg];[bg][fg]overlay=shortest=1:format=auto,format=yuv420p[o]';
+    var fc = '[0:v]split[a][b];[b]drawbox=x=0:y=0:w=iw:h=ih:color=' + padHex + ':t=fill[bg];[a]' + keyFilters(sp) + '[fg];[bg][fg]overlay=shortest=1:format=auto,format=yuv420p[o]';
     return { file: file, job: { label: 'green screen ' + id, produces: file, args: ['-ss', t0, '-t', len, '-i', fileOf(sp), '-filter_complex', fc, '-map', '[o]', '-an',
       '-c:v', 'libx264', '-preset', preset, '-crf', '18', '-pix_fmt', 'yuv420p', '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', file] } };
   }
   function keyStill(sp, name, inArgs) {
-    var fc = '[0:v]split[a][b];[b]drawbox=x=0:y=0:w=iw:h=ih:color=' + padHex + ':t=fill[bg];[a]' + _FX.chromaFilter(sp.chroma) + '[fg];[bg][fg]overlay=shortest=1:format=auto,format=rgb24[o]';
+    var fc = '[0:v]split[a][b];[b]drawbox=x=0:y=0:w=iw:h=ih:color=' + padHex + ':t=fill[bg];[a]' + keyFilters(sp) + '[fg];[bg][fg]overlay=shortest=1:format=auto,format=rgb24[o]';
     jobs.push({ label: 'green screen picture ' + name, produces: name, args: inArgs.concat(['-filter_complex', fc, '-map', '[o]', '-an', '-frames:v', '1', name]) });
     return name;
   }
@@ -738,7 +746,7 @@ function ovDistFilters(NA, D, ow, oh) {
       var speed = sp.speed && sp.speed !== 1 ? sp.speed : 1;
       if (sp.reverse) {
         var rsp = sp, rin = fileOf(sp), rclamp = function (ms) { return clampFor(sp, ms); };
-        if (sp.cut && sp.cut.raw && sp.cut.mw) { var rcj = cutPicture(sp, id, speed, spanSec); jobs.push(rcj.job); rsp = Object.assign({}, sp, { movieStart: 0 }); rin = rcj.file; rclamp = function (ms) { return Math.max(0, ms / 1000); }; }
+        var rcj = preKey(sp, id, speed, spanSec); if (rcj) { jobs.push(rcj.job); rsp = Object.assign({}, sp, { movieStart: 0 }); rin = rcj.file; rclamp = function (ms) { return Math.max(0, ms / 1000); }; }
         var rv = _RV.reversePicture(rsp, { id: id, nFrames: nFrames, width: width, height: height, speed: speed, fitChain: transformFit(sp), enc: enc, ts: ts, clampSec: rclamp, chunkFrames: opts.reverseChunkFrames, input: rin });   // Naki:reverse-preview
         rv.jobs.forEach(function (j) { jobs.push(j); });
         jobs.push({ label: 'picture ' + (i + 1), produces: vfile, files: rv.files, cleanup: rv.chunks,

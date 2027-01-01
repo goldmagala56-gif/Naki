@@ -6357,12 +6357,22 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     return !!(sv && sv.project && sv.sig === saveSig(sess));
   }
   // The edited timeline as an export plan. If the editor was never opened, your saved edits (or the untouched recording) are used.
-  function planFor(sess, opts){ return NP.projectToPlan(cacheFor(sess, opts).hist.cur); }
+  function planFor(sess, opts){ var pr = cacheFor(sess, opts).hist.cur; try { var LKp = lookLib(); if (LKp.importFonts) LKp.importFonts(pr.fonts); } catch (e) {} return NP.projectToPlan(pr); }   // Naki:project-fonts
   function open(sess, opts){
     if (!E.hooks) throw new Error('NakiEditor.init() must be called first');
     if (!E.root) build();
     opts = opts || {};
     var c = cacheFor(sess, opts);
+    try {   // Naki:project-fonts: the project's own fonts go back into the browser; a font only the browser has is stored in the project
+      var LKf = lookLib();
+      if (LKf.importFonts) LKf.importFonts(c.hist.cur.fonts);
+      if (LKf.fontsReady && LKf.fontRecord && P.setFont) LKf.fontsReady().then(function (){
+        if (E.hist !== c.hist) return;
+        var cur = c.hist.cur, have = cur.fonts || {}, q = cur, seen = {};
+        cur.tracks.forEach(function (tr){ tr.clips.forEach(function (cl){ var k = cl.font; if (typeof k === 'string' && /^my-/.test(k) && !have[k] && !seen[k]){ seen[k] = 1; var rec = LKf.fontRecord(k); if (rec) q = P.setFont(q, k, rec); } }); });
+        if (q !== cur) commit(q);
+      });
+    } catch (e) {}
     try { var healed = P.healLinks ? P.healLinks(c.hist.cur) : c.hist.cur; if (healed !== c.hist.cur) c.hist.commit(healed); } catch (e) {}
     try {   // Naki:loose-sound: sound clips with no picture under them at all are junk left behind: take them out (Undo brings them back)
       var lp = c.hist.cur, pics = [], junk = [];
@@ -6997,6 +7007,37 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     return P.setMaskAt(E.hist.cur, pn.tg.clip.id, o, pn.rel);
   };
 
+  /* ---------- Naki:busy: a small turning ring ("loading spinner" / activity indicator) shown while anything is being worked out ----------
+     It appears by itself while Remove BG or a video cut-out is working (their busy flags), and any tool can ask for it:
+       var done = NakiBusy.begin('Saving...');  ...later...  done();        NakiBusy.pulse(900) shows it for at least 0.9 s. */
+  var NBUSY = (function (){
+    var count = 0, until = 0, box = null, label = null, shown = false, names = [];
+    function anyFlag(){
+      var n = 0, k, s; try {
+        for (k in (E.rbgS || {})){ s = E.rbgS[k]; if (s && s.busy){ n++; if (s.msg) label = s.msg; } }
+        for (k in (E.cutst || {})){ s = E.cutst[k]; if (s && s.busy){ n++; if (s.msg) label = s.msg; } }
+      } catch (e) {} return n;
+    }
+    function make(){
+      if (box || typeof document === 'undefined' || !document.body || !document.createElement) return;
+      var st = document.createElement('style'); st.textContent = '@keyframes nkspin{to{transform:rotate(360deg)}}.nk-busy{position:fixed;left:50%;top:76px;transform:translateX(-50%);z-index:99999;display:flex;align-items:center;gap:10px;padding:9px 16px 9px 12px;border-radius:999px;background:rgba(20,20,24,.92);color:#fff;font:600 13px system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.4);pointer-events:none;max-width:86vw}.nk-busy i{flex:none;width:20px;height:20px;border-radius:50%;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;animation:nkspin .8s linear infinite}.nk-busy span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';
+      document.head.appendChild(st);
+      box = document.createElement('div'); box.className = 'nk-busy'; box.style.display = 'none'; box.setAttribute('role', 'status');
+      box.appendChild(document.createElement('i')); var sp = document.createElement('span'); box.appendChild(sp); document.body.appendChild(box); box._sp = sp;
+    }
+    function tick(){
+      try {
+        label = names.length ? names[names.length - 1] : null; var on = count > 0 || Date.now() < until || anyFlag() > 0;
+        if (on === shown && !on) return; make(); if (!box) return;
+        if (on){ box._sp.textContent = (label && String(label).slice(0, 48)) || 'Working...'; box.style.display = 'flex'; } else box.style.display = 'none';
+        shown = on;
+      } catch (e) {}
+    }
+    var api = { begin: function (msg){ count++; var nm = msg || null; if (nm) names.push(nm); tick(); var done = false; return function (){ if (!done){ done = true; count = Math.max(0, count - 1); var ix = nm ? names.indexOf(nm) : -1; if (ix >= 0) names.splice(ix, 1); tick(); } }; }, pulse: function (ms){ until = Math.max(until, Date.now() + (ms || 800)); tick(); setTimeout(tick, (ms || 800) + 60); } };
+    if (typeof window !== 'undefined' && typeof document !== 'undefined'){ var iv = setInterval(tick, 250); if (iv && iv.unref) iv.unref(); window.NakiBusy = api; }
+    return api;
+  })();
+
   /* ---------- Naki:quick-rembg: Quick brush / Quick erase, and a background behind a photo ---------- */
   var NQK = (typeof module !== 'undefined' && module.exports) ? require('./quickbrush.js') : (typeof window !== 'undefined' ? window.NakiQuick : null);
   function rbgBgBitmap(bg){
@@ -7405,6 +7446,17 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       var ch = c.chroma, fx = function (o){ return where === 'pic' ? P.setClipChroma(E.hist.cur, c.id, o) : P.setOverlayFx(E.hist.cur, c.id, { chroma: o }); };
       body.appendChild(actions([{ id: 'edRbgChromaOn', label: ch ? 'Chroma key: on' : 'Chroma key: off', on: !!ch, run: function (){ E.pickOn = !ch; commit(fx(ch ? null : {})); } }]));
       if (!ch){ body.appendChild(mk('div', 'ed-hint', 'Switch it on, then drag the circle over the colour to remove (a green screen, say).')); return; }
+      // Naki:chroma-keying: ovKeyRows sends { chroma: ... }, fx here takes the chroma settings themselves
+      var kfx = function (o){ return fx(o.chroma); }, kmode = ch.mode || 'color';
+      body.appendChild(chips([{ key: 'color', label: 'Colour' }, { key: 'dark', label: 'Dark' }, { key: 'light', label: 'Bright' }], kmode, function (k){
+        E.pickOn = false; commit(fx(k === 'color' ? { mode: 'color' } : { mode: k, thr: k === 'light' ? 0.85 : 0.15 })); }));
+      if (kmode !== 'color'){
+        E.pickOn = false;
+        body.appendChild(sliderRow(kmode === 'dark' ? 'Dark level' : 'Bright level', 0, 100, 1, Math.round(ch.thr * 100), pct, function (v){ live(fx({ thr: v / 100 })); }, function (v){ commit(fx({ thr: v / 100 })); }));
+        body.appendChild(sliderRow('Edge softness', 0, 50, 1, Math.round(ch.soft * 100), pct, function (v){ live(fx({ soft: v / 100 })); }, function (v){ commit(fx({ soft: v / 100 })); }));
+        ovKeyRows(body, ch, kfx, false);
+        return;
+      }
       var top = mk('div', 'ed-mixrow wide'), sw = mk('span', 'ed-swatch'); sw.style.background = ch.color;
       add(top, mk('span', 'ed-mixname', 'Colour'), sw, mk('span', 'ed-mixval num', ch.color)); body.appendChild(top);
       body.appendChild(actions([{ id: 'edRbgPick', label: E.pickOn ? 'Picker: on' : 'Pick colour', on: !!E.pickOn, run: function (){ E.pickOn = !E.pickOn; renderDock(); } },
@@ -7412,6 +7464,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       var inten = Math.round(clamp(ch.similarity / 0.9, 0.01, 1) * 100), shad = Math.round(clamp(ch.blend / 0.5, 0, 1) * 100);
       body.appendChild(sliderRow('Intensity', 1, 100, 1, inten, pct, function (v){ live(fx({ similarity: Math.max(0.01, v / 100 * 0.9) })); }, function (v){ commit(fx({ similarity: Math.max(0.01, v / 100 * 0.9) })); }));
       body.appendChild(sliderRow('Shadow', 0, 100, 1, shad, pct, function (v){ live(fx({ blend: v / 100 * 0.5 })); }, function (v){ commit(fx({ blend: v / 100 * 0.5 })); }));
+      ovKeyRows(body, ch, kfx, true);
       body.appendChild(mk('div', 'ed-hint', 'Intensity: how far from that colour is still removed (raise it until the screen is gone). Shadow: how soft the edge is. The exported video can differ slightly from this preview.'));
       return;
     }
@@ -7890,9 +7943,9 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       fIn.type = 'file'; fIn.accept = '.ttf,.otf,.woff,.woff2,font/*'; fIn.style.display = 'none';
       var fAdd = btn('edTlAddFont', 'Add my font', 'ed-mbackb', 'Use a font file from this device (ttf, otf, woff, woff2)');
       fAdd.onclick = function (){ fIn.click(); };
-      fIn.onchange = function (){ var ff = fIn.files && fIn.files[0]; if (!ff || !LK.addFontFile) return; LK.addFontFile(ff).then(function (k){ commit(pt({ font: k })); toast('Font added. It stays on this device.'); }, function (){ toast('That file could not be used as a font.'); }); };
+      fIn.onchange = function (){ var ff = fIn.files && fIn.files[0]; if (!ff || !LK.addFontFile) return; LK.addFontFile(ff).then(function (k){ var rec = LK.fontRecord && LK.fontRecord(k), q = pt({ font: k }); if (rec && P.setFont) q = P.setFont(q, k, rec); commit(q); toast(rec ? 'Font added. It is saved inside this project.' : 'Font added. It stays on this device (the file is too big to keep inside the project).'); }, function (){ toast('That file could not be used as a font.'); }); };
       fRow.appendChild(fAdd); fRow.appendChild(fIn);
-      if (LK.isMyFont && LK.isMyFont(c.font)){ var fDel = btn('edTlDelFont', 'Remove this font', 'ed-mbackb'); fDel.onclick = function (){ LK.removeFont(c.font).then(function (){ commit(pt({ font: null })); toast('Font removed.'); }); }; fRow.appendChild(fDel); }
+      if (LK.isMyFont && LK.isMyFont(c.font)){ var fDel = btn('edTlDelFont', 'Remove this font', 'ed-mbackb'); fDel.onclick = function (){ var fk = c.font; LK.removeFont(fk).then(function (){ var q = pt({ font: null }); if (P.setFont) q = P.setFont(q, fk, null); commit(q); toast('Font removed.'); }); }; fRow.appendChild(fDel); }
       body.appendChild(fRow);
       var fl = LK.fontList(), fw = chipsRaw(fl, c.font || 'sans', function (k){ commit(pt({ font: k })); });
       fw.classList.add('wrap'); Array.prototype.forEach.call(fw.children, function (fb, i){ fb.style.fontFamily = LK.fontCss(fl[i].key); }); body.appendChild(fw);
@@ -7944,8 +7997,8 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       bendDragRow(body);   // Naki:bend-drag
       body.appendChild(mkRuler('Bend', -100, 100, Math.round((c.arc || 0) * 100), function (v){ return v > 0 ? v + '% up' : v < 0 ? (-v) + '% down' : 'Straight'; }, function (v){ live(pt({ arc: v / 100 })); }, function (v){ commit(pt({ arc: v / 100 })); }, 3));   // Naki:kf-single: curve the text
       // Naki:text-layouts: how the letters sit
-      body.appendChild(chips([{ key: '', label: 'Straight' }, { key: 'wave', label: 'Wave' }, { key: 'zigzag', label: 'Zigzag' }, { key: 'rise', label: 'Rising' }, { key: 'fall', label: 'Falling' }, { key: 'tilt', label: 'Tilt' }, { key: 'vertical', label: 'Vertical' }], c.lay || '', function (k){ commit(pt(k === 'vertical' ? { lay: k, arc: null } : { lay: k || null })); }));
-      if (c.lay && c.lay !== 'vertical') body.appendChild(mkRuler('Layout strength', 10, 150, Math.round((c.lam != null ? c.lam : 0.6) * 100), pct, function (v){ live(pt({ lam: v / 100 })); }, function (v){ commit(pt({ lam: v / 100 })); }, 2));
+      body.appendChild(chips([{ key: '', label: 'Straight' }, { key: 'wave', label: 'Wave' }, { key: 'zigzag', label: 'Zigzag' }, { key: 'rise', label: 'Rising' }, { key: 'fall', label: 'Falling' }, { key: 'tilt', label: 'Tilt' }, { key: 'vertical', label: 'Vertical' }, { key: 'bounce', label: 'Bounce' }, { key: 'stairs', label: 'Stairs' }, { key: 'circle', label: 'Circle' }], c.lay || '', function (k){ commit(pt(k === 'vertical' ? { lay: k, arc: null } : { lay: k || null })); }));
+      if (c.lay && c.lay !== 'vertical' && c.lay !== 'circle') body.appendChild(mkRuler('Layout strength', 10, 150, Math.round((c.lam != null ? c.lam : 0.6) * 100), pct, function (v){ live(pt({ lam: v / 100 })); }, function (v){ commit(pt({ lam: v / 100 })); }, 2));
       var crow = mk('div', 'ed-fmt'); crow.appendChild(cenb); body.appendChild(crow);
       body.appendChild(mk('div', 'ed-hint', 'Up to 1000%: one letter can be many screens tall. You can also pinch the text, or drag the round handle on its corner. Use Width to change where the words wrap. Drag the text with one finger to move it.'));
     } else if (cur === 'colour'){
@@ -8296,13 +8349,20 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2, rpx * 2);
       ctx.strokeStyle = ctx.fillStyle = erase ? (quick ? 'rgba(255,70,70,.25)' : 'rgba(255,70,70,.55)') : (quick ? 'rgba(60,220,120,.25)' : 'rgba(60,220,120,.55)'); ctx.beginPath();
       if (scr.length === 1){ ctx.arc(scr[0][0], scr[0][1], rpx, 0, Math.PI * 2); ctx.fill(); return; }
-      ctx.moveTo(scr[0][0], scr[0][1]); for (var i = 1; i < scr.length; i++) ctx.lineTo(scr[i][0], scr[i][1]); ctx.stroke();
+      // Naki:brush-smooth: a curve through the middle of each pair of points, not straight lines between them
+      ctx.moveTo(scr[0][0], scr[0][1]);
+      for (var i = 1; i < scr.length - 1; i++) ctx.quadraticCurveTo(scr[i][0], scr[i][1], (scr[i][0] + scr[i + 1][0]) / 2, (scr[i][1] + scr[i + 1][1]) / 2);
+      ctx.lineTo(scr[scr.length - 1][0], scr[scr.length - 1][1]); ctx.stroke();
     }
-    function mv(e){ addPt(e); var now = Date.now(); if (quick && now - last > 120){ last = now; preview(); } draw(); }
+    function mv(e){
+      var ev2 = e.getCoalescedEvents ? e.getCoalescedEvents() : null, list = (ev2 && ev2.length) ? ev2 : [e];   // Naki:brush-smooth: every movement the screen reported, not only the last one
+      for (var qi = 0; qi < list.length; qi++){ var Lq = scr[scr.length - 1], qx = (list[qi].clientX - rect.left) * k, qy = (list[qi].clientY - rect.top) * k; if (!Lq || Math.hypot(qx - Lq[0], qy - Lq[1]) >= 1.5) addPt(list[qi]); }
+      var now = Date.now(); if (quick && now - last > 120){ last = now; preview(); } draw();
+    }
     function up(){
       window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
       ctx.clearRect(0, 0, cv.width, cv.height);
-      if (pts.length){ var sk = { erase: erase, r: r, pts: pts }; if (quick) sk.quick = true; st.strokes.push(sk); if (st.again) st.again(); }
+      if (pts.length){ var sk = { erase: erase, r: r, pts: pts }; if (quick) sk.quick = true; st.strokes.push(sk); if (window.NakiBusy) window.NakiBusy.pulse(900); if (st.again) st.again(); }
     }
     addPt(ev); preview(); draw();
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
@@ -8428,11 +8488,11 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       var v = me.video = mk('video'); v.muted = true; v.autoplay = true; v.setAttribute('playsinline', ''); v.srcObject = stream;
       v.style.cssText = 'width:100%;border-radius:8px;transform:scaleX(-1)';
       var sel = mk('select'); sel.setAttribute('aria-label', 'Where your face appears');
-      [['br', 'Bottom right'], ['bl', 'Bottom left'], ['tr', 'Top right'], ['tl', 'Top left']].forEach(function (o){ var op = mk('option', null, o[1]); op.value = o[0]; sel.appendChild(op); });
+      [['br', 'Bottom right'], ['bl', 'Bottom left'], ['tr', 'Top right'], ['tl', 'Top left'], ['sideR', 'Side by side, face right'], ['sideL', 'Side by side, face left']].forEach(function (o){ var op = mk('option', null, o[1]); op.value = o[0]; sel.appendChild(op); });
       sel.onchange = function (){ me.corner = sel.value; };
       var rec = btn('edFcRec', 'Record', 'ed-btn primary'), no = btn('edFcCancel', 'Cancel', 'ed-btn');
       rec.onclick = function (){ if (me.mr){ fcEnd(false); return; }
-        var n = 3; rec.disabled = true; rec.textContent = n;
+        var n = E.fcSet.timer; rec.disabled = true; rec.textContent = n;
         me.count = setInterval(function (){
           if (--n > 0){ rec.textContent = n; return; }
           clearInterval(me.count); rec.disabled = false; rec.textContent = 'Record'; fcRecord(rec, sel);
@@ -8462,9 +8522,64 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
           me.stream = s; v.srcObject = s; v.style.transform = facing === 'user' ? 'scaleX(-1)' : '';
         }, function (){ fcEnd(true); toast('The camera stopped. Open Face cam again.'); });
       };
-      add(box, v, nm, sel, shape, col, flip, rec, hold, no); E.root.appendChild(box);
+      add(box, v, nm, sel, shape, col, flip, rec, hold, no); fcSettings(me, box, v, rec); E.root.appendChild(box);
       var p = v.play(); if (p && p.catch) p.catch(function (){});
     }, function (){ FC = null; toast('Could not open the camera. Allow camera and microphone, and use HTTPS or localhost.', 6000); });
+  }
+  /* Naki:facecam5 */
+  function fcCss(l){
+    var v = function (k, d){ return l[k] == null ? d : l[k]; };
+    return 'brightness(' + v('brightness', 1) + ') contrast(' + v('contrast', 1) + ') saturate(' + v('saturate', 1) + ') sepia(' + Math.max(0, v('warmth', 0)) * 0.4 + ') hue-rotate(' + v('hue', 0) * 180 + 'deg)';
+  }
+  function fcSettings(me, box, v, rec){
+    var S = E.fcSet || (E.fcSet = { look: {}, timer: 3, mirror: true, nobg: false, filter: 'none', frame: 'round' });
+    box.style.maxHeight = 'calc(100% - 70px)'; box.style.overflowY = 'auto'; box.style.width = '210px';
+    var wrap = mk('details'), sum = mk('summary', null, 'Camera settings'); wrap.style.cssText = 'color:#fff;font:12px system-ui'; wrap.appendChild(sum);
+    function put(label, el){ var l = mk('label'); l.style.cssText = 'display:block;margin:6px 0'; add(l, document.createTextNode(label + ' '), el); wrap.appendChild(l); return el; }
+    function pick(label, list, val, fn){
+      var el = mk('select'); list.forEach(function (o){ var op = mk('option', null, o[1]); op.value = o[0]; el.appendChild(op); });
+      el.value = val; el.onchange = function (){ fn(el.value); }; return put(label, el);
+    }
+    function range(label, min, max, val, fn){
+      var el = mk('input'); el.type = 'range'; el.min = min; el.max = max; el.step = 1; el.value = val; el.style.width = '100%';
+      el.oninput = function (){ fn(+el.value); }; return put(label, el);
+    }
+    function check(label, key, fn){
+      var el = mk('input'); el.type = 'checkbox'; el.checked = !!S[key]; el.onchange = function (){ S[key] = el.checked; if (fn) fn(); }; return put(label, el);
+    }
+    var sliders = [];
+    function paint(){ v.style.filter = fcCss(S.look); v.style.transform = S.mirror ? 'scaleX(-1)' : ''; }
+    pick('Filter', (NPR ? NPR.LIST : []).map(function (f){ return [f.key, f.label]; }), S.filter, function (k){
+      S.filter = k; S.look = k === 'none' || !NPR ? {} : presetPatch(k, 1);
+      sliders.forEach(function (d){ d.el.value = Math.round((S.look[d.key] == null ? d.n : S.look[d.key]) * 100); }); paint();
+    });
+    [['brightness', 'Brightness', 40, 160, 1], ['contrast', 'Contrast', 40, 160, 1], ['saturate', 'Colour', 0, 200, 1], ['warmth', 'Warmth', -100, 100, 0], ['hue', 'Hue', -100, 100, 0]].forEach(function (d){
+      var cur = S.look[d[0]] == null ? d[4] : S.look[d[0]];
+      sliders.push({ key: d[0], n: d[4], el: range(d[1], d[2], d[3], Math.round(cur * 100), function (x){ S.look[d[0]] = x / 100; paint(); }) });
+    });
+    [['none', 'No frame'], ['bold', 'Bold frame'], ['glow', 'Glow'], ['polaroid', 'Polaroid']].forEach(function (o){ var op = mk('option', null, o[1]); op.value = o[0]; me.shape.appendChild(op); });
+    me.shape.value = S.frame; me.shape.addEventListener('change', function (){ S.frame = me.shape.value; });
+    pick('Timer', [['3', '3 s'], ['5', '5 s'], ['10', '10 s']], String(S.timer), function (x){ S.timer = +x; });
+    function track(){ return me.stream.getVideoTracks()[0]; }
+    function tune(o){ track().applyConstraints(o).catch(function (){ toast('This camera cannot do that.'); }); }
+    pick('Quality', [['720', '720p'], ['1080', '1080p']], '720', function (x){ if (!me.mr) tune({ width: { ideal: x === '1080' ? 1920 : 1280 }, height: { ideal: +x } }); });
+    var cap = track().getCapabilities ? track().getCapabilities() : {};
+    if (cap.zoom) range('Zoom', cap.zoom.min * 10, cap.zoom.max * 10, cap.zoom.min * 10, function (x){ tune({ advanced: [{ zoom: x / 10 }] }); });
+    if (cap.torch) check('Light', 'torch', function (){ tune({ advanced: [{ torch: S.torch }] }); });
+    check('Mirror', 'mirror', paint);
+    check('Remove my background', 'nobg');
+    var flip = box.querySelector('#edFcFlip'); if (flip) flip.addEventListener('click', function (){ setTimeout(paint, 1500); });
+    box.insertBefore(wrap, rec); paint();
+  }
+  function fcStyle(me, q, id){
+    var S = E.fcSet, col = me.colour.value, f = me.shape.value;
+    if (S.mirror) q = P.setOverlayFlip(q, id);
+    q = P.setOverlayLook(q, id, S.look);
+    var deco = { none: { reset: true }, bold: { r: 0.06, bw: 0.08, bc: col }, glow: { r: 0.12, bw: 0.02, bc: col, sa: 1, sb: 0.2, sd: 0, sc: col }, polaroid: { r: 0, bw: 0.08, bc: '#ffffff', sa: 0.5 } }[f];
+    if (deco) q = P.setOverlayDeco(P.setOverlayDeco(q, id, { reset: true }), id, deco);
+    if (f === 'circle' && me.w && me.h) q = P.setOverlayFx(q, id, { mask: { shape: 'circle', w: Math.min(1, me.h / me.w), h: Math.min(1, me.w / me.h) } });
+    if (S.nobg) q = P.setOverlayFx(P.setOverlayDeco(q, id, { reset: true }), id, { mask: null });
+    return q;
   }
   function fcRecord(rec, sel){
     var me = FC; if (E.t >= E.proj.durationMs - 300){ toast('Move the playhead earlier first.'); return; }
@@ -8494,10 +8609,21 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     var file = new File([blob], 'facecam.' + (/mp4/.test(type) ? 'mp4' : 'webm'), { type: type });
     var base = E.hist.cur;
     me.holds.forEach(function (hd){ if (hd.len >= 300) base = P.insertFreeze(base, me.t0 + hd.at, hd.len); });
+    /* Naki:facecam6 */
+    var side = me.corner === 'sideR' ? 1 : me.corner === 'sideL' ? -1 : 0;
+    if (side){
+      var end = me.t0 + me.ms;
+      base = P.splitAt(P.splitAt(base, me.t0), end);
+      base.tracks.filter(function (tr){ return tr.role === 'movie'; }).forEach(function (tr){
+        tr.clips.slice().forEach(function (c){
+          if (c.start >= me.t0 && c.start < end) base = P.setPlace(base, c.id, { scale: 0.66, x: -0.17 * side, y: 0, rot: 0 });
+        });
+      });
+    }
     var out = {}, q = P.addOverlay(base, me.t0, { kind: 'video', name: 'Face cam', durMs: me.ms, w: me.w, h: me.h }, out);
     if (q === base){ toast('There was no room for the recording.'); return; }
     var fa = frameAspect() || (E.frameDims ? E.frameDims.w / E.frameDims.h : 16 / 9);
-    var place = P.pipPlacement(me.corner, P.PIP_SIZES.m, fa, me.h / me.w);
+    var place = side ? { x: 0.5 + 0.33 * side, y: 0.5, size: Math.min(0.31, 0.9 / (me.h / me.w * fa)) } : P.pipPlacement(me.corner, P.PIP_SIZES.m, fa, me.h / me.w);
     if (place) q = P.setOverlayPlace(q, out.id, place);
     if (me.shape.value === 'circle') q = P.setOverlayFx(q, out.id, { mask: { shape: 'circle' } });
     else q = P.setOverlayDeco(q, out.id, { r: me.shape.value === 'round' ? 0.12 : 0, bw: 0.03, bc: me.colour.value, sa: 0.5 });   // the frame that sets you apart
@@ -8509,9 +8635,11 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
         q = P.setTextProps(q2, t.id, { text: who, size: 4, bg: true, pos: 'bottom', dx: place.x - 0.5, dy: bottom - 0.07 - NP.TEXT_POS.bottom });
       }
     }
+    q = fcStyle(me, q, out.id);
     E.hooks.setOverlayFile(out.asset, file);
     E.sel = out.id; commit(q); showOverlayTools();
     toast('Face cam added. Drag it to move it.', 5000);
+    if (E.fcSet.nobg){ var fc = P.findClip(q, out.id).clip; rbgOpen('removebg', 'overlay'); rbgVideoRun(fc); }
   }
   function fcDropReview(){
     var r = E.fcReview; if (!r) return; E.fcReview = null; URL.revokeObjectURL(r.url); r.box.remove();

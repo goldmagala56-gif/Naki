@@ -13,7 +13,9 @@ const snd = (o) => Object.assign({ src: 'movie', startMs: 0, durMs: 2000, inMs: 
 assert.strictEqual(other(plan([play({ speed: 0.5 })])), false, 'a slowed clip with no sound is drawn by the fast engine');
 assert.strictEqual(other(plan([play({ speed: 4 })], [snd({ src: 'voice' })])), false, 'your voice is not changed by a picture speed');
 assert.strictEqual(other(plan([play({ speed: 2 })], [snd({ src: 'music' })])), false, 'nor is the music');
-assert.strictEqual(other(plan([play({ speed: 0.5 })], [snd({ speed: 0.5 })])), true, 'audible movie sound at another speed goes to ffmpeg');
+assert.strictEqual(other(plan([play({ speed: 0.5 })], [snd({ speed: 0.5 })])), false, 'movie sound at 0.5x is stretched by the fast engine');
+assert.strictEqual(other(plan([play({ speed: 0.4 })], [snd({ speed: 0.4 })])), true, 'below 0.5x still goes to ffmpeg');
+assert.strictEqual(other(plan([play({ speed: 3 })], [snd({ speed: 3 })])), true, 'above 2x still goes to ffmpeg');
 assert.strictEqual(other(plan([play({ speed: 0.5, reverse: true })])), true, 'reverse with a speed goes to ffmpeg');
 assert.strictEqual(other(plan([play({ speed: 0.5, smooth: true })])), true, 'smooth slow-motion goes to ffmpeg');
 assert.strictEqual(other(plan([play({ reverse: true })])), false === other(plan([play({ reverse: true })])) ? other(plan([play({ reverse: true })])) : false, 'a reverse without a speed is as before');

@@ -8,7 +8,8 @@ ok('speed changes are left to the other engine (it keeps the sound pitch)', () =
   assert.strictEqual(T.needsOtherEngine({ video: [{ type: 'play' }], audio: [] }), false);
   assert.strictEqual(T.needsOtherEngine({ video: [{ type: 'play', speed: 1 }], audio: [{ src: 'movie' }] }), false);
   assert.strictEqual(T.needsOtherEngine({ video: [{ type: 'play', speed: 2 }], audio: [] }), false);
-  assert.strictEqual(T.needsOtherEngine({ video: [], audio: [{ src: 'movie', speed: 0.5 }] }), true);
+  assert.strictEqual(T.needsOtherEngine({ video: [], audio: [{ src: 'movie', speed: 0.5 }] }), false);   // Naki:fast-stretch
+  assert.strictEqual(T.needsOtherEngine({ video: [], audio: [{ src: 'movie', speed: 0.5, ov: true }] }), true);
 });
 ok('the colour filter is the same CSS look the editor preview uses', () => {
   assert.strictEqual(T.filterCss({ brightness: 1.3, contrast: 0.8, saturate: 0 }), 'brightness(1.3) contrast(0.8) saturate(0)');

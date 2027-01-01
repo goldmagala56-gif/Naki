@@ -48,11 +48,17 @@ function gainSlice(points, from, to){   // curve for [from,to), re-based so "fro
 }
 
 // ---------- project basics ----------
+// Naki:project-fonts: keeps (rec) or drops (rec = null) one of your own fonts inside the project
+function setFont(p, key, rec){
+  var f = Object.assign({}, p.fonts || {}); if (rec) f[key] = rec; else delete f[key];
+  var q = cloneProject(p); q.fonts = Object.keys(f).length ? f : undefined; return finish(q);
+}
 function cloneProject(p){   // tracks/assets are copied; the big levels array is shared (never edited in place)
   return { naki: p.naki, version: p.version, fps: p.fps, durationMs: p.durationMs, levels: p.levels,
     assets: JSON.parse(JSON.stringify(p.assets)), tracks: JSON.parse(JSON.stringify(p.tracks)),
     format: p.format ? JSON.parse(JSON.stringify(p.format)) : undefined,
-    markers: p.markers ? JSON.parse(JSON.stringify(p.markers)) : undefined };
+    markers: p.markers ? JSON.parse(JSON.stringify(p.markers)) : undefined,
+    fonts: p.fonts };   // Naki:project-fonts: shared, never edited in place
 }
 function finish(p){
   var d = 0;
@@ -432,6 +438,8 @@ function setVFade(p, id, patch){
 
 // Brightness / contrast / colour for one picture clip, or for all of them when id is null. The "More adjust" looks
 // (warmth, sharpen, vignette, matte; see look.js) live in the same object and are only stored when they are not zero.
+// Naki:one-look: the Adjust sliders a picture clip (filter) and an overlay (look) share, with their limits.
+var ADJUST_RANGE = { warmth: [-1, 1], sharpen: [0, 1], vignette: [0, 1], matte: [0, 1], highlights: [-1, 1], shadows: [-1, 1], whites: [-1, 1], blacks: [-1, 1], brilliance: [-1, 1], tint: [-1, 1], hue: [-1, 1], clarity: [0, 1], grain: [0, 1] };
 function setFilter(p, id, patch){
   var q = cloneProject(p), targets = [];
   q.tracks.forEach(function (tr){ if (tr.kind === 'video') tr.clips.forEach(function (c){ if (id === null || c.id === id) targets.push(c); }); });
@@ -440,7 +448,7 @@ function setFilter(p, id, patch){
     var f = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.filter || {}, patch || {});
     f.brightness = Math.max(0.4, Math.min(1.6, +f.brightness || 1)); f.contrast = Math.max(0.4, Math.min(1.6, +f.contrast || 1)); f.saturate = Math.max(0, Math.min(2, f.saturate == null ? 1 : +f.saturate));
     var neutral = Math.abs(f.brightness - 1) < 0.001 && Math.abs(f.contrast - 1) < 0.001 && Math.abs(f.saturate - 1) < 0.001;
-    var EXTRA_RANGE = { warmth: [-1, 1], sharpen: [0, 1], vignette: [0, 1], matte: [0, 1], highlights: [-1, 1], shadows: [-1, 1], tint: [-1, 1], hue: [-1, 1], grain: [0, 1], whites: [-1, 1], blacks: [-1, 1], brilliance: [-1, 1], clarity: [0, 1], denoise: [0, 1], deflicker: [0, 1] };   // Naki:video-quality
+    var EXTRA_RANGE = Object.assign({}, ADJUST_RANGE, { denoise: [0, 1], deflicker: [0, 1] });   // Naki:video-quality
     Object.keys(EXTRA_RANGE).forEach(function (k){
       var v = +f[k]; if (isNaN(v)) v = 0;
       v = r3(Math.max(EXTRA_RANGE[k][0], Math.min(EXTRA_RANGE[k][1], v)));
@@ -1638,7 +1646,7 @@ function stickersAt(p, t){
 function kfKind(tr){ return tr.kind === 'overlay' ? 'overlay' : tr.kind === 'sticker' ? 'sticker' : tr.kind === 'text' ? 'text' : (tr.role === 'movie' ? 'picture' : (tr.kind === 'audio' ? 'audio' : null)); }
 // Naki:overlay-keyframes: sets one colour-look value of an overlay (look keeps only what is not neutral).
 function ovLookStatic(c, key, v){
-  var l = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}), X = ['warmth', 'sharpen', 'vignette', 'matte', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'tint', 'hue', 'clarity', 'grain'];   // Naki:overlay-adjust
+  var l = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}), X = Object.keys(ADJUST_RANGE);   // Naki:overlay-adjust
   l[key] = r3(v);
   X.forEach(function (k){ if (!(Math.abs(+l[k] || 0) >= 0.001)) delete l[k]; });
   var neutral = Math.abs(l.brightness - 1) < 0.001 && Math.abs(l.contrast - 1) < 0.001 && Math.abs(l.saturate - 1) < 0.001 && !X.some(function (k){ return l[k] != null; });
@@ -1839,7 +1847,7 @@ function setOverlayLook(p, id, patch){   // Naki:overlay-look: same keys and ran
   var q = cloneProject(p), c = findClip(q, id).clip, l = Object.assign({ brightness: 1, contrast: 1, saturate: 1 }, c.look || {}, patch || {});
   l.brightness = r3(Math.max(0.4, Math.min(1.6, +l.brightness || 1))); l.contrast = r3(Math.max(0.4, Math.min(1.6, +l.contrast || 1))); l.saturate = r3(Math.max(0, Math.min(2, l.saturate == null ? 1 : +l.saturate)));
   var neutral = Math.abs(l.brightness - 1) < 0.001 && Math.abs(l.contrast - 1) < 0.001 && Math.abs(l.saturate - 1) < 0.001;
-  var RANGE = { warmth: [-1, 1], sharpen: [0, 1], vignette: [0, 1], matte: [0, 1], highlights: [-1, 1], shadows: [-1, 1], whites: [-1, 1], blacks: [-1, 1], brilliance: [-1, 1], tint: [-1, 1], hue: [-1, 1], clarity: [0, 1], grain: [0, 1] };   // Naki:overlay-adjust
+  var RANGE = ADJUST_RANGE;   // Naki:overlay-adjust
   Object.keys(RANGE).forEach(function (k){
     var v = +l[k]; if (isNaN(v)) v = 0; v = r3(Math.max(RANGE[k][0], Math.min(RANGE[k][1], v)));
     if (Math.abs(v) < 0.001) delete l[k]; else { l[k] = v; neutral = false; }
@@ -1996,7 +2004,8 @@ function overlaysAt(p, t){
 function addGen(p, t, gen, out){
   var g = _FX && _FX.gen ? _FX.gen.clean(gen) : null; if (!g) return p;
   var total = p.durationMs; if (!(total > 0)) return p;
-  var start = Math.max(0, Math.min(Math.round(t), total - 300)), d = Math.min(g.kind === 'frame' ? total : (g.kind === 'leak' ? 4000 : 3000), total - start);   // Naki:overlay-leaks: a light leak lasts 4 seconds if (d < 300) return p;
+  var start = Math.max(0, Math.min(Math.round(t), total - 300)), d = Math.min(g.kind === 'frame' ? total : (g.kind === 'leak' ? 4000 : 3000), total - start);   // Naki:overlay-leaks: a light leak lasts 4 seconds
+  if (d < 300) return p;
   var q = cloneProject(p), rows = q.tracks.filter(function (x){ return x.kind === 'overlay'; }), tr = null;
   for (var i = 0; i < rows.length && !tr; i++) if (!rows[i].clips.some(function (c){ return start < clipEnd(c) && start + d > c.start; })) tr = rows[i];
   if (!tr){
@@ -2883,7 +2892,7 @@ var _api = { compileFromSession: compileFromSession, splitAt: splitAt, rippleDel
   addTextClip: addTextClip, setTextProps: setTextProps, textsAt: textsAt, setClipSpeed: setClipSpeed, setVFade: setVFade, setFilter: setFilter,
   insertFreeze: insertFreeze, ensureMusic: ensureMusic, removeMusic: removeMusic,
   setFilterKf: setFilterKf, delFilterKf: delFilterKf, clearFilterKf: clearFilterKf, filterAt: filterAt,   // Naki:adjust-kf
-  setOpacity: setOpacity, setTransform: setTransform, duplicateClip: duplicateClip, shiftVoice: shiftVoice, movieNeeded: movieNeeded, setMovieAsset: setMovieAsset, setReverse: setReverse, linkedClips: linkedClips, setKeyframeSeries: setKeyframeSeries, setDenoise: setDenoise, setMotionBlur: setMotionBlur, addPiece: addPiece, addCountdown: addCountdown, PIECES: PIECE_LIST.map(function (d){ return { key: d.key, label: d.label, numbered: !!d.numbered }; }), groupIds: groupIds, groupClips: groupClips, ungroupClips: ungroupClips, copyGroup: copyGroup, pasteGroup: pasteGroup, setSmooth: setSmooth, setPlace: setPlace, setCrop: setCrop, cropRect: cropRect, cleanCrop: cleanCrop, setAssetSync: setAssetSync, angleList: angleList, switchAngle: switchAngle, setAssetTts: setAssetTts, ttsOf: ttsOf, replaceSpeech: replaceSpeech, setStabilize: setStabilize, setGrade: setGrade, setGradeKf: setGradeKf, delGradeKf: delGradeKf, clearGradeKf: clearGradeKf, setAudioFx: setAudioFx, cleanAfx: cleanAfx, setOverlayPlace: setOverlayPlace, pipPlacement: pipPlacement, PIP_PRESETS: PIP_PRESETS, PIP_SIZES: PIP_SIZES, autoCutClip: autoCutClip, reframeClip: reframeClip,
+  setOpacity: setOpacity, setTransform: setTransform, duplicateClip: duplicateClip, shiftVoice: shiftVoice, movieNeeded: movieNeeded, setMovieAsset: setMovieAsset, setReverse: setReverse, linkedClips: linkedClips, setKeyframeSeries: setKeyframeSeries, setDenoise: setDenoise, setMotionBlur: setMotionBlur, addPiece: addPiece, addCountdown: addCountdown, PIECES: PIECE_LIST.map(function (d){ return { key: d.key, label: d.label, numbered: !!d.numbered }; }), groupIds: groupIds, groupClips: groupClips, ungroupClips: ungroupClips, copyGroup: copyGroup, pasteGroup: pasteGroup, setFont: setFont, setSmooth: setSmooth, setPlace: setPlace, setCrop: setCrop, cropRect: cropRect, cleanCrop: cleanCrop, setAssetSync: setAssetSync, angleList: angleList, switchAngle: switchAngle, setAssetTts: setAssetTts, ttsOf: ttsOf, replaceSpeech: replaceSpeech, setStabilize: setStabilize, setGrade: setGrade, setGradeKf: setGradeKf, delGradeKf: delGradeKf, clearGradeKf: clearGradeKf, setAudioFx: setAudioFx, cleanAfx: cleanAfx, setOverlayPlace: setOverlayPlace, pipPlacement: pipPlacement, PIP_PRESETS: PIP_PRESETS, PIP_SIZES: PIP_SIZES, autoCutClip: autoCutClip, reframeClip: reframeClip,
   addCaptions: addCaptions, lyricLines: lyricLines, lyricsSpread: lyricsSpread, lyricsFromTaps: lyricsFromTaps, parseLrc: parseLrc, addCaptionLine: addCaptionLine, captionList: captionList, setCaptionStyle: setCaptionStyle, copyTextLook: copyTextLook, removeCaptions: removeCaptions,
   parseSrt: parseSrt, toSrt: toSrt, detachAudio: detachAudio, healLinks: healLinks, captionTrackOf: captionTrackOf,
   placeClip: placeClip, planPlace: planPlace, closeGaps: closeGaps, joinWithNext: joinWithNext, setFormat: setFormat,

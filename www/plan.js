@@ -7,6 +7,15 @@ var NakiPlan = (function () {
   var STEP = 50;
   var ROLE_SRC = { movieSound: 'movie', voice: 'voice', music: 'music' };
 
+  // Naki:one-look: the colour settings a picture clip (filter) and an overlay (look) share. A new slider is added HERE, once.
+  var LOOK_KEYS = ['warmth', 'sharpen', 'vignette', 'matte', 'highlights', 'shadows', 'tint', 'hue', 'grain', 'whites', 'blacks', 'brilliance', 'clarity'];
+  var MOVIE_ONLY_KEYS = ['denoise', 'deflicker'];
+  function lookOf(f, keys) {
+    var out = { brightness: f.brightness, contrast: f.contrast, saturate: f.saturate };
+    keys.forEach(function (k) { if (f[k]) out[k] = f[k]; });
+    return out;
+  }
+
   function projectToPlan(p) {
     var total = Math.round(p.durationMs), video = [], cursor = 0;
     var vt = p.tracks.filter(function (t) { return t.kind === 'video'; })[0];
@@ -25,8 +34,7 @@ var NakiPlan = (function () {
       if (c.asset && c.asset !== 'movie') sp.asset = c.asset;
       if (sp.type === 'freeze' && p.assets && p.assets[c.asset] && p.assets[c.asset].type === 'image') sp.image = true;   // a photo: the engines draw the picture file itself   // a picture from a video added with Add video
       if (c.filter){
-        sp.filter = { brightness: c.filter.brightness, contrast: c.filter.contrast, saturate: c.filter.saturate };
-        ['warmth', 'sharpen', 'vignette', 'matte', 'highlights', 'shadows', 'tint', 'hue', 'grain', 'whites', 'blacks', 'brilliance', 'clarity', 'denoise', 'deflicker'].forEach(function (k) { if (c.filter[k]) sp.filter[k] = c.filter[k]; });   // Naki:video-quality
+        sp.filter = lookOf(c.filter, LOOK_KEYS.concat(MOVIE_ONLY_KEYS));
       }
       if (c.opacity != null && c.opacity < 1) sp.opacity = c.opacity;
       if (c.transform) sp.transform = { zoom: c.transform.zoom, x: c.transform.x, y: c.transform.y, rot: c.transform.rot, flipH: !!c.transform.flipH };
@@ -146,7 +154,7 @@ var NakiPlan = (function () {
         if (c.dist && !c.gen) o.dist = JSON.parse(JSON.stringify(c.dist));   // Naki:overlay-distort
         if (c.fxs && c.fxs.length && !c.gen) o.fxs = c.fxs.map(function (x){ return { fx: x.fx, strength: x.strength }; });   // Naki:overlay-effects
         if (c.deco && !c.gen) o.deco = JSON.parse(JSON.stringify(c.deco));   // Naki:overlay-deco
-        if (c.look){ o.look = { brightness: c.look.brightness, contrast: c.look.contrast, saturate: c.look.saturate }; ['warmth', 'sharpen', 'vignette', 'matte', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'tint', 'hue', 'clarity', 'grain'].forEach(function (k){ if (c.look[k]) o.look[k] = c.look[k]; });   /* Naki:overlay-adjust */ }   // Naki:overlay-look
+        if (c.look) o.look = lookOf(c.look, LOOK_KEYS);   // Naki:overlay-look
         if (c.vFadeIn) o.vFadeIn = c.vFadeIn; if (c.vFadeOut) o.vFadeOut = c.vFadeOut;   // Naki:overlay-look: the same names a picture clip uses
         if (c.reverse && c.type === 'video' && !c.gen) o.reverse = true;   // Naki:overlay-rest
         if (c.stab > 0 && c.type === 'video' && !c.gen) o.stab = c.stab;
@@ -199,7 +207,7 @@ var NakiPlan = (function () {
     return plan;
   }
   var TEXT_POS = { top: 0.07, center: 0.40, bottom: 0.76 };
-  var api = { projectToPlan: projectToPlan, TEXT_POS: TEXT_POS };
+  var api = { projectToPlan: projectToPlan, TEXT_POS: TEXT_POS, lookOf: lookOf, LOOK_KEYS: LOOK_KEYS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.NakiPlan = api;
   return api;

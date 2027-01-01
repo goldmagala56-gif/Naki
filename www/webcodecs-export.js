@@ -83,6 +83,7 @@ var WebCodecsExport = (function () {
   var NFX = (typeof module !== 'undefined' && module.exports) ? require('./fx.js') : (typeof window !== 'undefined' ? window.NakiFx : null);
   var NLY = (typeof module !== 'undefined' && module.exports) ? require('./layout.js') : (typeof window !== 'undefined' ? window.NakiLayout : null);
   var NCL = (typeof module !== 'undefined' && module.exports) ? require('./colour.js') : (typeof window !== 'undefined' ? window.NakiColour : null);   // Naki:fast-grade
+  var ST = (typeof module !== 'undefined' && module.exports) ? require('./timestretch.js') : (typeof window !== 'undefined' ? window.NakiStretch : null);   // Naki:fast-stretch
   var NAVY = '#111b24';
   // Naki:fast-trans2: the transitions drawn here (ffmpeg xfade names). p goes 0 to 1; A = the picture going out, B = the one coming in (both W x H canvases).
   var FAST_TRANS = ['fade', 'fadeblack', 'fadewhite', 'wipeleft', 'wiperight', 'wipeup', 'wipedown', 'slideleft', 'slideright', 'slideup', 'slidedown',
@@ -219,6 +220,7 @@ var WebCodecsExport = (function () {
     return false;
   }
   function canRender(plan) {
+    if ((plan.video || []).some(function (s) { return s.chroma; }) && !(NFX && NFX.fxInto && NFX.cleanChroma)) return false;   // Naki:chroma-fast
     if ((plan.video || []).some(function (s) { return (s.speed && s.speed !== 1) && (s.reverse || s.smooth); })) return false;   // Naki:fast-speed: a reversed clip with a speed, and smooth slow-motion, are made by ffmpeg
     // (a speed change with audible sound is caught by the audio rule below)
     if ((plan.overlays || []).some(function (o) { return o.stab || o.dist || (o.look && (o.look.sharpen > 0 || ['highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'tint', 'hue', 'clarity', 'grain'].some(function (k) { return o.look[k]; }))) || (o.fxs && o.fxs.length); })) return false;   // Naki:overlay-effects: effects are ffmpeg-only   // Naki:overlay-look: sharpen is ffmpeg-only   // Naki:overlay-rest: reversed and stabilised overlays are made by the ffmpeg engine
@@ -229,7 +231,7 @@ var WebCodecsExport = (function () {
     if (gradeNeedsOtherEngine(plan)) return false;   // Naki:fast-grade   // Naki:adjust-kf   // colour grades (curves, mixer, LUT) are made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.stabilize; })) return false;   // stabilize is made by the ffmpeg engine   // crops are made by the ffmpeg engine
     if ((plan.audio || []).some(function (a) { return a.afx; })) return false;   // sound effects (pitch, equalizer, echo, loudness) are made by the ffmpeg engine
-    if ((plan.audio || []).some(function (a) { return a.speed && a.speed !== 1; })) return false;
+    if ((plan.audio || []).some(function (a) { return a.speed && a.speed !== 1 && (!ST || !ST.usable(a.speed) || a.reverse || a.ov || a.src !== 'movie'); })) return false;   // Naki:fast-stretch: movie sound at 0.5x to 2x is made here
     if ((plan.audio || []).some(function (a) { return a.denoise; })) return false;   // noise reduction is made by the ffmpeg engine
     if ((plan.video || []).some(function (s) { return s.mblur; }) || (plan.overlays || []).some(function (o) { return o.mblur; })) return false;   // so is motion blur
     if ((plan.video || []).some(function (s) { return s.transitionIn && FAST_TRANS.indexOf(s.transitionIn.type) < 0; })) return false;   // Naki:fast-trans
@@ -387,6 +389,20 @@ var WebCodecsExport = (function () {
   }
 
   // Renders the whole session's sound, one window at a time, straight into the encoder.
+  // Naki:fast-stretch: the sound of [a, b) seconds of a source as plain channels (gaps are silence), so it can be stretched.
+  async function collectRange(sink, a, b) {
+    var sr = 0, chs = null, len = 0, c, i;
+    for await (var w of sink.buffers(a, b)) {
+      var buf = w.buffer;
+      if (!chs) { sr = buf.sampleRate; len = Math.max(1, Math.round((b - a) * sr)); chs = []; for (c = 0; c < buf.numberOfChannels; c++) chs.push(new Float32Array(len)); }
+      var off = Math.round((w.timestamp - a) * sr);
+      for (c = 0; c < chs.length; c++) {
+        var d = buf.getChannelData(Math.min(c, buf.numberOfChannels - 1));
+        for (i = 0; i < d.length; i++) { var p = off + i; if (p >= 0 && p < len) chs[c][p] = d[i]; }
+      }
+    }
+    return chs ? { channels: chs, sr: sr } : null;
+  }
   async function renderAudio(M, plan, sources, audioSource, prog) {
     var clips = plan.audio || [];
     var voiceBuf = null, musicBuf = null, movieSink = null;
@@ -480,6 +496,15 @@ var WebCodecsExport = (function () {
           var src = ctx.createBufferSource();
           src.buffer = buf; src.connect(gainNode);
           src.start((oStart - winStartMs) / 1000, inStartSec, Math.min(spanSec, buf.duration - inStartSec));
+        } else if (c.speed && c.speed !== 1 && ST && ST.usable(c.speed) && (c.asset ? assetSinks[c.asset] : movieSink)) {   // Naki:fast-stretch: the pitch stays, the length changes
+          var spd = c.speed, stSink = c.asset ? assetSinks[c.asset] : movieSink;
+          var stA = (c.inMs + (oStart - c.startMs) * spd) / 1000, stB = (c.inMs + (oEnd - c.startMs) * spd) / 1000;
+          var got = await collectRange(stSink, stA, stB); if (!got) continue;
+          var stc = ST.stretchChannels(got.channels, got.sr, spd); if (!stc.length || !stc[0].length) continue;
+          var stb = ctx.createBuffer(stc.length, stc[0].length, got.sr);
+          for (var sch = 0; sch < stc.length; sch++) stb.copyToChannel(stc[sch], sch);
+          var sts = ctx.createBufferSource(); sts.buffer = stb; sts.connect(gainNode);
+          sts.start(Math.max(0, (oStart - winStartMs) / 1000), 0, Math.min(stb.duration, spanSec));
         } else if (c.asset ? assetSinks[c.asset] : movieSink) {
           // decode only the little piece of movie sound this window needs
           var rvA = c.reverse ? (c.inMs + (cEnd - oEnd)) / 1000 : inStartSec, rvB = c.reverse ? (c.inMs + (cEnd - oStart)) / 1000 : inStartSec + spanSec;   // Naki:fast-reverse: a reversed clip plays the END of its stretch first
@@ -594,7 +619,8 @@ var WebCodecsExport = (function () {
     try { if (vertical && opts.bg && opts.bg.type === 'image' && opts.overlayFiles && opts.overlayFiles[opts.bg.img]) bgBmp = await createImageBitmap(opts.overlayFiles[opts.bg.img]); } catch (e) { bgBmp = null; }
     var paintBg = FM ? FM.makeBackgroundPainter(makeCanvas, W, H, vertical ? opts.bg || { type: 'navy' } : null, bgBmp) : function (g) { g.fillStyle = NAVY; g.fillRect(0, 0, W, H); };
     // paints the picture part: the background, then the picture with its flip / turn / zoom / opacity / look
-    var keyTmp = null, cutTmp = null, cutMattes = {}, curSrcMs = 0, cutBgBmps = {}, bgComp = null, cutBgVids = {};   // Naki:video-bg   // Naki:cut-main
+    var cropTmp = null, keyIn = null, keyOut = null, keyTmp = null,   // Naki:fast-stretch: cropTmp was never declared
+      cutTmp = null, cutMattes = {}, curSrcMs = 0, cutBgBmps = {}, bgComp = null, cutBgVids = {};   // Naki:video-bg   // Naki:cut-main
     var trA = null, trB = null;
     // Naki:fast-grade: the picture layer is copied, the colour grade is applied to the copy, and the copy is what the effects / mask / fade / overlays are drawn from.
     var gradeCv = null, gradeG = null, gradeKey = '', layerVer = 0, layerSrc = null, lutMemo = {}, lutCount = 0;
@@ -644,19 +670,28 @@ var WebCodecsExport = (function () {
     cgx.drawImage(img, Math.round(iw * cr.x), Math.round(ih * cr.y), cw, chh, 0, 0, cw, chh);
     img = cropTmp; iw = cw; ih = chh; cropped = true;
   }
-  var bars = vertical || cropped || !!(sp.asset && Math.abs((iw / ih) / (W / H) - 1) > 0.02), ck = sp.key && NFX && NFX.chroma && NFX.chroma[sp.key.c],   // Naki:cut-main: the key colour to make see-through
+  var bars = vertical || cropped || !!(sp.asset && Math.abs((iw / ih) / (W / H) - 1) > 0.02), ck = sp.chroma && NFX && NFX.cleanChroma && NFX.cleanChroma(sp.chroma),   // Naki:cut-main: the key colour to make see-through
       cutBg = sp.cut && sp.cut.bg && sp.cut.bg.type === 'image' && opts.overlayFiles && opts.overlayFiles[sp.cut.bg.img];
       if (cutBg) {
         if (!cutBgBmps[sp.cut.bg.img]) cutBgBmps[sp.cut.bg.img] = createImageBitmap(opts.overlayFiles[sp.cut.bg.img]);
         cutBg = cutBgBmps[sp.cut.bg.img];
       }
+        var pic = img;   // Naki:chroma-fast
+        if (ck) {
+          var ks = Math.min(1, Math.max(W, H) / Math.max(iw, ih)), kw = Math.max(2, Math.round(iw * ks)), kh = Math.max(2, Math.round(ih * ks));
+          if (!keyIn) { keyIn = makeCanvas(kw, kh); keyOut = makeCanvas(kw, kh); }
+          if (keyIn.width !== kw || keyIn.height !== kh) { keyIn.width = keyOut.width = kw; keyIn.height = keyOut.height = kh; }
+          var kin = keyIn.getContext('2d'); kin.clearRect(0, 0, kw, kh); kin.drawImage(img, 0, 0, kw, kh);
+          NFX.fxInto(keyOut, keyIn, { chroma: ck });
+          pic = keyOut;
+        }
         var cm = sp.cut && NMT && cutMattes[sp.cut.m];
         if (cm) {   // Naki:cut-main: only the person is drawn, over a colour, a blurred copy of the picture, or the Format background
           var cb = sp.cut.bg;
           if (cb && cb.type === 'color') { lctx.fillStyle = cb.color || '#000000'; lctx.fillRect(0, 0, W, H); }
           else if (cb && cb.type === 'blur') { lctx.save(); lctx.filter = 'blur(' + Math.round(H * 0.012 + (cb.amount == null ? 50 : cb.amount) / 100 * H * 0.04) + 'px)'; drawPicture(lctx, img, iw, ih, W, H, bars, sp, true); lctx.restore(); }
           if (!cutTmp || cutTmp.width !== iw || cutTmp.height !== ih) cutTmp = makeCanvas(iw, ih);
-          var cg = cutTmp.getContext('2d'); cg.globalCompositeOperation = 'source-over'; cg.clearRect(0, 0, iw, ih); cg.drawImage(img, 0, 0, iw, ih);
+          var cg = cutTmp.getContext('2d'); cg.globalCompositeOperation = 'source-over'; cg.clearRect(0, 0, iw, ih); cg.drawImage(pic, 0, 0, iw, ih);
           NMT.cutInto(cg, iw, ih, cm, curSrcMs, sp.cut, makeCanvas);
           var cutSrc = cutTmp, bb = null, bw = 0, bh = 0;   // Naki:video-bg
           if (cb && cb.type === 'image') { bb = cutBgBmps[cb.img]; if (bb) { bw = bb.width; bh = bb.height; } }
@@ -672,13 +707,7 @@ var WebCodecsExport = (function () {
           var pg = keyTmp.getContext('2d'); pg.globalCompositeOperation = 'source-over'; pg.globalAlpha = 1; pg.clearRect(0, 0, W, H);
           drawPicture(pg, cutSrc, iw, ih, W, H, bars, sp, true);
           lctx.drawImage(keyTmp, 0, 0);
-        } else
-        if (ck) {   // the picture is drawn alone, the key colour made see-through, and then laid over the background
-          if (!keyTmp) keyTmp = makeCanvas(W, H);
-          var kg = keyTmp.getContext('2d'); kg.globalCompositeOperation = 'source-over'; kg.globalAlpha = 1; kg.clearRect(0, 0, W, H);
-          drawPicture(kg, img, iw, ih, W, H, bars, sp);
-          lctx.drawImage(NFX.chromaCanvas(keyTmp, W, H, ck), 0, 0);
-        } else drawPicture(lctx, img, iw, ih, W, H, bars, sp);
+        } else drawPicture(lctx, pic, iw, ih, W, H, bars, sp, !!ck);   // no navy bars behind a keyed picture
         applyExtras(lctx, sp.filter, W, H);
       }
     }
@@ -1082,7 +1111,7 @@ async function applyTransition(tr, t) {
   return { isSupported: isSupported, canRender: canRender, hasHardwareEncoder: hasHardwareEncoder, run: run,
     _test: { textsAt: function (list, t) { return (list || []).filter(function (x) { return t >= x.startMs && t < x.startMs + x.durMs; }); }, fadeAlpha: function (sp, frame) { return fadeLevel(sp, frame * 1000 / 30); }, filterCss: filterCss, needsOtherEngine: function (plan) { return !canRender(plan); }, pickBitrate: pickBitrate, ownTier: ownTier, pickFps: pickFps, gainOfClip: gainOfClip, automate: automate, targetSize: targetSize, renderAudio: renderAudio,
       layout: layout, drawPicture: drawPicture, applyExtras: applyExtras, fadeLevel: fadeLevel, drawTitle: drawTitle,
-      fkFilterAt: fkFilterAt, drawTransition: drawTransition, FAST_TRANS: FAST_TRANS, setFilterSupport: function (v) { filterOk = v; } } };
+      fkFilterAt: fkFilterAt, collectRange: collectRange, stretch: ST, drawTransition: drawTransition, FAST_TRANS: FAST_TRANS, setFilterSupport: function (v) { filterOk = v; } } };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

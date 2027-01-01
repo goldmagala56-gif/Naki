@@ -77,7 +77,22 @@ var NakiQuick = (function () {
       mB = sumB / wB; mF = (sumAll - sumB) / wF; between = wB * wF * (mB - mF) * (mB - mF);
       if (between > best) { best = between; tOt = (b + 1) * 2; }
     }
-    var tmin = Math.max(10, sMean + 3 * sStd + 4), T = clamp(tOt, tmin, Math.max(tmin, 48));
+    var tmin = Math.max(10, sMean + 3 * sStd + 4), T = clamp(tOt, tmin, Math.max(tmin, 40));
+    // Naki:quick-reach: how far from the scribble each pixel is (a quick two-pass distance), so the area cannot run away into far spaces
+    var RD = new Float32Array(n).fill(1e9), reachMax = rp * 5 + 4, q1 = 1.4142;
+    for (j = 0; j < n; j++) if (seeds[j]) RD[j] = 0;
+    for (y = wy0; y <= wy1; y++) for (x = wx0; x <= wx1; x++) {
+      j = y * w + x; var dv = RD[j];
+      if (x > wx0 && RD[j - 1] + 1 < dv) dv = RD[j - 1] + 1;
+      if (y > wy0) { if (RD[j - w] + 1 < dv) dv = RD[j - w] + 1; if (x > wx0 && RD[j - w - 1] + q1 < dv) dv = RD[j - w - 1] + q1; if (x < wx1 && RD[j - w + 1] + q1 < dv) dv = RD[j - w + 1] + q1; }
+      RD[j] = dv;
+    }
+    for (y = wy1; y >= wy0; y--) for (x = wx1; x >= wx0; x--) {
+      j = y * w + x; var dv2 = RD[j];
+      if (x < wx1 && RD[j + 1] + 1 < dv2) dv2 = RD[j + 1] + 1;
+      if (y < wy1) { if (RD[j + w] + 1 < dv2) dv2 = RD[j + w] + 1; if (x < wx1 && RD[j + w + 1] + q1 < dv2) dv2 = RD[j + w + 1] + q1; if (x > wx0 && RD[j + w - 1] + q1 < dv2) dv2 = RD[j + w - 1] + q1; }
+      RD[j] = dv2;
+    }
     var stack = new Int32Array(n), sp = 0, seen = new Uint8Array(n), bin = new Uint8ClampedArray(n);
     for (j = 0; j < n; j++) if (seeds[j]) { seen[j] = 1; bin[j] = 255; stack[sp++] = j; }
     var DX = [1, -1, 0, 0], DY = [0, 0, 1, -1];
@@ -87,7 +102,7 @@ var NakiQuick = (function () {
         var nx = jx + DX[d], ny = jy + DY[d];
         if (nx < wx0 || nx > wx1 || ny < wy0 || ny > wy1) continue;
         var nj = ny * w + nx; if (seen[nj]) continue; seen[nj] = 1;
-        if (D[nj] < T) { bin[nj] = 255; stack[sp++] = nj; }
+        if (D[nj] < T && RD[nj] <= reachMax) { bin[nj] = 255; stack[sp++] = nj; }
       }
     }
     var closed = erode(dilate(bin, w, h), w, h);

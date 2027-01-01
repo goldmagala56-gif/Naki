@@ -562,6 +562,7 @@ svg[aria-label="Colour curve"] circle{stroke-width:2.5}
     </div>
     <div id="sessList"></div>
     <div class="hm-foot">
+      <button id="btnStorage" type="button" class="hm-link">Storage</button>
       <button id="btnCheck" type="button" class="hm-link">Check this device</button>
       <button id="btnInstall" class="btn" hidden>Install Naki on this phone</button>
     </div>
@@ -1057,7 +1058,7 @@ function persistSession(s, all){
   var last = Math.floor((s.levels.length - 1) / LEVEL_CHUNK);
   return DB.put('sessions', sessionRecord(s))
     .then(function(){ return DB.putMany('levels', levelChunks(s, all ? 0 : Math.max(0, last - 1))); })
-    .catch(function(e){ console.warn('save failed', e); });
+    .catch(function(e){ console.warn('save failed', e); storageFull(e); });
 }
 // Rewrites a session's chunks and levels stores from scratch. Used after Take Back, since
 // trimming can shrink these arrays (drop trailing chunks/level samples) rather than only
@@ -1070,7 +1071,7 @@ function persistTrimmed(s){
     .then(function(){ return DB.putMany('levels', levelChunks(s, 0)); })
     .then(function(){ return DB.put('sessions', sessionRecord(s)); })
     .then(function(){ return Promise.all([dropFrom('chunks', s.chunks.length), dropFrom('levels', Math.ceil(s.levels.length / LEVEL_CHUNK))]); })
-    .catch(function(e){ console.warn('trim save failed', e); toast('The recording could not be saved. Free some storage space.', 9000); });
+    .catch(function(e){ console.warn('trim save failed', e); storageFull(e, true); });
 }
 function loadSession(id){
   return DB.get('sessions', id).then(function(rec){
@@ -1869,6 +1870,79 @@ $('restorePick').addEventListener('change', function(){
   }, function(err){ toast('Could not restore: ' + (err && err.message ? err.message : err), 10000); })
   .then(function(){ restoring = false; });
 });
+/* Naki:storage */
+var _sfAt = 0;
+function storageFull(e, recording){
+  if (!e || e.name !== 'QuotaExceededError' || Date.now() - _sfAt < 20000) return;
+  _sfAt = Date.now();
+  toast((recording ? 'The recording could not be saved. ' : '') + 'This device has no room left for Naki. Go back to the home screen, tap Storage, and delete projects you do not need.', 12000);
+}
+function recBytes(r){
+  var n = 0; if (!r) return 0;
+  function isB(v){ return v && typeof v === 'object' && typeof v.size === 'number' && typeof v.type === 'string'; }
+  Object.keys(r).forEach(function(k){ var v = r[k]; if (isB(v)) n += v.size; else if (Array.isArray(v)) v.forEach(function(x){ if (isB(x)) n += x.size; }); });
+  return n;
+}
+function mbText(n){ return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB'; }
+function projectBytes(sid){
+  var total = 0;
+  var many = ['chunks', 'overlays', 'sfx', 'videos'].map(function(st){ return DB.range(st, sid).then(function(l){ (l || []).forEach(function(r){ total += recBytes(r); }); }, function(){}); });
+  var one = ['movies', 'music'].map(function(st){ return DB.get(st, sid).then(function(r){ total += recBytes(r); }, function(){}); });
+  return Promise.all(many.concat(one)).then(function(){ return total; });
+}
+function openStorage(){
+  var ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px';
+  var box = document.createElement('div');
+  box.style.cssText = 'background:#111b24;color:#fff;border:1px solid #2a3a48;border-radius:14px;max-width:520px;width:100%;max-height:86vh;overflow:auto;padding:16px;font:14px system-ui,sans-serif';
+  ov.appendChild(box); document.body.appendChild(ov);
+  ov.addEventListener('click', function(e){ if (e.target === ov) ov.remove(); });
+  function render(){
+    box.innerHTML = '<div style="font-weight:700;font-size:16px;margin-bottom:8px">Storage on this device</div><div id="stLine" style="opacity:.8;margin-bottom:10px">Counting...</div><div id="stList"></div>';
+    var line = box.querySelector('#stLine'), list = box.querySelector('#stList');
+    var est = (navigator.storage && navigator.storage.estimate) ? navigator.storage.estimate() : Promise.resolve(null);
+    est.then(function(e){ line.textContent = e && e.quota ? 'Naki is using ' + mbText(e.usage || 0) + ' of ' + mbText(e.quota) + ' this browser lets it keep.' : 'Your browser did not say how much is used.'; }, function(){});
+    DB.all('sessions').then(function(ss){
+      ss = ss || [];
+      return Promise.all(ss.map(function(x){ return projectBytes(x.id).then(function(b){ return { s: x, b: b }; }); }));
+    }).then(function(rows){
+      rows.sort(function(a, b){ return b.b - a.b; });
+      if (!rows.length) list.textContent = 'No saved projects.';
+      rows.forEach(function(r){
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #22303c';
+        var nm = document.createElement('div'); nm.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; nm.textContent = r.s.name || 'Untitled';
+        var sz = document.createElement('div'); sz.style.opacity = '.8'; sz.textContent = mbText(r.b);
+        var del = document.createElement('button'); del.className = 'btn'; del.textContent = 'Delete';
+        del.onclick = function(){
+          if (!confirm('Delete "' + (r.s.name || 'Untitled') + '"? This cannot be undone.')) return;
+          DB.delSession(r.s.id).then(function(){
+            return Promise.all([DB.all('sessions'), DB.all('movies')]).then(function(x){
+              var keep = {}; x[0].forEach(function(q){ keep[q.movieName] = 1; });
+              var dead = x[1].filter(function(m){ return String(m.sid).indexOf('proxy:') === 0 && !keep[m.name]; });
+              return Promise.all(dead.map(function(m){ return DB.tx('movies', 'readwrite', function(st){ return st.delete(m.sid); }); }));
+            }).catch(function(){});
+          }).then(refreshHome).then(render);
+        };
+        row.appendChild(nm); row.appendChild(sz); row.appendChild(del); list.appendChild(row);
+      });
+      var foot = document.createElement('div'); foot.style.cssText = 'display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';
+      var ex = document.createElement('button'); ex.className = 'btn'; ex.textContent = 'Remove leftover export files';
+      ex.onclick = function(){
+        if (!(navigator.storage && navigator.storage.getDirectory)){ toast('Nothing to remove here.'); return; }
+        navigator.storage.getDirectory().then(function(d){
+          var names = [], it = d.keys();
+          function next(){ return it.next().then(function(r){ if (r.done) return; if (/^naki-export-/.test(r.value)) names.push(r.value); return next(); }); }
+          return next().then(function(){ return Promise.all(names.map(function(n){ return d.removeEntry(n).catch(function(){}); })); }).then(function(){ toast(names.length ? 'Removed ' + names.length + ' leftover export file(s).' : 'No leftover export files.'); render(); });
+        }).catch(function(){ toast('Could not look for export files.'); });
+      };
+      var cl = document.createElement('button'); cl.className = 'btn'; cl.textContent = 'Close'; cl.onclick = function(){ ov.remove(); };
+      foot.appendChild(ex); foot.appendChild(cl); list.appendChild(foot);
+    }, function(){ list.textContent = 'Could not read the saved projects.'; });
+  }
+  render();
+}
+$('btnStorage').onclick = openStorage;
 function delSaved(s){
   if (!confirm('Delete "' + s.name + '"? This cannot be undone.')) return;
   DB.delSession(s.id).then(function(){

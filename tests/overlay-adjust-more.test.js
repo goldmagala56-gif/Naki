@@ -15,5 +15,5 @@ const only = P.setOverlayLook(proj, 'o1', { hue: 0.5 }); assert(get(only).look &
 assert(!get(P.setOverlayLook(only, 'o1', { hue: 0 })).look, 'back to neutral removes it');
 const ed = rd('editor.js'); ['highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'tint', 'hue', 'clarity', 'grain'].forEach(k => assert(ed.includes("{ key: '" + k + "', label:"), k + ' slider'));
 assert(ed.includes('function ovExtraFilter') && ed.includes('presetPatch(k, a / 100)'), 'preview and filters');
-assert(rd('plan.js').includes("'clarity', 'grain'].forEach") && rd('export-engine.js').includes('_L2.ffmpegAdjust(o.look)') && rd('webcodecs-export.js').includes("o.look.sharpen > 0 || ["), 'plan, ffmpeg and fast export');
+assert(rd('plan.js').includes('lookOf(c.look, LOOK_KEYS)') && ['highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'tint', 'hue', 'clarity', 'grain'].every(k => require('../www/plan.js').LOOK_KEYS.includes(k)) && rd('export-engine.js').includes('_L2.ffmpegAdjust(o.look)') && rd('webcodecs-export.js').includes("o.look.sharpen > 0 || ["), 'plan, ffmpeg and fast export');
 console.log('overlay-adjust-more ok');

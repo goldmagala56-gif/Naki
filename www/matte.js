@@ -229,6 +229,17 @@ var NakiMatte = (function () {
     ctx.drawImage(c, 0, 0, W, H); ctx.restore();
   }
 
+  // Naki:matte-video: each spot becomes the middle value of (before, now, after): a blink of one frame goes, movement stays
+  function deflicker(frames) {
+    var n = frames.length; if (n < 3) return frames;
+    var sz = frames[0].length, out = [frames[0]], i, k, a, b, c;
+    for (i = 1; i < n - 1; i++) {
+      var P = frames[i - 1], A = frames[i], N = frames[i + 1], o = new Uint8Array(sz);
+      for (k = 0; k < sz; k++) { a = P[k]; b = A[k]; c = N[k]; o[k] = a < b ? (b < c ? b : (a < c ? c : a)) : (a < c ? a : (b < c ? c : b)); }
+      out.push(o);
+    }
+    out.push(frames[n - 1]); return out;
+  }
   // ---------- finding the person on every frame (browser only) ----------
   // file = the video; opts = { fps (12), maxSide (224), say(text), progress(0..1), cancelled() }. Needs NakiRemoveBg (its model loader).
   async function analyze(file, opts) {
@@ -239,15 +250,19 @@ var NakiMatte = (function () {
       v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
       await new Promise(function (ok, bad) { v.onloadeddata = ok; v.onerror = function () { bad(new Error('this video cannot be read')); }; });
       var dur = v.duration; if (!(dur > 0) || !isFinite(dur)) throw new Error('this video has no length');
-      var fps = opts.fps || seg.preferFps /* Naki:rvm-video */ || 12, maxN = 4000, n = Math.min(maxN, Math.max(1, Math.round(dur * fps)));
+      var fps = opts.fps || seg.preferFps /* Naki:rvm-video */ || 12, maxN = 1800,   // Naki:matte-video
+         n = Math.min(maxN, Math.max(1, Math.round(dur * fps)));
       if (n === maxN) fps = n / dur;
       var s = Math.min(1, (opts.maxSide || seg.preferSide || 224) / Math.max(v.videoWidth, v.videoHeight)), w = Math.max(2, Math.round(v.videoWidth * s)), h = Math.max(2, Math.round(v.videoHeight * s));
       var cv = document.createElement('canvas'); cv.width = w; cv.height = h; var g = cv.getContext('2d', { willReadFrequently: true }), frames = [], flip = null, t0 = Date.now();
+      var nextSeek = null;
+      function seekTo(t){ return new Promise(function (ok) { var done = false, fin = function () { if (!done) { done = true; v.removeEventListener('seeked', fin); ok(); } }; v.addEventListener('seeked', fin); v.currentTime = t; setTimeout(fin, 4000); }); }
       for (var i = 0; i < n; i++) {
         if (opts.cancelled && opts.cancelled()) throw new Error('cancelled');
-        var t = Math.min(dur - 0.001, i / fps);
-        await new Promise(function (ok) { var done = false, fin = function () { if (!done) { done = true; v.removeEventListener('seeked', fin); ok(); } }; v.addEventListener('seeked', fin); v.currentTime = t; setTimeout(fin, 4000); });
+        if (!nextSeek) nextSeek = seekTo(Math.min(dur - 0.001, i / fps));
+        await nextSeek;
         g.drawImage(v, 0, 0, w, h);
+        nextSeek = i + 1 < n ? seekTo(Math.min(dur - 0.001, (i + 1) / fps)) : null;   // Naki:matte-video: the next frame is found while the model works on this one
         var res = await seg.segment(cv), list = res.confidenceMasks || [], mk = list.length > 1 ? list[1] : list[0];   // Naki:onnx-model
         if (!mk) throw new Error('the model returned no mask');
         var arr = mk.getAsFloat32Array(), mw = mk.width, mh = mk.height, f8 = new Uint8Array(w * h), x, y;
@@ -266,7 +281,7 @@ var NakiMatte = (function () {
         if (opts.progress) opts.progress((i + 1) / n);
         if (i % 6 === 0) { var el = (Date.now() - t0) / 1000, left = Math.round(el / (i + 1) * (n - i - 1)); say('Frame ' + (i + 1) + ' of ' + n + (left > 3 ? ' - about ' + (left > 90 ? Math.round(left / 60) + ' min' : left + ' s') + ' left' : '')); }
       }
-      return { w: w, h: h, fps: fps, n: n, frames: frames };
+      return { w: w, h: h, fps: fps, n: n, frames: deflicker(frames) };
     } finally { try { URL.revokeObjectURL(url); } catch (e) {} v.removeAttribute('src'); try { v.load(); } catch (e) {} }
   }
 
@@ -308,7 +323,7 @@ var NakiMatte = (function () {
 
   // A matte that removes nothing (every spot is "person"), n frames: what Custom removal draws on when there is no Auto removal.
   function blank(w, h, fps, n) { var one = new Uint8Array(w * h).fill(255), frames = [], i; for (i = 0; i < n; i++) frames.push(one); return { w: w, h: h, fps: fps, n: n, frames: frames }; }
-  var api = { cleanStrokes: cleanStrokes, DEF: DEF, cleanCut: cleanCut, pack: pack, unpack: unpack, fromFile: fromFile, frameAlpha: frameAlpha, rawGray: rawGray, rawTimes: rawTimes, ringRaw: ringRaw, cutInto: cutInto, analyze: analyze, blank: blank, refinedRaw: refinedRaw, refinedRawFrames: refinedRawFrames };
+  var api = { deflicker: deflicker, cleanStrokes: cleanStrokes, DEF: DEF, cleanCut: cleanCut, pack: pack, unpack: unpack, fromFile: fromFile, frameAlpha: frameAlpha, rawGray: rawGray, rawTimes: rawTimes, ringRaw: ringRaw, cutInto: cutInto, analyze: analyze, blank: blank, refinedRaw: refinedRaw, refinedRawFrames: refinedRawFrames };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') { window.NakiMatte = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['matte.js'] = 'matte1'; }
   return api;

@@ -38,7 +38,7 @@ const file = (name, size) => ({ name, size, arrayBuffer: () => Promise.resolve(n
   });
   await ok('the editor has the Add my font and Remove buttons in the Font tab', () => {
     const ed = fs.readFileSync(path.join(__dirname, '..', 'www', 'editor.js'), 'utf8').replace(/\r\n/g, '\n'); new vm.Script(ed, { filename: 'editor.js' });
-    ['edTlAddFont', 'edTlDelFont', 'LK.addFontFile(ff)', 'LK.removeFont(c.font)', "fIn.accept = '.ttf,.otf,.woff,.woff2,font/*'"].forEach(s => assert(ed.includes(s), s));
+    ['edTlAddFont', 'edTlDelFont', 'LK.addFontFile(ff)', 'LK.removeFont(fk)', "fIn.accept = '.ttf,.otf,.woff,.woff2,font/*'"].forEach(s => assert(ed.includes(s), s));
   });
   console.log('\n' + n + ' checks passed');
 })().catch(e => { console.error(e); process.exit(1); });
