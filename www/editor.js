@@ -633,7 +633,25 @@ function zoomToSel(){
   function undo(){ E.hist.undo(); E.proj = E.hist.cur; E.quiet = null; E.ui.note.textContent = ''; afterEdit(); }
   function redo(){ E.hist.redo(); E.proj = E.hist.cur; E.quiet = null; E.ui.note.textContent = ''; afterEdit(); }
   function select(id){ if (id && id !== E.sel) E.editGroup = 'clip'; E.sel = id || null; renderTimeline(); syncDock(); }
+  // Naki:split-one: splitAt cuts every unlocked row, so the other rows are locked on a copy while it runs.
+  function splitOnly(p, ids, t){
+    var tmp = JSON.parse(JSON.stringify(p));
+    tmp.tracks.forEach(function (tr){ if (!tr.clips.some(function (c){ return ids.indexOf(c.id) >= 0; })) tr.locked = true; });
+    var q = P.splitAt(tmp, t);
+    if (clipCount(q) === clipCount(p)) return p;
+    q.tracks.forEach(function (tr){ var was = p.tracks.filter(function (x){ return x.id === tr.id; })[0]; if (was) tr.locked = was.locked; });
+    return q;
+  }
   function split(){
+    var t = Math.round(E.t), f = E.sel && P.findClip(E.proj, E.sel), c = f ? f.clip : null;
+    if (!c){ var s0 = P.sourceAt(E.proj, t); c = s0.video && s0.video.clip; }
+    if (!c){ toast('Move the playhead onto a clip first.'); return; }
+    if (!(c.start < t && t < c.start + c.dur)){ toast('Move the playhead onto the selected clip first.'); return; }   // Naki:gaps-3
+    var q = splitOnly(E.hist.cur, P.linkedClips(E.hist.cur, c.id).map(function (x){ return x.clip.id; }), t);
+    if (q === E.hist.cur){ toast(f ? 'Move the playhead onto the selected clip first.' : 'Move the playhead onto a clip first.'); return; }
+    commit(q);
+  }
+  function splitAll(){
     var q = P.splitAt(E.hist.cur, Math.round(E.t));
     if (clipCount(q) === clipCount(E.hist.cur)){ toast('Move the playhead onto a clip first.'); return; }
     commit(q);
@@ -757,7 +775,7 @@ function zoomToSel(){
   }
   // Packs the main track: no gaps, in time order. Returns the same project when nothing needs to move.
   function packMain(p){
-    var lane = p.tracks.filter(function (t){ return t.role === 'movie'; })[0]; if (!lane) return p;
+    var lane = p.tracks.filter(function (t){ return t.role === 'movie'; })[0]; if (!lane || lane.locked) return p;
     var q = JSON.parse(JSON.stringify(p)), ql = q.tracks.filter(function (t){ return t.role === 'movie'; })[0], at = 0, moved = false;
     ql.clips.slice().sort(function (a, b){ return a.start - b.start; }).forEach(function (c){
       var d = at - c.start; at += c.dur;
@@ -1087,6 +1105,7 @@ function zoomToSel(){
       var c = targetVideo(), P2 = function (name){ return function (){ openPanel(name); }; };
       return [
         { id: 'edSplit', ref: 'bSplit', label: 'Split', icon: G.split, run: split, disabled: !hasCrossing(Math.round(E.t)) },
+        { id: 'edSplitAll', label: 'Split all', icon: G.split, run: splitAll, disabled: !hasCrossing(Math.round(E.t)) },
         { id: 'edCut', ref: 'bCut', label: 'Cut out', icon: G.cut, run: cutOut, disabled: !E.sel },
         { id: 'edTrimBefore', label: 'Trim start', icon: G.back, run: trimBeforeHead, disabled: !E.sel },
         { id: 'edTrimAfter', label: 'Trim end', icon: G.fwd, run: trimAfterHead, disabled: !E.sel },
@@ -3344,7 +3363,13 @@ crop: { title: 'Crop', build: function (body){
     });
     Object.keys(E.stickerEls).forEach(function (id){ if (!want[id]){ E.stickerEls[id].remove(); delete E.stickerEls[id]; } });
   }
+  function lockedTap(id){   // Naki:lock-preview: true (and says so) when the clip is on a locked row
+    var f = id && P.findClip(E.proj, id); if (!f || !f.track.locked) return false;
+    if (E.sel !== id) select(id);
+    toast('This row is locked. Tap its icon on the left to unlock it.'); return true;
+  }
   function stickerDown(ev){
+    if (lockedTap(ev.currentTarget.dataset.id)){ ev.preventDefault(); ev.stopPropagation(); return; }
     var id = ev.currentTarget.dataset.id, f = P.findClip(E.proj, id); if (!f) return;
     ev.preventDefault(); ev.stopPropagation();
     if (E.sel !== id){ E.sel = id; renderTimeline(); syncDock(); }
@@ -4012,6 +4037,7 @@ crop: { title: 'Crop', build: function (body){
   function pauseOverlays(){ Object.keys(E.overlayEls || {}).forEach(function (id){ try { if (E.overlayEls[id].pause) E.overlayEls[id].pause(); } catch (e) {} }); Object.keys(E.cutBgVid || {}).forEach(function (id){ try { E.cutBgVid[id].v.pause(); } catch (e) {} }); }   // Naki:video-bg2
   function removeOverlays(){ Object.keys(E.overlayEls || {}).forEach(function (id){ try { if (E.overlayEls[id].pause) E.overlayEls[id].pause(); } catch (e) {} if (E.overlayEls[id]._cv) E.overlayEls[id]._cv.remove(); E.overlayEls[id].remove(); }); E.overlayEls = {}; }
   function overlayDown(ev){
+    if (lockedTap(ev.currentTarget.dataset.id)){ ev.preventDefault(); ev.stopPropagation(); return; }
     var id = ev.currentTarget.dataset.id, f = P.findClip(E.proj, id); if (!f) return;
     ev.preventDefault(); ev.stopPropagation();
     if (E.sel !== id){ E.sel = id; renderTimeline(); syncDock(); }
@@ -5612,7 +5638,7 @@ crop: { title: 'Crop', build: function (body){
   function frameSize(){ var l = E.ui.handles; return { W: (l && l.clientWidth) || 320, H: (l && l.clientHeight) || 240 }; }
   // What a gesture works on: the chosen text, sticker or overlay (if it shows right now), or the chosen picture clip.
   function gestureTarget(){
-    var f = (E.sel && E.proj && E.proj.tracks) ? P.findClip(E.proj, E.sel) : null; if (!f || f.track.hidden) return null;
+    var f = (E.sel && E.proj && E.proj.tracks) ? P.findClip(E.proj, E.sel) : null; if (!f || f.track.hidden || f.track.locked) return null;
     var c = f.clip, k = f.track.kind;
     if (E.t < c.start || E.t >= c.start + c.dur) return null;
     if (k === 'text' || k === 'sticker') return { kind: k, clip: c };
@@ -5761,6 +5787,7 @@ crop: { title: 'Crop', build: function (body){
   }
   // Drag a text anywhere. It snaps to the middle of the frame, and keeps a keyframe when the text already moves over time.
   function beginTextDrag(c, ev){
+    if (typeof lockedTap === 'function' && lockedTap(c.id)) return;
     if (E.bendDrag && E.panel === 'textlook' && E.chip.textlook === 'size' && E.sel === c.id) return beginBend(c, ev);   // Naki:bend-drag
     var id = c.id, fs = frameSize(), rel = relNow(c), sh0 = NANIM.shiftOf(c, rel), bb = lookLib().titleBox(c, fs.W, fs.H), x0 = ev.clientX, y0 = ev.clientY, st = { moved: false };
     var tx = (fs.W / 2 - bb.cx) / fs.W, ty = (fs.H / 2 - bb.cy) / fs.H, wasSelT = E.sel === id;   // Naki:word-tap
@@ -5795,6 +5822,7 @@ crop: { title: 'Crop', build: function (body){
   function stageBare(ev){
     if (!gpOn() || GP.n !== 1 || GP.lock || GP.drag) return;
     var pt = pictureTarget(); if (!pt) return;
+    if (typeof lockedTap === 'function' && lockedTap(pt.clip.id)) return;
     ev.preventDefault();
     var fs = frameSize(), c = pt.clip, wasSel = E.sel === c.id, rel = relNow(c), x0 = ev.clientX, y0 = ev.clientY, st = { moved: false }, t0 = NANIM.pictureTransform(c.transform, c.kf, rel);
     function at(e){
@@ -5812,6 +5840,7 @@ crop: { title: 'Crop', build: function (body){
   function beginPinch(){
     var ids = Object.keys(GP.pts); if (ids.length < 2) return false;
     var tg = gestureTarget() || (!E.sel ? pictureTarget() : null); if (!tg) return false;
+    var lf = P.findClip(E.proj, tg.clip.id); if (lf && lf.track.locked) return false;
     GP.seq++; GP.drag = null; if (E.proj !== E.hist.cur) live(E.hist.cur);   // whatever the first finger was doing is dropped
     var c = tg.clip, rel = relNow(c), pn = { tg: tg, ids: [ids[0], ids[1]], a0: { x: GP.pts[ids[0]].x, y: GP.pts[ids[0]].y }, b0: { x: GP.pts[ids[1]].x, y: GP.pts[ids[1]].y }, rel: rel, fs: frameSize(), moved: false };
     if (tg.kind === 'picture') pn.t0 = NANIM.pictureTransform(c.transform, c.kf, rel); else pn.sh0 = shapeOf(tg);
@@ -6247,7 +6276,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
 }
     d.moved = true; var dt = dx / E.ppm;
     if (d.mode === 'trimL' || d.mode === 'trimR') setTimeout(function (){ if (E.drag === d){ drawGrid(); showTip(d.mode === 'trimL' ? d.newStart : d.newEnd, 0); } }, 0);
-    if (d.mode === 'trimL'){ d.newStart = clamp(snapped(d.s0 + dt), 0, d.e0 - 100); d.el.style.left = tx(d.newStart) + 'px'; d.el.style.width = Math.max(3, (d.e0 - d.newStart) * E.ppm) + 'px'; }
+    if (d.mode === 'trimL'){ d.newStart = clamp(snapped(d.s0 + dt), d.tr.role === 'movie' ? -36e5 : 0, d.e0 - 100); d.el.style.left = tx(d.newStart) + 'px'; d.el.style.width = Math.max(3, (d.e0 - d.newStart) * E.ppm) + 'px'; }
     else if (d.mode === 'trimR'){ d.newEnd = Math.max(d.s0 + 100, snapped(d.e0 + dt)); d.el.style.width = Math.max(3, (d.newEnd - d.s0) * E.ppm) + 'px'; }
     else if (d.mode === 'move'){ d.lastX = ev.clientX; d.lastY = ev.clientY; if (!d.timer) d.timer = setInterval(autoScrollTick, 30); if (!d.raf) d.raf = requestAnimationFrame(function (){ d.raf = 0; if (E.drag === d) moveTo(d); }); }   // Naki:sound-rejoin: once per frame
   }
@@ -6315,7 +6344,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     else if (k === ' ' || k === 'Enter'){ if (tag === 'BUTTON') ok = false; else togglePlay(); }
     else if (k === 's' || k === 'S') split();
     else if (k === 'm' || k === 'M') addMarkerHere();
-    else if (k === 'Delete' || k === 'Backspace'){ if (ev.shiftKey) deleteSel(); else cutOut(); }
+    else if (k === 'Delete' || k === 'Backspace'){ if (ev.shiftKey) cutOut(); else deleteSel(); }
     else if (k === 'ArrowLeft' || k === 'ArrowRight'){
       if (tag === 'INPUT') ok = false; else seek(E.t + (k === 'ArrowLeft' ? -1 : 1) * (ev.shiftKey ? 1000 : FRAME_MS));
     }
@@ -6378,7 +6407,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       var lp = c.hist.cur, pics = [], junk = [];
       lp.tracks.forEach(function (t0){ if (t0.role === 'movie') t0.clips.forEach(function (x){ pics.push(x); }); });
       lp.tracks.forEach(function (t0){ if (t0.role !== 'movieSound') return; t0.clips.forEach(function (x){
-        if (x.link && P.linkedClips(lp, x.id).some(function (y){ return y && y.track.role === 'movie'; })) return;
+        if (x.detached || t0.locked || (x.link && P.linkedClips(lp, x.id).some(function (y){ return y && y.track.role === 'movie'; }))) return;   // Naki:keep-detached
         if (!pics.some(function (y){ return y.start < x.start + x.dur && x.start < y.start + y.dur; })) junk.push(x.id);
       }); });
       if (junk.length){ var lq = lp; junk.forEach(function (id0){ lq = P.deleteClip(lq, id0); }); if (lq !== lp){ c.hist.commit(lq); E.looseNote = junk.length; } }
@@ -6956,6 +6985,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
   };
   maskDrag = function (ev, mode){
     var mt = maskTarget(); if (!mt) return;
+    if (lockedTap(mt.clip.id)) return;
     var c = mt.clip, g = mt.pic ? maskGeomPic() : maskGeom(c), m0 = NFX.cleanMask(NANIM.maskAt(c.mask, c.kf, relNow(c))); if (!g || !m0) return;
     ev.preventDefault(); ev.stopPropagation();
     var a = g.s.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), id = c.id, moved = false, maskSeq = GP.seq, b0 = m0.rot * Math.PI / 180, cb = Math.cos(b0), sb = Math.sin(b0);
@@ -8456,6 +8486,17 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     var c = where === 'pic' ? targetVideo() : selOverlay(); if (!c || !c.chroma) return;
     var fx = function (v){ var o = { feather: v / 100 }; return where === 'pic' ? P.setClipChroma(E.hist.cur, c.id, o) : P.setOverlayFx(E.hist.cur, c.id, { chroma: o }); };
     body.appendChild(sliderRow('Feather edge', 0, 100, 1, Math.round((c.chroma.feather || 0) * 100), pct, function (v){ live(fx(v)); }, function (v){ commit(fx(v)); }));
+    // Naki:chroma-tab: key by colour or by brightness, and the edge tools
+    var ch = c.chroma, kmode = ch.mode || 'color', fxo = function (o){ return where === 'pic' ? P.setClipChroma(E.hist.cur, c.id, o.chroma) : P.setOverlayFx(E.hist.cur, c.id, o); };
+    body.appendChild(chips([{ key: 'color', label: 'Colour' }, { key: 'dark', label: 'Dark' }, { key: 'light', label: 'Bright' }], kmode, function (k){
+      if (k !== 'color') E.pickOn = false;
+      commit(fxo({ chroma: k === 'color' ? { mode: 'color' } : { mode: k, thr: k === 'light' ? 0.85 : 0.15 } }));
+    }));
+    if (kmode !== 'color'){
+      body.appendChild(sliderRow(kmode === 'dark' ? 'Dark level' : 'Bright level', 0, 100, 1, Math.round((ch.thr || 0) * 100), pct, function (v){ live(fxo({ chroma: { thr: v / 100 } })); }, function (v){ commit(fxo({ chroma: { thr: v / 100 } })); }));
+      body.appendChild(sliderRow('Level softness', 0, 50, 1, Math.round((ch.soft || 0) * 100), pct, function (v){ live(fxo({ chroma: { soft: v / 100 } })); }, function (v){ commit(fxo({ chroma: { soft: v / 100 } })); }));
+    }
+    ovKeyRows(body, ch, fxo, kmode === 'color');
   };
 
   /* ---------- Naki:cutout-export: outline round a video cut-out ---------- */
@@ -8471,16 +8512,80 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
   };
 
 
+  /* ---------- Naki:rbg-pages: the Remove BG panel as tiles and small pages, like Speed curve ---------- */
+  var RBG_CUT = /^(Cut-off|Edge softness|Smooth between frames|Shrink \/ grow edge|Feather)$/;
+  var RBG_SECS = [
+    ['cut', 'Cut & edge', '<svg viewBox="0 0 56 34"><circle cx="28" cy="17" r="9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="4 3"/><path d="M8 28h40" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>'],
+    ['outline', 'Outline', '<svg viewBox="0 0 56 34"><rect x="17" y="6" width="22" height="22" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><rect x="22" y="11" width="12" height="12" rx="3" fill="currentColor" opacity=".5"/></svg>'],
+    ['bg', 'Background', '<svg viewBox="0 0 56 34"><rect x="10" y="5" width="36" height="24" rx="4" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M10 25l10-9 8 6 7-7 11 10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>'],
+    ['view', 'View', '<svg viewBox="0 0 56 34"><path d="M8 17c6-9 14-12 20-12s14 3 20 12c-6 9-14 12-20 12S14 26 8 17z" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="28" cy="17" r="5" fill="currentColor"/></svg>']
+  ];
+  // Sorts the panel's controls (in the order they were built) into groups. Each control goes to the group of the last heading or known slider before it.
+  function rbgSplit(kids){
+    var out = { modes: null, top: [], cut: [], outline: [], bg: [], view: [] }, cur = 'top';
+    kids.forEach(function (n){
+      var t = n.textContent || '', q = n.querySelector ? n.querySelector.bind(n) : function (){ return null; }, nm = q('.ed-mixname'), label = nm ? nm.textContent : '', b1 = q('button');
+      if (/ed-rbgmodes/.test(n.className || '')){ out.modes = n; return; }
+      if (n._st || q('#edRbgCancel')){ out.top.push(n); return; }
+      if (/^View \(/.test(t)) cur = 'view';
+      else if (/^Outline:/.test(t)) cur = 'outline';
+      else if (/^(Behind the person:|Ready-made backgrounds:)/.test(t)) cur = 'bg';
+      else if (RBG_CUT.test(label) || q('#edRbgInvert') || q('#edRbgRerun')) cur = 'cut';
+      else if (b1 && /^Behind: as set/.test(b1.textContent || '')) cur = 'bg';
+      else if (/^(Auto removal is off|A video is worked out)/.test(t)){ out.top.push(n); return; }
+      out[cur].push(n);
+    });
+    return out;
+  }
+  var rbgPanelPages = rbgPanel;
+  rbgPanel = function (body, where){
+    var tmp = mk('div'); rbgPanelPages(tmp, where);
+    var kids = [].slice.call(tmp.children || []), sp = null, c = null;
+    try { c = where === 'pic' ? targetVideo() : selOverlay(); sp = rbgSplit(kids); } catch (e) { sp = null; }
+    var paged = sp && c && sp.modes && (E.chip.rbgMode || 'auto') === 'auto' && sp.cut.length;
+    if (!paged){ kids.forEach(function (n){ body.appendChild(n); }); return; }
+    var pk = where + ':' + c.id; if (E.rbgPageFor !== pk){ E.rbgPageFor = pk; E.rbgPage = 'main'; }
+    var page = E.rbgPage || 'main', have = RBG_SECS.filter(function (x){ return sp[x[0]].length; });
+    if (page !== 'main' && !sp[page].length) page = E.rbgPage = 'main';
+    if (page === 'main'){
+      body.appendChild(sp.modes); sp.top.forEach(function (n){ body.appendChild(n); });
+      var gal = mk('div', 'ed-cgal rbg');
+      have.forEach(function (x){
+        var b = mk('button', 'ed-cgt'); b.type = 'button'; b.id = 'edRbgPage_' + x[0]; b.setAttribute('aria-label', x[1]); b.innerHTML = x[2] + '<span>' + x[1] + '</span>';
+        b.onclick = function (){ E.rbgPage = x[0]; renderDock(); }; gal.appendChild(b);
+      });
+      body.appendChild(cueScroller(gal, false)); body.appendChild(mk('div', 'ed-hint ed-cfoot', 'Tap a tile to fine-tune the cut-out.'));
+      return;
+    }
+    var bar = mk('div', 'ed-actions'), back = btn('edRbgBack', '\u2039 Remove BG', 'ed-btn ed-small'); back.onclick = function (){ E.rbgPage = 'main'; renderDock(); };
+    var ttl = RBG_SECS.filter(function (x){ return x[0] === page; })[0][1]; bar.appendChild(back); bar.appendChild(mk('span', 'ed-mixname', ttl)); body.appendChild(bar);
+    sp.top.forEach(function (n){ body.appendChild(n); }); sp[page].forEach(function (n){ body.appendChild(n); });
+  };
+  if (typeof openPanel === 'function'){ var _openPanelRbg = openPanel; openPanel = function (name){ if (name === 'removebg' || name === 'removebgpic'){ E.rbgPage = 'main'; E.rbgPageFor = null; } return _openPanelRbg.apply(this, arguments); }; }
+  /* ---------- Naki:rbg-pages end ---------- */
+
   /* ---------- Naki:facecam ---------- */
   var FC = null;
   if (typeof TOOL_LIST !== 'undefined') /* Naki:facecam-guard */ TOOL_LIST.splice(3, 0, { name: 'facecam', label: 'Face cam', icon: svg('<rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/>'), go: function (){ fcOpen(); } });
+  // Naki:facecam-desktop: the best camera settings first, then plainer ones (a computer may have no microphone or a camera that refuses the size)
+  function fcGetStream(){
+    var md = navigator.mediaDevices, snd = { echoCancellation: true, noiseSuppression: true };
+    var tries = [{ video: { facingMode: 'user', width: { ideal: 1280 } }, audio: snd }, { video: true, audio: snd }, { video: true, audio: false }], i = 0;
+    function next(){
+      return md.getUserMedia(tries[i]).then(function (st){ if (i === 2) toast('No microphone found, so this recording has no sound.', 6000); return st; }, function (err){
+        if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) throw err;   // blocked by the person: plainer settings will not help
+        if (++i < tries.length) return next(); throw err;
+      });
+    }
+    return next();
+  }
   function fcOpen(){
     if (FC || E.fcReview) return;
     if (!E.hooks.setOverlayFile || typeof MediaRecorder === 'undefined' || !navigator.mediaDevices){ toast('Camera recording is not available here.'); return; }
     if (!movieReady()){ toast('Choose the movie first.'); return; }
     pause();
     var me = FC = { corner: 'br', chunks: [] };
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } }, audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream){
+    fcGetStream().then(function (stream){
       if (FC !== me){ stream.getTracks().forEach(function (t){ t.stop(); }); return; }
       me.stream = stream;
       var box = me.box = mk('div');
@@ -8522,9 +8627,9 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
           me.stream = s; v.srcObject = s; v.style.transform = facing === 'user' ? 'scaleX(-1)' : '';
         }, function (){ fcEnd(true); toast('The camera stopped. Open Face cam again.'); });
       };
-      add(box, v, nm, sel, shape, col, flip, rec, hold, no); fcSettings(me, box, v, rec); E.root.appendChild(box);
+      add(box, v, nm, sel, shape, col, flip, rec, hold, no); fcSettings(me, box, v, rec); fcFun(me, box, rec); E.root.appendChild(box); box.style.zIndex = '2147483000'; document.body.appendChild(box);   // Naki:facecam-desktop
       var p = v.play(); if (p && p.catch) p.catch(function (){});
-    }, function (){ FC = null; toast('Could not open the camera. Allow camera and microphone, and use HTTPS or localhost.', 6000); });
+    }, function (err){ FC = null; toast('Could not open the camera' + (err && err.name ? ' (' + err.name + ')' : '') + '. Allow the camera in the address bar, close other apps that use it, and use HTTPS or localhost.', 8000); });
   }
   /* Naki:facecam5 */
   function fcCss(l){
@@ -8579,6 +8684,57 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     if (deco) q = P.setOverlayDeco(P.setOverlayDeco(q, id, { reset: true }), id, deco);
     if (f === 'circle' && me.w && me.h) q = P.setOverlayFx(q, id, { mask: { shape: 'circle', w: Math.min(1, me.h / me.w), h: Math.min(1, me.w / me.h) } });
     if (S.nobg) q = P.setOverlayFx(P.setOverlayDeco(q, id, { reset: true }), id, { mask: null });
+    return q;
+  }
+  /* Naki:facecam7 */
+  function fcFun(me, box, rec){
+    me.marks = []; me.bigs = [];
+    var row = mk('div'); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px';
+    function now(){ return Math.round(performance.now() - me.started); }
+    ['\u{1F525}', '\u{1F602}', '\u{1F44F}', '\u{2764}\u{FE0F}', '\u{1F62E}'].forEach(function (g){
+      var b = btn(null, g, 'ed-btn ed-small', 'Add reaction');
+      b.onclick = function (){ if (!me.mr){ toast('Start recording first.'); return; } me.marks.push({ at: now(), g: g }); toast(g, 700); };
+      row.appendChild(b);
+    });
+    var big = btn('edFcBig', 'Big me', 'ed-btn ed-small');
+    big.onclick = function (){
+      if (!me.mr){ toast('Start recording first.'); return; }
+      var last = me.bigs[me.bigs.length - 1];
+      if (last && last.b == null){ last.b = now(); big.textContent = 'Big me'; big.classList.remove('on'); }
+      else { me.bigs.push({ a: now(), b: null }); big.textContent = 'Small again'; big.classList.add('on'); }
+    };
+    row.appendChild(big);
+    var lab = mk('label'), pop = mk('input'); lab.style.cssText = 'color:#fff;font:12px system-ui'; pop.type = 'checkbox';
+    pop.checked = E.fcPop !== false; pop.onchange = function (){ E.fcPop = pop.checked; };
+    add(lab, pop, document.createTextNode(' Pop in and out'));
+    box.insertBefore(row, rec); box.insertBefore(lab, rec);
+  }
+  function fcFunApply(me, q, id){
+    var c = P.findClip(q, id).clip, dur = c.dur, base = { x: c.x, y: c.y, size: c.size };
+    var fa = frameAspect() || (E.frameDims ? E.frameDims.w / E.frameDims.h : 16 / 9);
+    var full = { x: 0.5, y: 0.5, size: Math.min(0.9, 0.95 / ((me.h / me.w || 0.5625) * fa)) };
+    function key(t, v){
+      t = Math.max(0, Math.min(dur, Math.round(t)));
+      Object.keys(v).forEach(function (k){
+        if (!P.hasKeyframe(q, id, k, t)) q = P.toggleKeyframe(q, id, k, t);
+        q = P.setAnimated(q, id, k, v[k], t);
+      });
+    }
+    if (E.fcPop !== false && dur > 1200){
+      key(350, { size: base.size }); key(dur - 350, { size: base.size });
+      key(0, { size: 0.05 }); key(dur, { size: 0.05 });
+    }
+    var free = 400;
+    me.bigs.forEach(function (m){
+      var a = Math.max(m.a, free), b = Math.min(m.b == null ? dur : m.b, dur - 650);
+      if (b - a < 200) return;
+      key(a, base); key(a + 250, full); key(b, full); key(b + 250, base);
+      free = b + 400;
+    });
+    me.marks.forEach(function (m, i){
+      var out = {}, q2 = P.addSticker(q, me.t0 + m.at, 1500, m.g, out); if (!out.id) return;
+      q = P.setStickerProps(q2, out.id, { x: base.x + (i % 2 ? 0.08 : -0.08), y: base.y > 0.5 ? base.y - 0.28 : base.y + 0.28, size: 0.14 });
+    });
     return q;
   }
   function fcRecord(rec, sel){
@@ -8636,6 +8792,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
       }
     }
     q = fcStyle(me, q, out.id);
+    q = fcFunApply(me, q, out.id);
     E.hooks.setOverlayFile(out.asset, file);
     E.sel = out.id; commit(q); showOverlayTools();
     toast('Face cam added. Drag it to move it.', 5000);
@@ -8652,7 +8809,7 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
     keep.onclick = function (){ fcDropReview(); me.keep = true; fcSave(me); };
     again.onclick = function (){ fcDropReview(); seek(me.t0); fcOpen(); };
     bin.onclick = fcDropReview;
-    add(box, v, keep, again, bin); E.root.appendChild(box); E.fcReview = { box: box, url: url };
+    add(box, v, keep, again, bin); document.body.appendChild(box); E.fcReview = { box: box, url: url };
   }
   if (typeof close === 'function'){ var fcClose = close; close = function (){ fcEnd(true); fcDropReview(); return fcClose.apply(this, arguments); }; }
   /* ---------- Naki:facecam end ---------- */
@@ -8681,7 +8838,12 @@ else { E.drag = { mode: 'scrub' }; seek(xToT(ev.clientX)); }
   var NSAM = (typeof module !== 'undefined' && module.exports) ? require('./samseg.js') : (typeof window !== 'undefined' ? window.NakiSam : null);
   // The strokes come back with rle / rw / rh set when the model found the area; the ones it could not do are left as they are (they use colours, as before).
   // The picture is grabbed NOW, before the wait, so scrubbing meanwhile changes nothing. The model looks at a picture once: the next strokes on it are quick.
+  // Naki:sam-busy: the turning ring while the model works
   function rbgSamStrokes(add, c, where, photo){
+    var done = (typeof window !== 'undefined' && window.NakiBusy && add.some(function (s){ return s.quick && !s.rle; })) ? window.NakiBusy.begin('Finding the object...') : null;
+    return rbgSamStrokes0(add, c, where, photo).then(function (r){ if (done) done(); return r; }, function (e){ if (done) done(); throw e; });
+  }
+  function rbgSamStrokes0(add, c, where, photo){
     var todo = add.filter(function (s){ return s.quick && !s.rle && s.pts && s.pts.length; });
     if (!todo.length || !NSAM || NSAM.enabled === false || !NQK) return Promise.resolve(add);
     var src, ow, oh, key, k;

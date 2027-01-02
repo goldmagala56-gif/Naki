@@ -151,12 +151,14 @@ function splitAt(p, t){
 }
 
 // Remove the time range [a,b) from EVERY track and close the gap (later content moves earlier).
+function voiceLocked(p){ return p.tracks.some(function (t){ return t.role === 'voice' && t.locked; }); }   // Naki:lock-guard
 function rippleDelete(p, a, b){
   a = Math.round(a); b = Math.round(b);
   if (!(b > a) || a < 0) return p;
   var q = cloneProject(p), gap = b - a, rightLink = {};
   if (q.markers) q.markers.forEach(function (m){ if (m.t >= b) m.t -= gap; else if (m.t > a) m.t = a; });
   q.tracks.forEach(function (tr){
+    if (tr.locked) return;
     var out = [];
     tr.clips.forEach(function (c){
       var e = clipEnd(c);
@@ -172,7 +174,7 @@ function rippleDelete(p, a, b){
     });
     tr.clips = out;
   });
-  if (p.levels && p.levels.length){
+  if (p.levels && p.levels.length && !voiceLocked(p)){
     var s0 = Math.round(a / _C.LEVEL_STEP_MS), n = Math.round(gap / _C.LEVEL_STEP_MS);
     q.levels = p.levels.slice(0, s0).concat(p.levels.slice(s0 + n));
   }
@@ -203,7 +205,39 @@ function maxDur(p, c){   // how long this clip could be at most, given its sourc
   var d = p.assets[c.asset] && p.assets[c.asset].durMs;
   return d ? Math.floor((d - c.in) / (c.speed || 1)) : Infinity;
 }
+// Naki:trim-push: when a neighbour blocks a main-track trim, the later picture and movie sound move along.
+function pushForTrim(p, from, by){   // a copy with every movie / movie sound clip starting at or after "from" moved later; null if one is locked
+  var q = cloneProject(p), locked = false;
+  q.tracks.forEach(function (tr){
+    if (tr.role !== 'movie' && tr.role !== 'movieSound') return;
+    tr.clips.forEach(function (c){ if (c.start >= from){ if (tr.locked) locked = true; c.start += by; } });
+  });
+  return locked ? null : q;
+}
+function trimmed(p, r, id){ var a = findClip(p, id).clip, b = findClip(r, id).clip; return a.start !== b.start || a.dur !== b.dur; }
 function trimClipEnd(p, id, newEnd){
+  var r = trimClipEndBase(p, id, newEnd), f = findClip(p, id);
+  if (!f || f.track.role !== 'movie' || f.track.locked || trimmed(p, r, id)) return r;
+  var c = f.clip, end = clipEnd(c), want = Math.min(Math.round(newEnd) - c.start, maxDur(p, c));
+  var next = f.track.clips.filter(function (x){ return x.start >= end; }).sort(byStart)[0];
+  if (!next || want <= c.dur || c.start + want <= next.start) return r;
+  var q = pushForTrim(p, end, c.start + want - next.start); if (!q) return p;
+  var out = trimClipEndBase(q, id, newEnd);
+  return trimmed(q, out, id) ? out : p;
+}
+function trimClipStart(p, id, newStart){
+  var r = trimClipStartBase(p, id, newStart), f = findClip(p, id);
+  if (!f || f.track.role !== 'movie' || f.track.locked || trimmed(p, r, id)) return r;
+  var c = f.clip, want = Math.round(newStart);
+  if (c.type !== 'freeze' && !c.reverse) want = Math.max(want, c.start - Math.floor(c.in / (c.speed || 1)));   // no further than the start of the file
+  if (want >= c.start) return r;
+  var prevEnd = 0; f.track.clips.forEach(function (x){ if (x.start < c.start) prevEnd = Math.max(prevEnd, clipEnd(x)); });
+  var need = prevEnd - want; if (need <= 0) return r;
+  var q = pushForTrim(p, c.start, need); if (!q) return p;
+  var out = trimClipStartBase(q, id, want + need);
+  return trimmed(q, out, id) ? out : p;
+}
+function trimClipEndBase(p, id, newEnd){
   var q = cloneProject(p);
   linkedIds(q, id).forEach(function (cid){
     var c = findClip(q, cid).clip, nd = Math.min(Math.round(newEnd) - c.start, maxDur(q, c));
@@ -217,7 +251,7 @@ function trimClipEnd(p, id, newEnd){
   });
   return validate(q).length ? p : finish(q);
 }
-function trimClipStart(p, id, newStart){
+function trimClipStartBase(p, id, newStart){
   var q = cloneProject(p);
   linkedIds(q, id).forEach(function (cid){
     var c = findClip(q, cid).clip, delta = Math.round(newStart) - c.start, sp = c.speed || 1;
@@ -466,12 +500,13 @@ function insertFreeze(p, t, dur){
   t = Math.round(t); dur = Math.round(dur);
   if (!(dur > 0)) return p;
   var s = sourceAt(p, t); if (!s.video) return p;
+  if (p.tracks.some(function (t){ return t.role === 'movie' && t.locked; })) return p;
   var inFreeze = s.video.type === 'freeze', movieMs = Math.round(s.video.movieMs);
   var look = {};
   ['filter', 'opacity', 'transform', 'place', 'crop', 'grade', 'gk', 'fk', 'mask', 'chroma'].forEach(function (k){ if (s.video.clip[k] !== undefined) look[k] = JSON.parse(JSON.stringify(s.video.clip[k])); });
   var q = cloneProject(p), rightLink = {};
   q.tracks.forEach(function (tr){
-    if (tr.role === 'music') return;
+    if (tr.role === 'music' || tr.locked) return;
     var out = [];
     tr.clips.forEach(function (c){
       var e = clipEnd(c);
@@ -488,7 +523,7 @@ function insertFreeze(p, t, dur){
     tr.clips = out;
   });
   if (q.markers) q.markers.forEach(function (m){ if (m.t >= t) m.t += dur; });
-  if (p.levels && p.levels.length){
+  if (p.levels && p.levels.length && !voiceLocked(p)){
     var at = Math.min(p.levels.length, Math.round(t / _C.LEVEL_STEP_MS)), n = Math.round(dur / _C.LEVEL_STEP_MS), gap = [];
     for (var i = 0; i < n; i++) gap.push(0);
     q.levels = p.levels.slice(0, at).concat(gap, p.levels.slice(at));
@@ -1457,7 +1492,7 @@ function placeClip(p, id, newStart){
 // Closes the empty space between picture clips (and their sound) so they touch, starting at 0. Voice, music and text stay where they are.
 // atMs given: only the gap that contains that moment is closed. Nothing to close: the same project comes back.
 function closeGaps(p, atMs){
-  var lane = p.tracks.filter(function (t){ return t.role === 'movie'; })[0]; if (!lane) return p;
+  var lane = p.tracks.filter(function (t){ return t.role === 'movie'; })[0]; if (!lane || lane.locked) return p;
   var sorted = lane.clips.slice().sort(byStart), cursor = 0, acc = 0, moves = [];
   sorted.forEach(function (c){
     var gap = c.start - cursor;
@@ -1467,7 +1502,7 @@ function closeGaps(p, atMs){
   });
   if (!moves.length) return p;
   var q = cloneProject(p);
-  moves.forEach(function (m){ linkedIds(q, m[0]).forEach(function (cid){ findClip(q, cid).clip.start -= m[1]; }); });
+  moves.forEach(function (m){ linkedIds(q, m[0]).forEach(function (cid){ var g = findClip(q, cid); if (!g.track.locked) g.clip.start -= m[1]; }); });
   return validate(q).length ? p : finish(q);
 }
 
@@ -1987,6 +2022,7 @@ function detachOverlayAudio(p, id, out){
   var asset = 'v' + n; q.assets[asset] = { type: 'video', name: a.name || 'video', durMs: a.durMs || null, w: a.w || 0, h: a.h || 0 };
   var oc = findClip(q, id).clip, cid = newId('c'), au = { id: cid, type: 'audio', asset: asset, start: c.start, dur: c.dur, in: c.in || 0, speed: c.speed || 1, volume: c.vol > 0 ? c.vol : 1, fadeIn: c.vfi || 0, fadeOut: c.vfo || 0 };
   if (c.afx) au.afx = JSON.parse(JSON.stringify(c.afx));
+  au.detached = true;
   snd.clips.push(au); snd.clips.sort(function (x, y){ return x.start - y.start; });
   delete oc.vol; delete oc.vfi; delete oc.vfo; delete oc.afx; delete oc.denoise;
   if (out){ out.id = cid; out.asset = asset; out.from = c.asset; }

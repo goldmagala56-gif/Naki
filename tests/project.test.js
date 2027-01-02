@@ -95,7 +95,7 @@ ok('trimming the end and start of a clip', () => {
   const q2 = P.trimClipStart(base, p1.id, 9000), c2 = P.findClip(q2, p1.id).clip;
   assert.strictEqual(c2.start, 9000); assert.strictEqual(c2.in, 5000); assert.strictEqual(c2.dur, 56000);
   same(view(base, 20000), view(q2, 20000), 'trim start keeps the picture at the same moment');
-  assert.strictEqual(P.trimClipEnd(base, p1.id, 999999999), base, 'stretching into the next clip is refused');
+  assert.notStrictEqual(P.trimClipEnd(base, p1.id, 999999999), base, 'stretching into the next clip pushes it along');
 });
 ok('moving a clip is refused if it would overlap another one', () => {
   const m = base.tracks[2].clips[0], q = P.moveClip(base, m.id, 500); assert.strictEqual(P.findClip(q, m.id).clip.start, 500);

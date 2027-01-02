@@ -1,0 +1,10 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const ed = fs.readFileSync(path.join(__dirname, '..', 'www', 'editor.js'), 'utf8').replace(/\r\n/g, '\n');
+new vm.Script(ed, { filename: 'editor.js' });
+['Naki:chroma-tab', "label: 'Bright' }], kmode", 'ovKeyRows(body, ch, fxo, kmode === \'color\')', "'Level softness'"].forEach(x => assert(ed.includes(x), 'editor.js is missing ' + x));
+const NFX = require('../www/fx.js');
+const c = NFX.cleanChroma({ color: '#00ff00', mode: 'dark', thr: 0.2, soft: 0.1, choke: 0.5, soften: 0.3, spill: 0.6 });
+assert(c.mode === 'dark' && c.thr === 0.2 && c.choke === 0.5 && c.soften === 0.3 && c.spill === undefined, 'dark mode keeps its settings and has no spill: ' + JSON.stringify(c));
+const k = NFX.cleanChroma({ color: '#00ff00', spill: 0.6, choke: 0.2 }); assert(k.spill === 0.6 && k.choke === 0.2 && !k.mode, 'colour mode keeps spill');
+console.log('chroma-tab ok');

@@ -39,7 +39,8 @@ ok('cutting a part out (ripple delete) moves the keyframes after it up, drops th
 ok('trimming the start or the end of a reversed clip leaves the keyframes that are still on the clip exactly where they were', () => {
   const s = P.trimClipStart(rev, A0.id, 9000); assert.deepStrictEqual(P.validate(s), []); hasAll(kfs(s, 'zoom').filter(pt => pt[0] >= 9000), orig('zoom').filter(pt => pt[0] >= 9000), 'trim start');
   const e = P.trimClipEnd(rev, A0.id, 20000); assert.deepStrictEqual(P.validate(e), []); hasAll(kfs(e, 'zoom').filter(pt => pt[0] < 20000), orig('zoom').filter(pt => pt[0] < 20000), 'trim end');
-  const longer = P.trimClipStart(rev, A0.id, 2000); if (longer !== rev) { assert.deepStrictEqual(P.validate(longer), []); hasAll(kfs(longer, 'zoom'), orig('zoom'), 'lengthen at the start'); }
+  const longer = P.trimClipStart(rev, A0.id, 2000); if (longer !== rev) { assert.deepStrictEqual(P.validate(longer), []); const a0 = P.findClip(rev, A0.id).clip, a1 = P.findClip(longer, A0.id).clip, shift = (a1.dur - a0.dur) + (a1.start - a0.start);   // Naki:lengthen-shift: the picture moves later by what was added, less how far the start moved earlier
+    hasAll(kfs(longer, 'zoom'), orig('zoom').map(pt => [pt[0] + shift, pt[1]]), 'lengthen at the start'); }
 });
 ok('a speed change stretches the keyframes with the clip, the same way it does on a forward clip', () => {
   const r = P.setClipSpeed(rev, A0.id, 2), f = P.setClipSpeed(withKf, A0.id, 2), c = P.findClip(r, A0.id).clip;

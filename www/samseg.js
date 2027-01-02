@@ -39,48 +39,86 @@ var NakiSam = (function () {
     return { data: out, sc: sc, w: w, h: h };
   }
 
+  // Naki:sam2: tidy a mask. Small holes inside the object are filled (glossy or dark parts often come out spotty), and small loose specks far from the scribble are dropped.
+  // Holes: background patches that do not touch the picture's border and are under 2% of the picture. Specks: groups of the object under 0.5% that hold no scribble point.
+  function cleanMask(m, w, h, seeds) {
+    var n = w * h, lab = new Int32Array(n), stack = new Int32Array(n), i, k, sp, id = 0;
+    function grow(start, want) {   // label the connected patch of value `want` (4-neighbours); returns { size, border, hit }
+      var size = 0, border = false, hit = false; lab[start] = ++id; stack[0] = start; sp = 1;
+      while (sp) {
+        var j = stack[--sp], x = j % w, y = (j - x) / w; size++;
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1) border = true;
+        if (seeds && seeds.seen[j]) hit = true;
+        var nb = [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, y > 0 ? j - w : -1, y < h - 1 ? j + w : -1];
+        for (var d = 0; d < 4; d++) { var q = nb[d]; if (q >= 0 && !lab[q] && ((m[q] > 127) === want)) { lab[q] = id; stack[sp++] = q; } }
+      }
+      return { size: size, border: border, hit: hit, id: id };
+    }
+    var out = new Uint8ClampedArray(m), fix = [];
+    for (i = 0; i < n; i++) if (!lab[i]) {
+      var want = m[i] > 127, r = grow(i, want);
+      if (!want && !r.border && r.size < n * 0.02) fix.push([r.id, 255]);
+      else if (want && !r.hit && r.size < n * 0.005) fix.push([r.id, 0]);
+    }
+    if (fix.length) { var to = {}; fix.forEach(function (f) { to[f[0]] = f[1]; }); for (k = 0; k < n; k++) if (to[lab[k]] !== undefined) out[k] = to[lab[k]]; }
+    return out;
+  }
+
   // A segmenter around the two onnxruntime sessions.
   //   embed(src)                      -> Promise<e>   the picture, looked at once (keep e for every stroke on this picture)
   //   mask(e, pts, outW, outH, neg)   -> Promise<Uint8ClampedArray outW*outH | null>   255 = the object under the scribble; neg = optional points that are NOT the object; null = not sure
+  // Naki:sam2: works with the official SAM exports (decoder gives several masks and a quality score for each) whatever the inputs are called.
+  function find(names, re, dflt) { for (var i = 0; i < (names || []).length; i++) if (re.test(names[i])) return names[i]; return dflt; }
   function make(encSession, decSession, ort, mk) {
     mk = mk || tmpCanvas;
+    var inN = decSession.inputNames || [], outN = decSession.outputNames || [], encIn = (encSession.inputNames && encSession.inputNames[0]) || 'images';
+    var nEmb = find(inN, /embed/i, 'image_embeddings'), nCo = find(inN, /coord/i, 'point_coords'), nLa = find(inN, /label/i, 'point_labels'), nMi = find(inN, /^mask_input$|^mask_in/i, 'mask_input'),
+        nHas = find(inN, /has_mask/i, 'has_mask_input'), nSz = find(inN, /orig/i, 'orig_im_size'),
+        oMask = find(outN, /^masks$/i, outN.length ? outN[0] : 'masks'), oScore = find(outN, /iou|score/i, 'iou_predictions');
     return {
       kind: 'sam',
       embed: function (src) {
-        var p = prepare(src, mk);
-        return encSession.run({ image: new ort.Tensor('float32', p.data, [1, 3, SIZE, SIZE]) }).then(function (r) { return { emb: r[encSession.outputNames[0]], sc: p.sc, w: p.w, h: p.h }; });
+        var p = prepare(src, mk), feeds = {}; feeds[encIn] = new ort.Tensor('float32', p.data, [1, 3, SIZE, SIZE]);
+        return encSession.run(feeds).then(function (r) { return { emb: r[encSession.outputNames[0]], sc: p.sc, w: p.w, h: p.h }; });
       },
       // The object under the scribble, or null when the model is confused (the caller then uses the colour-based Quick brush).
-      // One call with every point of the scribble is NOT reliable (on a small person it returned the whole scene 10 times out of 10), so several prompts are tried
-      // - all the points, first + middle + last, the middle one, the first, the last - and the mask is taken that contains the most of the scribble (at least 70%), then the best score.
+      // Several prompts are tried (all the points, first + middle + last, the middle one); each answer holds up to four masks. Among the masks that contain
+      // the scribble (90% of its points, else 70%) the one the model is surest of wins; a clearly right first answer stops the search.
       mask: function (e, pts, outW, outH, neg) {
         var picked = pickPoints(pts, MAXPTS), ng = (neg || []).slice(0, 4); if (!picked.length) return Promise.resolve(null);
-        var first = picked[0], last = picked[picked.length - 1], mid = picked[(picked.length / 2) | 0], sets = [picked], best = null, i = 0;
+        var first = picked[0], last = picked[picked.length - 1], mid = picked[(picked.length / 2) | 0], sets = [picked], cands = [], i = 0;
         if (picked.length > 2) sets.push([first, mid, last]);
-        if (picked.length > 1) { sets.push([mid]); if (first !== mid) sets.push([first]); if (last !== mid) sets.push([last]); }
+        if (picked.length > 1) sets.push([mid]);
+        var seedSeen = new Uint8Array(outW * outH), hitAt = picked.map(function (p) { return Math.min(outH - 1, (p[1] * outH) | 0) * outW + Math.min(outW - 1, (p[0] * outW) | 0); });
+        hitAt.forEach(function (j) { seedSeen[j] = 1; });
         function run(set) {
           var n = set.length + ng.length + 1, co = new Float32Array(n * 2), la = new Float32Array(n), q, j = 0;
           for (q = 0; q < set.length; q++, j++) { co[j * 2] = set[q][0] * e.w * e.sc; co[j * 2 + 1] = set[q][1] * e.h * e.sc; la[j] = 1; }
           for (q = 0; q < ng.length; q++, j++) { co[j * 2] = clamp(ng[q][0], 0, 1) * e.w * e.sc; co[j * 2 + 1] = clamp(ng[q][1], 0, 1) * e.h * e.sc; la[j] = 0; }
           la[n - 1] = -1;   // the model wants one padding point (label -1) when there is no box
-          return decSession.run({
-            image_embedding: e.emb, point_coords: new ort.Tensor('float32', co, [1, n, 2]), point_labels: new ort.Tensor('float32', la, [1, n]),
-            mask_input: new ort.Tensor('float32', new Float32Array(256 * 256), [1, 1, 256, 256]), has_mask_input: new ort.Tensor('float32', new Float32Array([0]), [1]),
-            orig_im_size: new ort.Tensor('float32', new Float32Array([outH, outW]), [2])
-          }).then(function (r) {
-            var m = r.masks.data, out = new Uint8ClampedArray(outW * outH), k, on = 0, hit = 0;
-            for (k = 0; k < out.length; k++) if (m[k] > 0) { out[k] = 255; on++; }   // logits above 0 are "inside"
-            for (k = 0; k < picked.length; k++) if (out[Math.min(outH - 1, (picked[k][1] * outH) | 0) * outW + Math.min(outW - 1, (picked[k][0] * outW) | 0)]) hit++;
-            return { mask: out, score: r.scores ? r.scores.data[0] : 0, area: on / out.length, inside: hit / picked.length };
+          var feeds = {}; feeds[nEmb] = e.emb; feeds[nCo] = new ort.Tensor('float32', co, [1, n, 2]); feeds[nLa] = new ort.Tensor('float32', la, [1, n]);
+          feeds[nMi] = new ort.Tensor('float32', new Float32Array(256 * 256), [1, 1, 256, 256]); feeds[nHas] = new ort.Tensor('float32', new Float32Array([0]), [1]);
+          feeds[nSz] = new ort.Tensor('float32', new Float32Array([outH, outW]), [2]);
+          return decSession.run(feeds).then(function (r) {
+            var mt = r[oMask], m = mt.data, sz = outW * outH, K = Math.max(1, Math.min(8, Math.round(m.length / sz))), st = r[oScore] || r.scores, sc = st ? st.data : [], res = [], k, x, on, hit;
+            for (k = 0; k < K; k++) {
+              var out = new Uint8ClampedArray(sz), o = k * sz; on = 0; hit = 0;
+              for (x = 0; x < sz; x++) if (m[o + x] > 0) { out[x] = 255; on++; }   // logits above 0 are "inside"
+              for (x = 0; x < hitAt.length; x++) if (out[hitAt[x]]) hit++;
+              res.push({ mask: out, score: sc.length > k ? +sc[k] : 0, area: on / sz, inside: hit / hitAt.length });
+            }
+            return res;
           });
         }
+        function pick(min) {
+          var best = null; cands.forEach(function (c) { if (c.inside >= min && c.area > 0.002 && (!best || c.score > best.score + 1e-6 || (Math.abs(c.score - best.score) <= 1e-6 && c.area < best.area))) best = c; });
+          return best;
+        }
         function next() {
-          if (i >= sets.length) return Promise.resolve(best ? best.mask : null);
-          return run(sets[i++]).then(function (r) {
-            if (r.inside >= 0.7 && r.area > 0.002) {
-              if (!best || r.inside > best.inside || (r.inside === best.inside && r.score > best.score)) best = r;
-              if (r.inside >= 0.999 && r.score >= 0.95) return best.mask;   // clearly right: no need to try the others
-            }
+          if (i >= sets.length) { var b = pick(0.9) || pick(0.7); return Promise.resolve(b ? cleanMask(b.mask, outW, outH, { seen: seedSeen }) : null); }
+          return run(sets[i++]).then(function (rs) {
+            cands = cands.concat(rs);
+            var b0 = pick(0.999); if (b0 && b0.score >= 0.95) return cleanMask(b0.mask, outW, outH, { seen: seedSeen });   // clearly right: no need to try the others
             return next();
           });
         }
@@ -100,8 +138,8 @@ var NakiSam = (function () {
     return cache;
   }
 
-  var api = { load: load, make: make, pickPoints: pickPoints, prepare: prepare, enabled: true, MAXPTS: MAXPTS };
+  var api = { load: load, make: make, cleanMask: cleanMask, pickPoints: pickPoints, prepare: prepare, enabled: true, MAXPTS: MAXPTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (typeof window !== 'undefined') { window.NakiSam = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['samseg.js'] = 'sam1'; }
+  if (typeof window !== 'undefined') { window.NakiSam = api; window.NakiVersions = window.NakiVersions || {}; window.NakiVersions['samseg.js'] = 'sam2'; }
   return api;
 })();
